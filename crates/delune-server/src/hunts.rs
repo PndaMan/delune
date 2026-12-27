@@ -893,15 +893,12 @@ async fn to_integrations(app: &AppState, id: &str, pickable: bool, open_mode: bo
         return false;
     }
     let waiting: Vec<_> = candidates.into_iter().filter(|p| !slots.providers().contains(p)).collect();
-    app.hunts.update(id, |h| {
-        h.integrations_tried = true;
-        h.integrations_waiting = waiting;
-    });
     // As by hand: an album delune can identify still reaches them.
     let hunt = identified(app, &hunt).await;
     let meta = fetch_metadata(app, &hunt).await;
-    // Unless it moved on meanwhile; then the slots go back.
-    start_integrations(app, id, slots, meta).is_some()
+    // Unless it moved on meanwhile; then the slots go back, and it isn't marked as
+    // tried, so the services get it once it's waiting again.
+    start_integrations(app, id, slots, meta, Some(waiting)).is_some()
 }
 
 /// What a downloader is told about hunt `hunt`'s album.
@@ -922,12 +919,15 @@ async fn fetch_metadata(app: &AppState, hunt: &Hunt) -> crate::external::Metadat
 }
 
 /// Start the integrations' fetch for hunt `id`, already claimed, unless someone
-/// picked a copy or stopped it meanwhile. Copies on offer are kept aside.
+/// picked a copy or stopped it meanwhile. Copies on offer are kept aside. Handed over by
+/// itself, it's marked as tried in the same change, with the services `waiting` for a
+/// later day.
 fn start_integrations(
     app: &AppState,
     id: &str,
     slots: crate::integrations::Reserved,
     meta: crate::external::Metadata,
+    waiting: Option<Vec<delune_core::Provider>>,
 ) -> Option<Hunt> {
     let hunt = app.hunts.get(id).filter(|h| h.download_id.is_none() && active(h.status))?;
     let job = crate::integrations::start(app, &hunt, slots, meta);
@@ -941,6 +941,10 @@ fn start_integrations(
         }
         h.free_offer = None;
         h.message = None;
+        if let Some(waiting) = waiting {
+            h.integrations_tried = true;
+            h.integrations_waiting = waiting;
+        }
     });
     changed(app);
     hunt
@@ -2128,7 +2132,7 @@ pub async fn integration(
     let hunt = identified(&app, &hunt).await;
     let meta = fetch_metadata(&app, &hunt).await;
     tracing::info!(%id, by = %user.username, provider = crate::integrations::slug(provider), "fetching with an integration by hand");
-    match start_integrations(&app, &id, slots, meta) {
+    match start_integrations(&app, &id, slots, meta, None) {
         Some(hunt) => Json(hunt).into_response(),
         None => error(StatusCode::CONFLICT, "busy", "It's already downloading, or found a copy."),
     }

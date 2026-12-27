@@ -179,6 +179,10 @@ struct Service {
     #[serde(default)]
     last_error: Option<String>,
     per_day: u32,
+    /// Which saved login this is: one more on every connect or disconnect. A run keeps
+    /// what it learns (a refreshed login, a check, a refusal) only while it's the same.
+    #[serde(default)]
+    generation: u64,
 }
 
 impl Service {
@@ -193,6 +197,7 @@ impl Service {
             checked_at: None,
             last_error: None,
             per_day: DEFAULT_INTEGRATION_PER_DAY,
+            generation: 0,
         }
     }
 }
@@ -348,6 +353,27 @@ impl Integrations {
         self.unseal(provider, &sealed)
     }
 
+    /// `provider`'s settings and its saved login, read together, with which login it is.
+    fn login(&self, provider: Provider) -> (Service, Option<String>) {
+        let service = lock(&self.saved).service(provider);
+        let credential = service.credential.as_deref().and_then(|c| self.unseal(provider, c));
+        (service, credential)
+    }
+
+    /// Change `provider`'s settings only while its saved login is still `generation`:
+    /// what a run learned about an older login doesn't touch a newer one. True when it did.
+    fn change_if(&self, provider: Provider, generation: u64, f: impl FnOnce(&mut Service)) -> bool {
+        let mut saved = lock(&self.saved);
+        let mut service = saved.service(provider);
+        if service.generation != generation {
+            return false;
+        }
+        f(&mut service);
+        saved.services.insert(provider, service);
+        self.persist(&saved);
+        true
+    }
+
     /// Change `provider`'s settings, then save them and the source order.
     fn change(&self, provider: Provider, f: impl FnOnce(&mut Service)) {
         let mut saved = lock(&self.saved);
@@ -379,6 +405,7 @@ impl Integrations {
         };
         self.change(provider, |s| {
             s.credential = sealed;
+            s.generation += 1;
             s.state = IntegrationState::NotConnected;
             s.account = None;
             s.checked_at = None;
@@ -387,18 +414,22 @@ impl Integrations {
         true
     }
 
-    /// The downloader refreshed `provider`'s login: keep it in place of the old one.
-    fn refresh_credential(&self, provider: Provider, credential: &str) {
-        if let Some(sealed) = self.seal(provider, credential) {
-            self.change(provider, |s| s.credential = Some(sealed));
+    /// The downloader refreshed `provider`'s login `generation`: keep it in place of
+    /// that one, unless it was disconnected or replaced meanwhile.
+    fn refresh_credential(&self, provider: Provider, generation: u64, credential: &str) {
+        let Some(sealed) = self.seal(provider, credential) else { return };
+        if self.change_if(provider, generation, |s| s.credential = Some(sealed)) {
             tracing::info!(provider = slug(provider), "integration login refreshed by the downloader");
+        } else {
+            tracing::info!(provider = slug(provider), "dropped a refreshed login for one since replaced");
         }
     }
 
-    /// The service refused the login: true when that's news (it was usable before).
-    fn refused(&self, provider: Provider) -> bool {
+    /// The service refused login `generation`: true when that's news (it was usable
+    /// before). A refusal of a login since replaced or disconnected changes nothing.
+    fn refused(&self, provider: Provider, generation: u64) -> bool {
         let mut news = false;
-        self.change(provider, |s| {
+        self.change_if(provider, generation, |s| {
             news = s.state != IntegrationState::NeedsReconnect;
             s.state = IntegrationState::NeedsReconnect;
             s.last_error = Some(format!("{} refused the login. Connect it again.", provider.name()));
@@ -818,9 +849,10 @@ fn stopped(provider: Provider, status: &str, said: Option<&str>) -> String {
 /// Run `provider`'s check and keep what it says.
 pub async fn check(app: &AppState, provider: Provider) -> Integration {
     let integrations = &app.integrations;
-    let service = lock(&integrations.saved).service(provider);
-    let Some(credential) = integrations.credential(provider) else {
-        integrations.change(provider, |s| {
+    let (service, credential) = integrations.login(provider);
+    let generation = service.generation;
+    let Some(credential) = credential else {
+        integrations.change_if(provider, generation, |s| {
             s.state = IntegrationState::NotConnected;
             s.last_error = Some("Connect it first.".to_owned());
         });
@@ -836,35 +868,37 @@ pub async fn check(app: &AppState, provider: Provider) -> Integration {
         "integration check finished"
     );
     if let Some(fresh) = &ran.credential {
-        integrations.refresh_credential(provider, fresh);
+        integrations.refresh_credential(provider, generation, fresh);
     }
+    // What it found is about this login only: a newer one keeps its own state.
     let checked_at = Some(now());
+    let keep = |f: &dyn Fn(&mut Service)| integrations.change_if(provider, generation, |s| f(s));
     match (ran.not_started, ran.code) {
-        (Some(reason), _) => integrations.change(provider, |s| s.last_error = Some(reason)),
+        (Some(reason), _) => keep(&|s| s.last_error = Some(reason.clone())),
         (None, Some(0)) => match parse_check(ran.last_stdout.as_deref()) {
-            Ok(account) => integrations.change(provider, |s| {
+            Ok(account) => keep(&|s| {
                 s.state = IntegrationState::Connected;
-                s.account = Some(account);
+                s.account = Some(account.clone());
                 s.checked_at = checked_at;
                 s.last_error = None;
             }),
-            Err(reason) => integrations.change(provider, |s| {
+            Err(reason) => keep(&|s| {
                 s.checked_at = checked_at;
-                s.last_error = Some(reason);
+                s.last_error = Some(reason.clone());
             }),
         },
         (None, Some(EXIT_REFUSED)) => {
-            integrations.refused(provider);
-            integrations.change(provider, |s| s.checked_at = checked_at);
+            integrations.refused(provider, generation);
+            keep(&|s| s.checked_at = checked_at)
         }
         (None, _) => {
             let reason = stopped(provider, &ran.status, ran.said.as_deref());
-            integrations.change(provider, |s| {
+            keep(&|s| {
                 s.checked_at = checked_at;
-                s.last_error = Some(reason);
-            });
+                s.last_error = Some(reason.clone());
+            })
         }
-    }
+    };
     crate::events::changed(app, crate::events::Topic::Integrations);
     integrations.view(provider)
 }
@@ -904,6 +938,9 @@ enum Fetched {
     NotHere,
     /// The login was refused.
     Refused,
+    /// Not usable any more by its turn (disconnected, switched off or refused meanwhile):
+    /// never run, nothing said, its slot given back.
+    Skipped,
     Failed(String),
 }
 
@@ -927,8 +964,10 @@ async fn clear(folder: &Path) -> Result<(), String> {
     tokio::fs::create_dir_all(folder).await.map_err(|e| format!("Couldn't make a folder to download into: {e}"))
 }
 
-/// Fetch with one service, waiting for its turn, and keep on the integration what went
-/// wrong (a miss or a refused login aside) or that it worked.
+/// Fetch with one service, waiting for its turn. Its login and settings are read
+/// again once the turn comes, so a fetch queued behind a disconnect, a switch-off or a
+/// refusal never runs. What went wrong (a miss or a refused login aside), or that it
+/// worked, is kept on the integration while it's still the same login.
 async fn fetch_one(
     app: &AppState,
     provider: Provider,
@@ -936,34 +975,54 @@ async fn fetch_one(
     staging: &Path,
     slots: &mut Reserved,
 ) -> Fetched {
-    let fetched = fetch_with(app, provider, meta, staging, slots).await;
-    match &fetched {
-        Fetched::Got(_) => app.integrations.change(provider, |s| s.last_error = None),
-        Fetched::Failed(reason) => app.integrations.change(provider, |s| s.last_error = Some(reason.clone())),
-        Fetched::NotHere | Fetched::Refused => return fetched,
-    }
-    crate::events::changed(app, crate::events::Topic::Integrations);
-    fetched
-}
-
-async fn fetch_with(
-    app: &AppState,
-    provider: Provider,
-    meta: &Metadata,
-    staging: &Path,
-    slots: &mut Reserved,
-) -> Fetched {
     let integrations = &app.integrations;
-    let service = lock(&integrations.saved).service(provider);
-    let Some(credential) = integrations.credential(provider).filter(|_| usable(&service)) else {
+    let (service, credential) = integrations.login(provider);
+    if credential.is_none() || !usable(&service) {
         slots.give_back(provider);
-        return Fetched::NotHere;
-    };
+        return Fetched::Skipped;
+    }
     if needs_missing_link(&service.args.fetch, meta) {
         slots.give_back(provider);
         return Fetched::NotHere;
     }
     let _turn = integrations.turn.acquire().await;
+    let (service, credential) = integrations.login(provider);
+    let Some(credential) = credential.filter(|_| usable(&service)) else {
+        slots.give_back(provider);
+        return Fetched::Skipped;
+    };
+    let generation = service.generation;
+    let fetched = fetch_with(app, provider, &service, &credential, meta, staging, slots).await;
+    let kept = match &fetched {
+        Fetched::Got(_) => integrations.change_if(provider, generation, |s| s.last_error = None),
+        Fetched::Failed(reason) => {
+            integrations.change_if(provider, generation, |s| s.last_error = Some(reason.clone()))
+        }
+        Fetched::Refused => {
+            if integrations.refused(provider, generation) {
+                tell_admins_refused(app, provider);
+            }
+            true
+        }
+        Fetched::NotHere | Fetched::Skipped => false,
+    };
+    if kept {
+        crate::events::changed(app, crate::events::Topic::Integrations);
+    }
+    fetched
+}
+
+/// Run `service`'s fetch with `credential`, holding the turn.
+async fn fetch_with(
+    app: &AppState,
+    provider: Provider,
+    service: &Service,
+    credential: &str,
+    meta: &Metadata,
+    staging: &Path,
+    slots: &mut Reserved,
+) -> Fetched {
+    let integrations = &app.integrations;
     if let Err(reason) = clear(staging).await {
         slots.give_back(provider);
         return Fetched::Failed(reason);
@@ -971,7 +1030,7 @@ async fn fetch_with(
     slots.spend(provider);
     let output = staging.display().to_string();
     let args = arguments(&service.args.fetch, provider, meta, &output);
-    let ran = run(&service.program, &args, provider, Some(&credential), Some(staging), FETCH_TIMEOUT, &|_| {}).await;
+    let ran = run(&service.program, &args, provider, Some(credential), Some(staging), FETCH_TIMEOUT, &|_| {}).await;
     tracing::info!(
         provider = slug(provider),
         program = %service.program,
@@ -982,7 +1041,7 @@ async fn fetch_with(
     );
     crate::events::changed(app, crate::events::Topic::Integrations);
     if let Some(fresh) = &ran.credential {
-        integrations.refresh_credential(provider, fresh);
+        integrations.refresh_credential(provider, service.generation, fresh);
     }
     if let Some(reason) = ran.not_started {
         // It never ran (not installed, say): today's slot isn't used.
@@ -994,13 +1053,7 @@ async fn fetch_with(
             Fetched::Got(Ending { exit: Some(ran.status), said: ran.said, track: meta.is_track() })
         }
         Some(0 | EXIT_NOT_HERE) => Fetched::NotHere,
-        Some(EXIT_REFUSED) => {
-            if integrations.refused(provider) {
-                tell_admins_refused(app, provider);
-            }
-            crate::events::changed(app, crate::events::Topic::Integrations);
-            Fetched::Refused
-        }
+        Some(EXIT_REFUSED) => Fetched::Refused,
         _ if ran.status == "timed out" => {
             Fetched::Failed(format!("{} took longer than an hour; gave up.", provider.name()))
         }
@@ -1035,6 +1088,7 @@ async fn fetch_in_order(
             // The rest never run: dropping `slots` gives theirs back.
             Fetched::Got(ending) => return Ok(Some(ending)),
             Fetched::NotHere => missed.push(provider.name()),
+            Fetched::Skipped => {}
             Fetched::Refused => notes.push(format!("{} login expired.", provider.name())),
             Fetched::Failed(reason) => notes.push(reason),
         }
@@ -1043,6 +1097,12 @@ async fn fetch_in_order(
     let _ = clear(staging).await;
     if !missed.is_empty() {
         notes.insert(0, format!("Not on {}.", either(&missed)));
+    }
+    if notes.is_empty() {
+        notes.push(
+            "No integration could fetch it by its turn: each was disconnected, switched off or needs reconnecting."
+                .to_owned(),
+        );
     }
     Err(notes.join(" "))
 }
