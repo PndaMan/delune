@@ -1465,9 +1465,15 @@ pub fn job_changed(app: &AppState, job: &DownloadJob) {
         });
         changed(app);
         // The integrations missed: the outside downloader may go now (each only once).
-        if external.is_some() && job.status == JobStatus::Failed {
+        // After the outside downloader's own miss there's nobody left to ask.
+        if external.is_some()
+            && job.status == JobStatus::Failed
+            && hunt.integrations_tried
+            && !hunt.fallback_tried
+            && let Ok(runtime) = tokio::runtime::Handle::try_current()
+        {
             let (app, id) = (app.clone(), hunt.id.clone());
-            tokio::spawn(async move { fall_back(&app, &id).await });
+            runtime.spawn(async move { fall_back(&app, &id).await });
         }
         return;
     }
