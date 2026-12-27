@@ -85582,6 +85582,114 @@
    "owned": false
   },
   {
+   "id": "judge3-24-96",
+   "library": "Glass Hours",
+   "file": "01 - Glass Hours [24-96].flac",
+   "owned": true
+  },
+  {
+   "id": "judge3-24bit-96khz",
+   "library": "Glass Hours",
+   "file": "01 - Glass Hours [24bit-96kHz].flac",
+   "owned": true
+  },
+  {
+   "id": "judge3-24bit",
+   "library": "Glass Hours",
+   "file": "01 - Glass Hours (24bit).flac",
+   "owned": true
+  },
+  {
+   "id": "judge3-flac",
+   "library": "Glass Hours",
+   "file": "01 - Glass Hours [FLAC].flac",
+   "owned": true
+  },
+  {
+   "id": "judge3-320",
+   "library": "Glass Hours",
+   "file": "01 - Glass Hours (320kbps).flac",
+   "owned": true
+  },
+  {
+   "id": "judge3-hq",
+   "library": "Glass Hours",
+   "file": "01 - Glass Hours [HQ].flac",
+   "owned": true
+  },
+  {
+   "id": "judge3-hi-res",
+   "library": "Glass Hours",
+   "file": "01 - Glass Hours (Hi-Res).flac",
+   "owned": true
+  },
+  {
+   "id": "judge3-year",
+   "library": "Glass Hours",
+   "file": "01 - Glass Hours (2011).flac",
+   "owned": true
+  },
+  {
+   "id": "judge3-year-square",
+   "library": "Glass Hours",
+   "file": "01 - Glass Hours [2011].flac",
+   "owned": true
+  },
+  {
+   "id": "judge3-remastered-24-96",
+   "library": "Glass Hours",
+   "file": "01 - Glass Hours (Remastered) [24-96].flac",
+   "owned": true
+  },
+  {
+   "id": "judge3-dash-remaster-24-96",
+   "library": "Glass Hours",
+   "file": "01 - Glass Hours - 2011 Remaster [24-96].flac",
+   "owned": true
+  },
+  {
+   "id": "judge3-24-bit-remaster",
+   "library": "Glass Hours",
+   "file": "01 - Glass Hours - 24 Bit Remaster.flac",
+   "owned": true
+  },
+  {
+   "id": "judge3-library-year",
+   "library": "Glass Hours (2011)",
+   "file": "01 - Glass Hours.flac",
+   "owned": true
+  },
+  {
+   "id": "judge3-library-24-bit",
+   "library": "Glass Hours - 24-Bit Remaster",
+   "file": "01 - Glass Hours.flac",
+   "owned": true
+  },
+  {
+   "id": "judge3-library-artist",
+   "library": "Velvet Harbor - Glass Hours",
+   "file": "01 - Glass Hours.flac",
+   "owned": true
+  },
+  {
+   "id": "judge3-underscore",
+   "library": "Glass Hours",
+   "file": "01 Velvet Harbor_Glass Hours.flac",
+   "owned": true
+  },
+  {
+   "id": "judge3-tight-en-dash",
+   "library": "Glass Hours",
+   "file": "01–Glass Hours.flac",
+   "owned": true
+  },
+  {
+   "id": "quality-not-title",
+   "library": "Glass Hours",
+   "file": "01 - Glass Hours (Live) [FLAC].flac",
+   "owned": false
+  },
+  {
    "id": "number-title",
    "library": "99 Lanterns",
    "file": "99 Lanterns.flac",

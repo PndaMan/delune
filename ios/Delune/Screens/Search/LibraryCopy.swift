@@ -31,7 +31,7 @@ enum LibraryCopy {
         guard let holding, holding.owned else { return audio }
         var owned: [String: Int] = [:]
         for track in holding.tracks {
-            let key = songKey(track.title)
+            let key = libraryKey(track.title, artists: [holding.artist])
             if !key.isEmpty { owned[key, default: 0] += 1 }
         }
         let context = [holding.artist, holding.album]
@@ -53,10 +53,116 @@ enum LibraryCopy {
         #"^\s*(feat|ft\b|featuring|with\b|prod\b|from\b|taken from\b)|remaster|explicit|clean|bonus|album version|mono|stereo"#
     /// A dash tail that only labels the recording: "- 2011 Remaster", "- Remastered", "- From …".
     private static let dashLabel =
-        #"^\s*((\d{4}\s+)?(digital(ly)?\s+)?(remaster(ed)?|explicit|clean|mono|stereo|bonus track|album version)(\s+(version|\d{4}))?|(taken\s+)?from\s+\S.*)\s*$"#
+        #"^\s*((\d{4}\s+)?(\d{2}[\s-]?bit\s+)?(digital(ly)?\s+)?(remaster(ed)?|explicit|clean|mono|stereo|bonus track|album version)(\s+(version|\d{4}))?|(taken\s+)?from\s+\S.*)\s*$"#
 
+    private static func isNote(_ inner: String) -> Bool {
+        inner.range(of: note, options: [.regularExpression, .caseInsensitive]) != nil || isQuality(inner)
+    }
+
+    /// A dash tail that's only labels: "2011 Remaster [24-96]", "[FLAC]", "24 Bit Remaster".
     private static func isDashLabel(_ part: String) -> Bool {
-        part.range(of: dashLabel, options: [.regularExpression, .caseInsensitive]) != nil
+        var bare = ""
+        var dropped = false
+        var rest = Substring(part)
+        while let open = rest.firstIndex(where: { $0 == "(" || $0 == "[" }) {
+            bare += rest[..<open]
+            let close: Character = rest[open] == "(" ? ")" : "]"
+            let inside = rest[rest.index(after: open)...]
+            guard let end = inside.firstIndex(of: close) else {
+                bare.append(rest[open])
+                rest = inside
+                continue
+            }
+            if isNote(String(inside[..<end])) {
+                bare += " "
+                dropped = true
+            } else {
+                bare += rest[open...end]
+            }
+            rest = inside[inside.index(after: end)...]
+        }
+        bare += rest
+        if bare.trimmingCharacters(in: .whitespaces).isEmpty { return dropped }
+        return bare.range(of: dashLabel, options: [.regularExpression, .caseInsensitive]) != nil || isQuality(bare)
+    }
+
+    private static let formats: Set<String> = ["flac", "mp3", "alac", "aac", "wav", "ogg", "opus", "m4a", "aiff", "dsd", "mqa"]
+    private static let qualityWords: Set<String> = ["hq", "hires", "lossless", "web", "cd", "vinyl", "v0", "v2"]
+
+    /// "96", "320", "44.1": a rate or a depth.
+    private static func isRate(_ word: String?) -> Bool {
+        word?.range(of: #"^\d{2,3}(\.\d)?$"#, options: .regularExpression) != nil
+    }
+
+    /// Runs of digits ("44.1" too) and of letters: "24bit" is "24", "bit".
+    private static func runs(_ word: String) -> [String] {
+        let chars = Array(word)
+        var out: [String] = []
+        var i = 0
+        while i < chars.count {
+            let start = i
+            if chars[i].isASCII, chars[i].isNumber {
+                while i < chars.count, chars[i].isASCII, chars[i].isNumber { i += 1 }
+                if i + 1 < chars.count, chars[i] == ".", chars[i + 1].isASCII, chars[i + 1].isNumber {
+                    i += 1
+                    while i < chars.count, chars[i].isASCII, chars[i].isNumber { i += 1 }
+                }
+            } else if chars[i].isLetter {
+                while i < chars.count, chars[i].isLetter { i += 1 }
+            } else {
+                i += 1
+                continue
+            }
+            out.append(String(chars[start..<i]))
+        }
+        return out
+    }
+
+    /// A tag that only says how the file was made: "24-96", "24bit-96kHz", "FLAC", "320kbps", "HQ",
+    /// "Hi-Res", a year. Read word by word, as the web's `isQuality` and the server's read it.
+    nonisolated static func isQuality(_ text: String) -> Bool {
+        let lowered = text.lowercased().replacingOccurrences(of: "hi-res", with: "hires").replacingOccurrences(of: "hi res", with: "hires")
+        var words: [String] = []
+        for word in lowered.split(whereSeparator: { $0.isWhitespace || "-/_,".contains($0) }).map(String.init) {
+            if formats.contains(word) || qualityWords.contains(word) { words.append(word) } else { words += runs(word) }
+        }
+        if words.isEmpty { return false }
+        let at = { (i: Int) in i < words.count ? words[i] : nil }
+        let isYear = { (w: String) in w.count == 4 && w.allSatisfy { $0.isASCII && $0.isNumber } }
+        var i = 0
+        var afterFormat = false
+        while i < words.count {
+            let a = words[i]
+            let format = formats.contains(a)
+            if isYear(a) || qualityWords.contains(a) || format {
+                i += 1
+            } else if isRate(a), at(i + 1) == "kbps" || at(i + 1) == "khz" {
+                i += 2
+            } else if isRate(a), at(i + 1) == "bit" {
+                i += isRate(at(i + 2)) ? (at(i + 3) == "khz" ? 4 : 3) : 2
+            } else if isRate(a), isRate(at(i + 1)) {
+                i += at(i + 2) == "khz" ? 3 : 2
+            } else if isRate(a), afterFormat {
+                // "MP3 320".
+                i += 1
+            } else {
+                return false
+            }
+            afterFormat = format
+        }
+        return true
+    }
+
+    /// The key of a library song's title. A tag-less library can name a song "Velvet Harbor - Glass
+    /// Hours": the artist (`artists`) before the dash isn't part of the title.
+    nonisolated static func libraryKey(_ title: String, artists: [String?]) -> String {
+        let parts = dashParts(title)
+        if parts.count > 1, !isDashLabel(parts[1]),
+           artists.contains(where: { $0.map { !$0.isEmpty && songKey($0) == songKey(parts[0]) } ?? false })
+        {
+            return songKey(parts.dropFirst().joined(separator: " - "))
+        }
+        return songKey(title)
     }
 
     /// Split on a dash that's a word of its own, as "Artist - Title" names are. En and em dashes too.
@@ -66,9 +172,20 @@ enum LibraryCopy {
             .map { $0.joined(separator: " ") }
     }
 
-    /// A bracketed number reads as a plain one: "(01) Title" and "[01] Title" are "01 Title".
+    /// A bracketed number reads as a plain one: "(01) Title" and "[01] Title" are "01 Title". Beside
+    /// spaces, an underscore is a separator, and so is a dash straight after the number.
     private static func tidyStem(_ stem: Substring) -> String {
-        let stem = stem.trimmingCharacters(in: .whitespaces)
+        var stem = stem.trimmingCharacters(in: .whitespaces)
+        // Beside spaces, an underscore is a separator: "01 Velvet Harbor_Glass Hours".
+        if stem.contains(" ") {
+            stem = stem.split(separator: "_", omittingEmptySubsequences: false)
+                .map { $0.trimmingCharacters(in: .whitespaces) }.joined(separator: " - ")
+        }
+        // "01–Glass Hours": a dash straight after the number.
+        if let found = stem.range(of: #"^\d{1,3}\s*[\u2013\u2014]\s*"#, options: .regularExpression) {
+            let digits = stem[found].filter { $0.isASCII && $0.isNumber }
+            return "\(digits) - \(stem[found.upperBound...])"
+        }
         for pattern in [#"^\((\d{1,3})\)\s*"#, #"^\[(\d{1,3})\]\s*"#] {
             if let found = stem.range(of: pattern, options: .regularExpression) {
                 let digits = stem[found].filter { $0.isASCII && $0.isNumber }
@@ -156,7 +273,7 @@ enum LibraryCopy {
                 continue
             }
             let inner = String(inside[..<end])
-            if inner.range(of: note, options: [.regularExpression, .caseInsensitive]) == nil { kept += " \(inner) " }
+            if !isNote(inner) { kept += " \(inner) " }
             rest = inside[inside.index(after: end)...]
         }
         kept += rest

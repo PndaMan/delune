@@ -427,7 +427,10 @@ fn fits(song: &Song, wanted: &MirrorSong) -> bool {
     use delune_core::album_match::artist_key;
     // The same song key the web and iPhone use (fixtures/matching/tracks.json): "Night" isn't
     // "Nightmare", "(2011 Remaster)" doesn't count.
-    let title_ok = delune_core::song_match::same_song(&song.title, &wanted.title);
+    // A tag-less "Velvet Harbor - Glass Hours" is "Glass Hours".
+    let context = [song.artist.as_deref().unwrap_or_default(), song.album.as_deref().unwrap_or_default()];
+    let key = delune_core::song_match::song_key(&wanted.title);
+    let title_ok = !key.is_empty() && delune_core::song_match::library_key(&song.title, &context[..1]) == key;
     // Featured artists, "&" and a leading "The" don't make another lead artist.
     let artist_ok = lead_artist(wanted.artist.as_deref()).is_none_or(|lead| {
         let lead = artist_key(lead);
@@ -717,6 +720,33 @@ mod tests {
 
     /// A playlist's song against a library song, by the shared table (fixtures/matching/tracks.json)
     /// and a lead artist however it's credited.
+    /// The oracle (fixtures/matching/oracle.json): a playlist song read from a file name against
+    /// a library song, by the same artist.
+    #[test]
+    fn the_oracle_holds() {
+        #[derive(serde::Deserialize)]
+        struct Oracle {
+            artist: String,
+            album: String,
+            pairs: Vec<(String, String, u8, u8, String)>,
+        }
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../fixtures/matching/oracle.json");
+        let oracle: Oracle = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+        let wrong: Vec<String> = oracle
+            .pairs
+            .iter()
+            .filter(|(file, title, owned, ..)| {
+                let mine = song("1", title, &oracle.artist, &oracle.album);
+                let owns = delune_core::song_match::file_titles(file, &[&oracle.artist, &oracle.album])
+                    .iter()
+                    .any(|t| fits(&mine, &wanted(t, &oracle.artist, None)));
+                owns != (*owned == 1)
+            })
+            .map(|(file, title, owned, ..)| format!("{file:?} against {title:?}: {owned}"))
+            .collect();
+        assert!(wrong.is_empty(), "{} wrong:\n{}", wrong.len(), wrong[..wrong.len().min(40)].join("\n"));
+    }
+
     #[test]
     fn a_playlist_song_is_had_by_the_shared_table() {
         #[derive(serde::Deserialize)]

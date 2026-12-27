@@ -46,6 +46,48 @@ import Testing
         #expect(wrong.isEmpty, "\(wrong.count) wrong: \(wrong.prefix(20).joined(separator: "; "))")
     }
 
+    /// The oracle (fixtures/matching/oracle.json): titles crossed with every decoration, a file
+    /// against one library song, as the server and the web read it too.
+    struct Oracle: Decodable {
+        var pairs: [Pair]
+        struct Pair: Decodable {
+            var file: String, library: String, owned: Bool
+            init(from decoder: Decoder) throws {
+                var row = try decoder.unkeyedContainer()
+                file = try row.decode(String.self)
+                library = try row.decode(String.self)
+                owned = try row.decode(Int.self) == 1
+            }
+        }
+    }
+
+    static let oracle: Oracle = {
+        let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+            .appending(path: "../../fixtures/matching/oracle.json")
+        guard let data = try? Data(contentsOf: url), let oracle = try? JSONDecoder().decode(Oracle.self, from: data)
+        else { return Oracle(pairs: []) }
+        return oracle
+    }()
+
+    @Test func theOracleHolds() {
+        #expect(Self.oracle.pairs.count > 10000)
+        var wrong: [String] = []
+        for pair in Self.oracle.pairs {
+            let missing = LibraryCopy.missing([file(pair.file)], in: holding([pair.library]))
+            if missing.isEmpty != pair.owned { wrong.append("\(pair.file) against \(pair.library)") }
+        }
+        #expect(wrong.isEmpty, "\(wrong.count) wrong: \(wrong.prefix(20).joined(separator: "; "))")
+    }
+
+    @Test func tagsThatSayHowAFileWasMade() {
+        let tags = ["24-96", "24bit-96kHz", "24bit", "24 Bit", "16-44.1", "24-192 FLAC", "FLAC", "MP3 320", "320kbps",
+                    "320 kbps", "HQ", "Hi-Res", "hi res", "Lossless", "WEB", "2011", "96kHz", "flac 24-96", "v0"]
+        for tag in tags { #expect(LibraryCopy.isQuality(tag), "\(tag)") }
+        for tag in ["", "Live", "01", "2", "Pt. 2", "24", "Glass Hours", "1999 Lanterns", "4-5", "24 bit remaster", "12345"] {
+            #expect(!LibraryCopy.isQuality(tag), "\(tag)")
+        }
+    }
+
     @Test func aFolderAgainstALibraryAlbum() {
         for c in Self.table.folders {
             let missing = LibraryCopy.missing(c.files.map(file), in: holding(c.library)).map(\.name)

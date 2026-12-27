@@ -29,6 +29,9 @@ fn lower(title: &str) -> String {
 
 /// Whether a bracket group is a note on the recording: who's on it, a remaster, a label.
 fn is_note(inner: &str) -> bool {
+    if is_quality(inner) {
+        return true;
+    }
     let start = inner.trim_start();
     let word = |w: &str| {
         start.strip_prefix(w).is_some_and(|rest| !rest.starts_with(|c: char| c.is_ascii_alphanumeric() || c == '_'))
@@ -48,9 +51,132 @@ fn is_year(word: &str) -> bool {
     word.len() == 4 && word.chars().all(|c| c.is_ascii_digit())
 }
 
+const FORMATS: &[&str] = &["flac", "mp3", "alac", "aac", "wav", "ogg", "opus", "m4a", "aiff", "dsd", "mqa"];
+const QUALITY_WORDS: &[&str] = &["hq", "hires", "lossless", "web", "cd", "vinyl", "v0", "v2"];
+
+/// "96", "320", "44.1": a rate or a depth.
+fn is_rate(word: Option<&str>) -> bool {
+    word.is_some_and(|w| {
+        let (whole, tenths) = w.split_once('.').unwrap_or((w, "0"));
+        (2..=3).contains(&whole.len())
+            && whole.chars().all(|c| c.is_ascii_digit())
+            && tenths.len() == 1
+            && tenths.chars().all(|c| c.is_ascii_digit())
+    })
+}
+
+/// Runs of digits ("44.1" too) and of letters: "24bit" is "24", "bit".
+fn runs(word: &str) -> Vec<String> {
+    let chars: Vec<char> = word.chars().collect();
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < chars.len() {
+        let start = i;
+        if chars[i].is_ascii_digit() {
+            while i < chars.len() && chars[i].is_ascii_digit() {
+                i += 1;
+            }
+            if i + 1 < chars.len() && chars[i] == '.' && chars[i + 1].is_ascii_digit() {
+                i += 1;
+                while i < chars.len() && chars[i].is_ascii_digit() {
+                    i += 1;
+                }
+            }
+        } else if chars[i].is_alphabetic() {
+            while i < chars.len() && chars[i].is_alphabetic() {
+                i += 1;
+            }
+        } else {
+            i += 1;
+            continue;
+        }
+        out.push(chars[start..i].iter().collect());
+    }
+    out
+}
+
+/// A tag that only says how the file was made: "24-96", "24bit-96kHz", "FLAC", "320kbps", "HQ",
+/// "Hi-Res", a year. Read word by word, as the web's `isQuality` reads it.
+#[must_use]
+pub fn is_quality(text: &str) -> bool {
+    let lowered = text.to_lowercase().replace("hi-res", "hires").replace("hi res", "hires");
+    let mut words: Vec<String> = Vec::new();
+    for word in
+        lowered.split(|c: char| c.is_whitespace() || matches!(c, '-' | '/' | '_' | ',')).filter(|w| !w.is_empty())
+    {
+        if FORMATS.contains(&word) || QUALITY_WORDS.contains(&word) {
+            words.push(word.to_owned());
+            continue;
+        }
+        // "24bit" is "24" "bit"; "96khz" is "96" "khz". Anything else (brackets, dots) is dropped.
+        words.extend(runs(word));
+    }
+    if words.is_empty() {
+        return false;
+    }
+    let at = |i: usize| words.get(i).map(String::as_str);
+    let mut i = 0;
+    let mut after_format = false;
+    while i < words.len() {
+        let a = words[i].as_str();
+        let format = FORMATS.contains(&a);
+        i += if is_year(a) || QUALITY_WORDS.contains(&a) || format {
+            1
+        } else if is_rate(Some(a)) && matches!(at(i + 1), Some("kbps" | "khz")) {
+            2
+        } else if is_rate(Some(a)) && at(i + 1) == Some("bit") {
+            if is_rate(at(i + 2)) { if at(i + 3) == Some("khz") { 4 } else { 3 } } else { 2 }
+        } else if is_rate(Some(a)) && is_rate(at(i + 1)) {
+            if at(i + 2) == Some("khz") { 3 } else { 2 }
+        } else if is_rate(Some(a)) && after_format {
+            // "MP3 320".
+            1
+        } else {
+            return false;
+        };
+        after_format = format;
+    }
+    true
+}
+
+/// A bracket group that's a note or a tag, as [`song_key`] drops them.
+fn bracket_notes_out(text: &str) -> (String, bool) {
+    let mut kept = String::with_capacity(text.len());
+    let mut dropped = false;
+    let mut rest = text;
+    while let Some(open) = rest.find(['(', '[']) {
+        kept.push_str(&rest[..open]);
+        let close = if rest.as_bytes()[open] == b'(' { ')' } else { ']' };
+        let inside = &rest[open + 1..];
+        let Some(end) = inside.find(close) else {
+            kept.push_str(&rest[open..=open]);
+            rest = inside;
+            continue;
+        };
+        let inner = &inside[..end];
+        if is_note(&inner.to_lowercase()) {
+            kept.push(' ');
+            dropped = true;
+        } else {
+            kept.push_str(&rest[open..=open + 1 + end]);
+        }
+        rest = &inside[end + 1..];
+    }
+    kept.push_str(rest);
+    (kept, dropped)
+}
+
 /// A dash tail that only labels the recording: "2011 Remaster", "Remastered", "Mono".
 fn is_dash_label(part: &str) -> bool {
-    let words: Vec<String> = part.split_whitespace().map(str::to_lowercase).collect();
+    // Tags in brackets go first: "2011 Remaster [24-96]".
+    let (bare, dropped) = bracket_notes_out(part);
+    if bare.trim().is_empty() {
+        return dropped;
+    }
+    if is_quality(&bare) {
+        return true;
+    }
+    let words: Vec<String> = bare.split_whitespace().map(str::to_lowercase).collect();
     // Where it's from: "From \"Paper Ships\"", "Taken from the film".
     match words.iter().map(String::as_str).collect::<Vec<_>>().as_slice() {
         ["from", _, ..] | ["taken", "from", _, ..] => return true,
@@ -59,6 +185,17 @@ fn is_dash_label(part: &str) -> bool {
     let mut rest: &[String] = &words;
     if rest.first().is_some_and(|w| is_year(w)) {
         rest = &rest[1..];
+    }
+    // "24 Bit", "24-Bit".
+    match rest {
+        [n, bit, ..] if n.len() == 2 && n.chars().all(|c| c.is_ascii_digit()) && bit == "bit" => rest = &rest[2..],
+        [w, ..]
+            if w.get(..2).is_some_and(|n| n.chars().all(|c| c.is_ascii_digit()))
+                && matches!(w.get(2..), Some("-bit" | "bit")) =>
+        {
+            rest = &rest[1..];
+        }
+        _ => {}
     }
     if rest.first().is_some_and(|w| w == "digital" || w == "digitally") {
         rest = &rest[1..];
@@ -85,9 +222,24 @@ fn dash_parts(text: &str) -> Vec<String> {
         .collect()
 }
 
-/// A bracketed number reads as a plain one: "(01) Title" and "[01] Title" are "01 Title".
+/// A bracketed number reads as a plain one: "(01) Title" and "[01] Title" are "01 Title". Beside
+/// spaces, an underscore is a separator (`01 Velvet Harbor_Glass Hours`), and so is a dash
+/// straight after the number ("01–Glass Hours").
 fn tidy_stem(stem: &str) -> String {
     let stem = stem.trim();
+    let stem = if stem.contains(' ') {
+        stem.split('_').map(str::trim).collect::<Vec<_>>().join(" - ")
+    } else {
+        stem.to_owned()
+    };
+    let n = stem.chars().take_while(char::is_ascii_digit).count();
+    if (1..=3).contains(&n) {
+        let after = stem[n..].trim_start();
+        if let Some(title) = after.strip_prefix(['\u{2013}', '\u{2014}']) {
+            return format!("{} - {}", &stem[..n], title.trim_start());
+        }
+    }
+    let stem = stem.as_str();
     let mut chars = stem.chars();
     let close = match chars.next() {
         Some('(') => ')',
@@ -224,6 +376,20 @@ fn bare_feature(text: &str) -> Option<usize> {
             .any(|m| after.strip_prefix(m.trim_end()).is_some_and(|r| r.starts_with(char::is_whitespace)));
         marker.then_some(i)
     })
+}
+
+/// The key of a library song's title. A tag-less library can name a song "Velvet Harbor - Glass
+/// Hours": the artist (`artists`) before the dash isn't part of the title.
+#[must_use]
+pub fn library_key(title: &str, artists: &[&str]) -> String {
+    let parts = dash_parts(title);
+    if parts.len() > 1
+        && !is_dash_label(&parts[1])
+        && artists.iter().any(|c| !c.is_empty() && song_key(c) == song_key(&parts[0]))
+    {
+        return song_key(&parts[1..].join(" - "));
+    }
+    song_key(title)
 }
 
 /// Whether two titles are the same song.
@@ -379,12 +545,93 @@ mod tests {
                 !std::path::Path::new(&c.file).extension().is_some_and(|e| e.eq_ignore_ascii_case("jpg")) && {
                     let context =
                         [c.artist.as_ref().unwrap_or(&table.artist).as_str(), c.album.as_ref().unwrap_or(&table.album)];
-                    file_titles(&c.file, &context).iter().any(|t| same_song(t, &c.library)) != c.owned
+                    let have = library_key(&c.library, &context[..1]);
+                    let owns = file_titles(&c.file, &context).iter().any(|t| !have.is_empty() && song_key(t) == have);
+                    owns != c.owned
                 }
             })
             .map(|c| format!("{}: {:?} against {:?}", c.id, c.file, c.library))
             .collect();
         assert!(wrong.is_empty(), "{} wrong:\n{}", wrong.len(), wrong.join("\n"));
+    }
+
+    /// The oracle (fixtures/matching/oracle.json): titles crossed with every decoration, as the
+    /// web and iOS read it too.
+    #[test]
+    fn the_oracle_holds() {
+        #[derive(serde::Deserialize)]
+        struct Oracle {
+            artist: String,
+            album: String,
+            pairs: Vec<(String, String, u8, u8, String)>,
+        }
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../fixtures/matching/oracle.json");
+        let oracle: Oracle = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+        assert!(oracle.pairs.len() > 10_000);
+        let wrong: Vec<String> = oracle
+            .pairs
+            .iter()
+            .filter(|(file, library, owned, ..)| {
+                let have = library_key(library, &[&oracle.artist]);
+                let owns = file_titles(file, &[&oracle.artist, &oracle.album])
+                    .iter()
+                    .any(|t| !have.is_empty() && song_key(t) == have);
+                owns != (*owned == 1)
+            })
+            .map(|(file, library, owned, ..)| format!("{file:?} against {library:?}: {owned}"))
+            .collect();
+        assert!(wrong.is_empty(), "{} wrong:\n{}", wrong.len(), wrong[..wrong.len().min(40)].join("\n"));
+    }
+
+    #[test]
+    fn tags_that_say_how_a_file_was_made() {
+        for tag in [
+            "24-96",
+            "24bit-96kHz",
+            "24bit",
+            "24 Bit",
+            "16-44.1",
+            "24-192 FLAC",
+            "FLAC",
+            "MP3 320",
+            "320kbps",
+            "320 kbps",
+            "HQ",
+            "Hi-Res",
+            "hi res",
+            "Lossless",
+            "WEB",
+            "2011",
+            "96kHz",
+            "flac 24-96",
+            "v0",
+        ] {
+            assert!(is_quality(tag), "{tag:?}");
+        }
+        for not in
+            ["", "Live", "01", "2", "Pt. 2", "24", "Glass Hours", "1999 Lanterns", "4-5", "24 bit remaster", "12345"]
+        {
+            assert!(!is_quality(not), "{not:?}");
+        }
+        assert_eq!(runs("24bit-96.0khz!x"), ["24", "bit", "96.0", "khz", "x"]);
+        assert_eq!(runs("44."), ["44"]);
+        assert!(is_dash_label("2011 Remaster [24-96]"));
+        assert!(is_dash_label("[FLAC]"));
+        assert!(is_dash_label("24 Bit Remaster"));
+        assert!(is_dash_label("24-Bit Remaster"));
+        assert!(is_dash_label("24bit Remastered 2011"));
+        assert!(!is_dash_label("(Live)"));
+        assert!(!is_dash_label("Live [FLAC]"));
+        assert!(!is_dash_label("ab Remaster"));
+        assert_eq!(tidy_stem("01 Velvet Harbor_Glass Hours"), "01 Velvet Harbor - Glass Hours");
+        assert_eq!(tidy_stem("01_Glass_Hours"), "01_Glass_Hours");
+        assert_eq!(tidy_stem("01\u{2013}Glass Hours"), "01 - Glass Hours");
+        assert_eq!(tidy_stem("01 \u{2014} Glass Hours"), "01 - Glass Hours");
+        assert_eq!(library_key("Velvet Harbor - Glass Hours", &["Velvet Harbor"]), "glasshours");
+        assert_eq!(library_key("Velvet Harbor - 2011 Remaster", &["Velvet Harbor"]), "velvetharbor");
+        assert_eq!(library_key("Velvet Harbor - Glass Hours", &["Quiet Orbit"]), "velvetharborglasshours");
+        assert_eq!(song_key("Glass Hours (Remastered) [24-96]"), "glasshours");
+        assert_eq!(song_key("Glass Hours (Live) [FLAC]"), "glasshourslive");
     }
 
     #[test]
@@ -467,7 +714,6 @@ mod tests {
             "Mono Live",
             "Live",
             "",
-            "2011",
             "Remastered 2011 Version",
             "Remaster 201",
             "Remaster 20111",
@@ -481,6 +727,7 @@ mod tests {
         for words in not {
             assert!(!is_dash_label(words), "{words:?}");
         }
+        assert!(is_dash_label("2011"), "a year alone is a tag");
         assert!(is_year("2011") && !is_year("201") && !is_year("20a1") && !is_year("20111"));
     }
 

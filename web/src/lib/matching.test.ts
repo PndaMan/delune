@@ -4,6 +4,7 @@ import { join } from "node:path"
 
 import type { Candidate } from "@/lib/api.generated"
 import { type LibraryMatch, ownership } from "@/lib/library"
+import { isQuality } from "@/lib/track-name"
 import * as main from "@/lib/track-name.main"
 
 // The shared table every matcher agrees on: server (delune-server library.rs), web, iOS
@@ -46,26 +47,60 @@ describe("a folder against a library album", () => {
   })
 })
 
-// main's ownership (ce6a1def): any library title matches, by main's own rules.
-function ownedOnMain(file: string, titles: string[]): boolean {
-  const key = main.titleKey(main.parseTrackName(file).title)
-  return titles.some((t) => main.sameTitle(key, main.titleKey(t)))
+
+// --- The oracle: titles crossed with every decoration (fixtures/matching/oracle.json) -------
+
+type Pair = [file: string, library: string, owned: 0 | 1, main: 0 | 1, reason: string]
+const oracle = JSON.parse(readFileSync(join(import.meta.dir, "../../../fixtures/matching/oracle.json"), "utf8")) as {
+  pairs: Pair[]
 }
 
-describe("nothing main owned goes missing", () => {
-  // Owned on main, missing now: allowed only where the table says main was wrong ("Night" owned
-  // "Nightmare").
-  test("over the whole file table", () => {
-    const lost = table.cases
-      .filter((c) => !c.file.endsWith(".jpg") && ownedOnMain(c.file, [c.library]))
-      .filter((c) => ownership(folder([c.file]), library([c.library], c))?.owned !== 1)
-      .filter((c) => c.owned)
-      .map((c) => c.id)
-    expect(lost).toEqual([])
+// main's ownership (ce6a1def): one library title, by main's own rules.
+const ownedOnMain = (file: string, title: string) =>
+  main.sameTitle(main.titleKey(main.parseTrackName(file).title), main.titleKey(title))
+const ownedNow = (file: string, title: string) => ownership(folder([file]), library([title]))?.owned === 1
+
+/**
+ * Pairs main owned that this doesn't own, reviewed as main's mistakes. Nothing else main owned
+ * may go missing.
+ */
+const MAINS_MISTAKES: Record<string, string> = {
+  "longer-title": '"Night" owned "Nightmare": a longer title is another song.',
+  "shorter-title": '"Nightmare" owned "Night".',
+  "part-number": '"Tide" owned "Tide Pt. 2".',
+  "version-word-main-missed": '"(Reprise)" and "(Interlude)" are other recordings; main knew only some version words.',
+}
+
+describe("the oracle", () => {
+  test("is big and was judged by main as it is now", () => {
+    expect(oracle.pairs.length).toBeGreaterThan(10_000)
+    const stale = oracle.pairs.filter(([file, title, , was]) => ownedOnMain(file, title) !== (was === 1))
+    expect(stale.slice(0, 5)).toEqual([])
   })
-  test("main's false marks are the table's", () => {
-    const wrong = table.cases.filter((c) => !c.file.endsWith(".jpg") && ownedOnMain(c.file, [c.library]) && !c.owned)
-    expect(wrong.length).toBeGreaterThan(0)
-    expect(wrong.some((c) => c.id === "prefix-word-1")).toBe(true)
+
+  test("nothing main owned goes missing, past main's reviewed mistakes", () => {
+    const lost = oracle.pairs
+      .filter(([file, title]) => ownedOnMain(file, title) && !ownedNow(file, title))
+      .filter(([, , , , reason]) => !(reason in MAINS_MISTAKES))
+      .map(([file, title]) => `${file} against ${title}`)
+    expect(lost.slice(0, 30)).toEqual([])
+    expect(lost.length).toBe(0)
   })
+
+  test("every pair is what a person means", () => {
+    const wrong = oracle.pairs
+      .filter(([file, title, owned]) => ownedNow(file, title) !== (owned === 1))
+      .map(([file, title, owned]) => `${file} against ${title}: ${owned ? "owned" : "not owned"}`)
+    expect(wrong.slice(0, 30)).toEqual([])
+    expect(wrong.length).toBe(0)
+  })
+})
+
+// The same lists as song_match.rs's `tags_that_say_how_a_file_was_made`.
+test("tags that say how a file was made", () => {
+  const tags = ["24-96", "24bit-96kHz", "24bit", "24 Bit", "16-44.1", "24-192 FLAC", "FLAC", "MP3 320", "320kbps"]
+  tags.push("320 kbps", "HQ", "Hi-Res", "hi res", "Lossless", "WEB", "2011", "96kHz", "flac 24-96", "v0")
+  for (const tag of tags) expect({ tag, quality: isQuality(tag) }).toEqual({ tag, quality: true })
+  const not = ["", "Live", "01", "2", "Pt. 2", "24", "Glass Hours", "1999 Lanterns", "4-5", "24 bit remaster", "12345"]
+  for (const tag of not) expect({ tag, quality: isQuality(tag) }).toEqual({ tag, quality: false })
 })

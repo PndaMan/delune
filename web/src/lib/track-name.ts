@@ -44,7 +44,7 @@ export function parseTrackName(fileName: string, context: readonly (string | nul
     // that follows it is a label ("03 - Artist - 2011 Remaster" is a song named after them).
     const known = new Set(context.map((c) => titleKey(c ?? "")).filter(Boolean))
     let rest = parts.slice(numberIndex + 1)
-    while (rest.length > 1 && known.has(titleKey(rest[0])) && !DASH_LABEL.test(rest[1])) rest = rest.slice(1)
+    while (rest.length > 1 && known.has(titleKey(rest[0])) && !isDashLabel(rest[1])) rest = rest.slice(1)
     return { position: String(Number(parts[numberIndex])), title: rest.join(" - "), extension }
   }
 
@@ -58,18 +58,22 @@ export function parseTrackName(fileName: string, context: readonly (string | nul
   }
 
   // "Artist - Title", but not "Title - 2011 Remaster": a label after the dash isn't the title.
-  while (parts.length > 1 && DASH_LABEL.test(parts.at(-1) ?? "")) parts.pop()
+  while (parts.length > 1 && isDashLabel(parts.at(-1) ?? "")) parts.pop()
   return { title: parts.at(-1) ?? stem, extension }
 }
 
 /**
- * En and em dashes read as " - ", and a bracketed number as a plain one: "(01) Title" and
+ * En and em dashes read as " - ", an underscore beside spaces too, and a bracketed number as a plain one: "(01) Title" and
  * "01 – Title" are "01 Title" and "01 - Title".
  */
 function tidyStem(stem: string): string {
-  return stem
-    .trim()
+  const trimmed = stem.trim()
+  // Beside spaces, an underscore is a separator: "01 Velvet Harbor_Glass Hours".
+  const spaced = trimmed.includes(" ") ? trimmed.replace(/\s*_\s*/g, " - ") : trimmed
+  return spaced
     .replace(/\s+[–—]\s+/g, " - ")
+    // "01–Glass Hours": a dash straight after the number.
+    .replace(/^(\d{1,3})\s*[–—]\s*/, "$1 - ")
     .replace(/^(?:\((\d{1,3})\)|\[(\d{1,3})\])\s*/, (_, round?: string, square?: string) => `${round ?? square} `)
 }
 
@@ -127,9 +131,52 @@ export function isSceneName(folder: string): boolean {
 /** Bracketed words that are notes, not part of the song's name: "(feat. …)", "[2011 Remaster]". */
 const NOTE = /^\s*(feat|ft\b|featuring|with\b|prod\b|from\b|taken from\b)|remaster|explicit|clean|bonus|album version|mono|stereo/i
 
-/** A dash tail that only labels the recording: "- 2011 Remaster", "- Remastered", "- Mono". */
+/** A dash tail that only labels the recording: "- 2011 Remaster", "- 24 Bit Remaster", "- Mono". */
 const DASH_LABEL =
-  /^\s*((\d{4}\s+)?(digital(ly)?\s+)?(remaster(ed)?|explicit|clean|mono|stereo|bonus track|album version)(\s+(version|\d{4}))?|(taken\s+)?from\s+\S.*)\s*$/i
+  /^\s*((\d{4}\s+)?(\d{2}[\s-]?bit\s+)?(digital(ly)?\s+)?(remaster(ed)?|explicit|clean|mono|stereo|bonus track|album version)(\s+(version|\d{4}))?|(taken\s+)?from\s+\S.*)\s*$/i
+
+/** A dash tail that's only labels: "2011 Remaster [24-96]", "[FLAC]", "24 Bit Remaster". */
+function isDashLabel(part: string): boolean {
+  const bare = part.replace(/\(([^)]*)\)|\[([^\]]*)\]/g, (group: string, round?: string, square?: string) => {
+    const inner = round ?? square ?? ""
+    return NOTE.test(inner) || isQuality(inner) ? " " : group
+  })
+  if (!bare.trim()) return bare !== part
+  return DASH_LABEL.test(bare) || isQuality(bare)
+}
+
+const FORMATS = new Set(["flac", "mp3", "alac", "aac", "wav", "ogg", "opus", "m4a", "aiff", "dsd", "mqa"])
+const QUALITY_WORDS = new Set(["hq", "hires", "lossless", "web", "cd", "vinyl", "v0", "v2"])
+const isNumber = (w: string | undefined) => !!w && /^\d{2,3}(\.\d)?$/.test(w)
+
+/**
+ * A tag that only says how the file was made: "24-96", "24bit-96kHz", "FLAC", "320kbps",
+ * "HQ", "Hi-Res", a year. The server and iOS read it word by word the same way.
+ */
+export function isQuality(text: string): boolean {
+  const words: string[] = []
+  for (const word of text.toLowerCase().replace(/hi[\s-]?res/g, "hires").split(/[\s\-/_,]+/)) {
+    if (!word) continue
+    if (FORMATS.has(word) || QUALITY_WORDS.has(word)) words.push(word)
+    else words.push(...(word.match(/\d+(?:\.\d+)?|\p{L}+/gu) ?? [word]))
+  }
+  if (words.length === 0) return false
+  let i = 0
+  let afterFormat = false
+  while (i < words.length) {
+    const [a, b, c] = [words[i], words[i + 1], words[i + 2]]
+    const format = FORMATS.has(a)
+    if (/^\d{4}$/.test(a) || QUALITY_WORDS.has(a) || format) i += 1
+    else if (isNumber(a) && (b === "kbps" || b === "khz")) i += 2
+    else if (isNumber(a) && b === "bit") i += isNumber(c) ? (words[i + 3] === "khz" ? 4 : 3) : 2
+    else if (isNumber(a) && isNumber(b)) i += c === "khz" ? 3 : 2
+    // "MP3 320".
+    else if (isNumber(a) && afterFormat) i += 1
+    else return false
+    afterFormat = format
+  }
+  return true
+}
 
 /**
  * A comparison key for song titles: case, accents, full-width letters, punctuation and notes
@@ -146,15 +193,26 @@ export function titleKey(title: string): string {
     .normalize("NFC")
     .replace(/\(([^)]*)\)|\[([^\]]*)\]/g, (_, round: string | undefined, square: string | undefined) => {
       const inner = round ?? square ?? ""
-      return NOTE.test(inner) ? "" : ` ${inner} `
+      return NOTE.test(inner) || isQuality(inner) ? "" : ` ${inner} `
     })
     .split(/\s+[-–—]\s+/)
-    .filter((part, i) => i === 0 || !DASH_LABEL.test(part))
+    .filter((part, i) => i === 0 || !isDashLabel(part))
     .join(" ")
     .replace(/\s(feat\.?|ft\.|featuring)\s.*$/, "")
     .replace(/&/g, "and")
     .replace(/colour/g, "color")
     .replace(/[^\p{L}\p{N}]+/gu, "")
+}
+
+/**
+ * The key of a library song's title. A tag-less library can name a song "Velvet Harbor - Glass
+ * Hours": the artist (`artists`) before the dash isn't part of the title.
+ */
+export function libraryTitleKey(title: string, artists: readonly (string | null | undefined)[] = []): string {
+  const parts = title.split(/\s+[-–—]\s+/)
+  if (parts.length > 1 && !isDashLabel(parts[1]) && artists.some((c) => !!c && titleKey(c) === titleKey(parts[0])))
+    return titleKey(parts.slice(1).join(" - "))
+  return titleKey(title)
 }
 
 /**
