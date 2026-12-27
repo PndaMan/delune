@@ -1484,7 +1484,7 @@ pub struct Ending {
     /// Such as `exit 0`; none for a webhook.
     pub exit: Option<String>,
     /// The latest line it printed, on either stream, that says why it didn't work
-    /// ([`telling_line`]): never a timing, progress or summary line, and with
+    /// (`telling_line`): never a timing, progress or summary line, and with
     /// anything secret hidden.
     pub said: Option<String>,
     /// It was one song, not an album.
@@ -1563,7 +1563,7 @@ fn says_not_found(line: &str) -> bool {
 }
 
 /// What to say when `name` failed (`status`, such as `exit 1`): the line it said why
-/// in ([`telling_line`]), more often than not ("No results", "Track not available").
+/// in (`telling_line`), more often than not ("No results", "Track not available").
 #[must_use]
 pub fn stopped(name: &str, status: &str, said: Option<&str>) -> String {
     with_last_line(format!("{name} stopped ({status})."), said)
