@@ -40,7 +40,7 @@ import { artistOfAlbums, namedArtist, narrowTo, trackHits } from "@/lib/search-k
 import { fullRelease, SORTS, type SortKey, tierOf } from "@/lib/quality"
 import { recentLabel, rememberLabel, useRecentSearches } from "@/lib/recent"
 import { useAddToWishlist, useOpenWishlist, useWishlist } from "@/lib/wishlist"
-import { peekLink, pendingRelevance, ResolvedContext, scheduleLinks, useLinkVersion } from "@/lib/tracklist"
+import { rankByLink, ResolvedContext, scheduleLinks, useLinkVersion } from "@/lib/tracklist"
 import { type SearchState, searchAgain, useSearch } from "@/lib/use-search"
 import { useRemembered } from "@/lib/remembered"
 import { cn } from "@/lib/utils"
@@ -285,8 +285,7 @@ function Results({
     // Folders that match the pasted link come first, whatever the sort; those still to compare
     // last, re-ranked as each turn of comparisons finishes (linkVersion).
     const link = linkVersion >= 0 ? search.resolved : null
-    const rank = new Map(filtered.map((c) => [c, pendingRelevance(peekLink(c, link))]))
-    return filtered.sort((a, b) => (rank.get(a) ?? 0) - (rank.get(b) ?? 0) || compare(a, b))
+    return rankByLink(filtered, link, compare)
   }, [pool, search.candidates, search.resolved, tier, readyOnly, sort, linkVersion])
 
   useEffect(() => setSelected((s) => Math.min(s, Math.max(0, visible.length - 1))), [visible.length, setSelected])

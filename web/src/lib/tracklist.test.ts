@@ -6,7 +6,7 @@ import type { Candidate, ResolvedLink } from "@/lib/api"
 import { type LibraryMatch, ownership } from "@/lib/library"
 import { MAINS_MISTAKES } from "@/lib/mains-mistakes"
 import * as main from "@/lib/track-name.main"
-import { matchLink, peekLink, scheduleLinks } from "@/lib/tracklist"
+import { matchLink, peekLink, rankByLink, scheduleLinks, subscribeRanks } from "@/lib/tracklist"
 import { fileMatch, remembered } from "@/lib/track-name"
 
 // A pasted link against a shared folder, by the shared fixtures (fixtures/matching): the same
@@ -221,6 +221,60 @@ describe("speed", () => {
     expect(turns.length).toBeGreaterThan(1)
     expect(Math.max(...turns)).toBeLessThan(50)
     expect(folders.filter((f) => peekLink(f, link)?.kind === "album" && (peekLink(f, link) as { matched: number }).matched === 40).length).toBe(6)
+  }, 120_000)
+
+  test("a link pasted during a big search is compared first, and the last link's backlog is dropped", async () => {
+    const before = vaLink(various(40, 21))
+    const backlog = Array.from({ length: 80 }, (_, f) => vaFolder(various(40, 600 + f), f))
+    scheduleLinks(backlog, before)
+    const now = vaLink(various(40, 22))
+    const fresh = Array.from({ length: 3 }, (_, f) => vaFolder(various(40, 700 + f), f))
+    scheduleLinks(fresh, now)
+    await new Promise((done) => setTimeout(done, 0))
+    expect(fresh.filter((f) => peekLink(f, now) !== undefined).length).toBe(3)
+    while (fresh.some((f) => peekLink(f, now) === undefined)) await new Promise((done) => setTimeout(done, 0))
+    expect(backlog.filter((f) => peekLink(f, before) !== undefined).length).toBe(0)
+  }, 120_000)
+
+  test("a pasted link's list settles in a reorder or two, not one per turn", async () => {
+    const wanted = various(40, 31)
+    const link = vaLink(wanted)
+    // Mostly the release itself, some with half of it, some something else, arriving in two goes.
+    const folders = Array.from({ length: 160 }, (_, f) =>
+      vaFolder(f % 5 === 1 ? [...wanted.slice(0, 20), ...various(20, 800 + f)] : f % 5 === 3 ? various(40, 900 + f) : wanted, f),
+    )
+    const arrival = new Map(folders.map((f, i) => [f, i]))
+    const byArrival = (a: Candidate, b: Candidate) => (arrival.get(a) ?? 0) - (arrival.get(b) ?? 0)
+    let shown: Candidate[] = []
+    let reorders = 0
+    const draw = (pool: Candidate[]) => {
+      const next = rankByLink([...pool], link, byArrival)
+      // Only folders already on screen moving count; new ones appearing is the search arriving.
+      const kept = next.filter((f) => shown.includes(f))
+      if (kept.some((f, i) => f !== shown[i])) reorders++
+      shown = next
+    }
+    let pool = folders.slice(0, 80)
+    const stop = subscribeRanks(() => draw(pool))
+    const start = performance.now()
+    draw(pool)
+    scheduleLinks(pool, link)
+    await new Promise((done) => setTimeout(done, 0))
+    pool = folders
+    draw(pool)
+    scheduleLinks(pool, link)
+    while (folders.some((f) => peekLink(f, link) === undefined)) await new Promise((done) => setTimeout(done, 0))
+    await new Promise((done) => setTimeout(done, 0))
+    const elapsed = performance.now() - start
+    stop()
+    // The matches end up on top...
+    expect(shown.slice(0, 96).every((f) => (peekLink(f, link) as { matched: number }).matched === 40)).toBe(true)
+    // ...in at most one move per quarter second, as main's list moved once or twice.
+    expect({ reorders, elapsed: Math.round(elapsed), within: reorders <= 1 + Math.floor(elapsed / 250) }).toEqual({
+      reorders,
+      elapsed: Math.round(elapsed),
+      within: true,
+    })
   }, 120_000)
 
   test("what's remembered stays bounded", () => {

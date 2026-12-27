@@ -90,8 +90,10 @@ const subscribe = (listener: () => void) => {
   listeners.add(listener)
   return () => listeners.delete(listener)
 }
+/** Called whenever the list should sort again by what's known so far. */
+export const subscribeRanks = subscribe
 /** Bumps each turn of [`scheduleLinks`], so a list can sort by what's known so far. */
-export const useLinkVersion = () => useSyncExternalStore(subscribe, () => version)
+export const useLinkVersion = () => useSyncExternalStore(subscribe, () => version, () => version)
 
 /** This folder's match with the current link, once worked out; null until then. */
 export function useLinkMatch(candidate: Candidate): LinkMatch | null {
@@ -106,3 +108,9 @@ export function useLinkMatch(candidate: Candidate): LinkMatch | null {
 
 /** [`relevance`], with a folder still to compare after every known one. */
 export const pendingRelevance = (match: LinkMatch | null | undefined) => (match === undefined ? 3 : relevance(match))
+
+/** The list as shown: folders that match the pasted link first, whatever the sort. */
+export function rankByLink(folders: Candidate[], link: ResolvedLink | null, compare: (a: Candidate, b: Candidate) => number) {
+  const rank = new Map(folders.map((c) => [c, pendingRelevance(peekLink(c, link))]))
+  return folders.sort((a, b) => (rank.get(a) ?? 0) - (rank.get(b) ?? 0) || compare(a, b))
+}
