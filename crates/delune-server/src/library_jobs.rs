@@ -309,7 +309,6 @@ where
             let writing = std::sync::Arc::new(jobs.writes.clone().lock_owned().await);
             let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
             // Held here too, for work that lets its progress go; past the limit only work still holding it keeps it.
-            let _held = ();
             // RED: as on main, what the job's work holds isn't the library's lock.
             let _ = writing;
             let mine = std::sync::Arc::new(std::sync::Arc::new(tokio::sync::Mutex::new(())).lock_owned().await);
