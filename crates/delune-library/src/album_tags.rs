@@ -557,7 +557,7 @@ fn mixed_case(album: &str) -> bool {
     album.chars().any(char::is_lowercase) && album.chars().any(char::is_uppercase)
 }
 
-/// [`reference`], where `named` is how the folder spells the album: a track spelling it
+/// [`reference()`], where `named` is how the folder spells the album: a track spelling it
 /// exactly, case and all, gives the set, so no track that does is ever respelt.
 /// Otherwise, within one Navidrome album, the album name most tracks spell exactly wins
 /// (names compare in any case there, so two "glass orchard" mustn't respell three
