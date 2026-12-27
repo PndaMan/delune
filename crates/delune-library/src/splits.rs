@@ -172,11 +172,27 @@ impl Groups {
     }
 }
 
+/// When delune imported each folder, library-relative: unix seconds, from its own
+/// record of imports (the server's download jobs), never a file's modified time, which
+/// any later tag write moves.
+pub type Imports = BTreeMap<String, u64>;
+
+/// [`Imports`] by absolute folder.
+type Known = BTreeMap<PathBuf, u64>;
+
+/// An album spelt two ways, each spelling in folders of its own: the folder they all go
+/// into. Whether anything shows which spelling is the album's (so Fix all may join it)
+/// is told in [`releases`].
+struct Spelt {
+    into: PathBuf,
+}
+
 /// When `tracks` are one album spelt two ways, each spelling in folders of its own
-/// ("1998 - Rumours" and "1998 - Rumors"), the folder they all go into: the one whose
-/// tracks name a MusicBrainz release, else the one that was there first, else the one
-/// with the most tracks.
-fn spelt_apart(tracks: &[(PathBuf, Read)]) -> Option<PathBuf> {
+/// ("1998 - Rumours" and "1998 - Rumors"), the folder they all go into: `into` when
+/// given (a fix of an earlier finding); else the one whose tracks name a MusicBrainz
+/// release; else the one delune imported first, when it knows for each; else, with
+/// nothing to go by (and so only on a press), the one with the most tracks.
+fn spelt_apart(tracks: &[(PathBuf, Read)], known: &Known, into: Option<&Path>) -> Option<Spelt> {
     let mut by_folder: BTreeMap<&Path, (BTreeSet<String>, usize)> = BTreeMap::new();
     let mut spellings: BTreeMap<String, (String, usize)> = BTreeMap::new();
     for (path, read) in tracks {
@@ -194,50 +210,58 @@ fn spelt_apart(tracks: &[(PathBuf, Read)]) -> Option<PathBuf> {
     if !names.iter().enumerate().all(|(i, a)| names[i + 1..].iter().all(|b| crate::typo::misspelt(a, b))) {
         return None;
     }
-    // The side a MusicBrainz release names; then the one that was there first (its
-    // oldest track); then the one with the most tracks; then the name.
-    let oldest = |folder: &Path| {
-        tracks
-            .iter()
-            .filter(|(p, _)| p.parent() == Some(folder))
-            .filter_map(|(p, _)| fs::metadata(p).and_then(|m| m.modified()).ok())
-            .min()
-    };
+    // Two release ids: two releases, never one album spelt two ways.
+    let ids: BTreeSet<String> =
+        tracks.iter().filter_map(|(_, r)| first(&r.values, Field::ReleaseId)).map(str::to_lowercase).collect();
+    if ids.len() > 1 {
+        return None;
+    }
+    if let Some(into) = into.filter(|i| by_folder.contains_key(i)) {
+        return Some(Spelt { into: into.to_path_buf() });
+    }
     let released = |folder: &Path| {
         tracks.iter().any(|(p, r)| p.parent() == Some(folder) && r.values.contains_key(&Field::ReleaseId))
     };
+    let count = |names: &BTreeSet<String>| names.iter().next().map_or(0, |b| spellings[b].1);
+    let mixed = |names: &BTreeSet<String>| {
+        names.iter().next().is_some_and(|b| {
+            let n = &spellings[b].0;
+            n.chars().any(char::is_lowercase) && n.chars().any(char::is_uppercase)
+        })
+    };
+    let all_known = by_folder.keys().all(|f| known.contains_key(*f));
     by_folder
         .iter()
         .map(|(folder, (names, _))| {
-            let count = names.iter().next().map_or(0, |b| spellings[b].1);
-            (!released(folder), oldest(folder), std::cmp::Reverse(count), *folder)
+            let when = if all_known { known.get(*folder).copied() } else { None };
+            (!released(folder), when, std::cmp::Reverse(count(names)), !mixed(names), *folder)
         })
         .min()
-        .map(|(_, _, _, folder)| folder.to_path_buf())
+        .map(|(_, _, _, _, folder)| Spelt { into: folder.to_path_buf() })
 }
 
-/// The album-level tags a fix gives `tracks`, and for one album spelt two ways the
-/// folder whose spelling they take (see [`spelt_apart`]).
-fn target_of(tracks: &[(PathBuf, Read)]) -> (Values, Option<PathBuf>) {
-    let spelt = spelt_apart(tracks);
+/// The album-level tags a fix gives `tracks`, and for one album spelt two ways which
+/// folder's spelling they take (see [`spelt_apart`]).
+fn target_of(tracks: &[(PathBuf, Read)], known: &Known, into: Option<&Path>) -> (Values, Option<Spelt>) {
+    let spelt = spelt_apart(tracks, known, into);
     let reads: Vec<Read> = tracks
         .iter()
-        .filter(|(p, _)| spelt.as_ref().is_none_or(|into| p.parent() == Some(into.as_path())))
+        .filter(|(p, _)| spelt.as_ref().is_none_or(|s| p.parent() == Some(s.into.as_path())))
         .map(|(_, r)| r.clone())
         .collect();
     let mut target = album_tags::reference(&reads);
     // A release id is never dropped: a target without one takes the one the others name.
-    if spelt.is_some() && !target.contains_key(&Field::ReleaseId) {
-        let ids: BTreeSet<&Vec<String>> = tracks.iter().filter_map(|(_, r)| r.values.get(&Field::ReleaseId)).collect();
-        if let [id] = ids.into_iter().collect::<Vec<_>>()[..] {
-            target.insert(Field::ReleaseId, id.clone());
-        }
+    // Tracks from other folders joining: a release id one of them names isn't lost.
+    // (Within one folder, an id only one track names is a stray, and goes.)
+    let several = tracks.iter().filter_map(|(p, _)| p.parent()).collect::<BTreeSet<_>>().len() > 1;
+    if spelt.is_some() || several {
+        album_tags::keep_release(&mut target, tracks.iter().map(|(_, r)| r));
     }
     (target, spelt)
 }
 
 /// Work out one finding for these tracks, or `None` when they make one album.
-fn find_split(root: &Path, tracks: &[(PathBuf, Read)]) -> Option<Finding> {
+fn find_split(root: &Path, tracks: &[(PathBuf, Read)], known: &Known, into: Option<&Path>) -> Option<Finding> {
     let keys: BTreeSet<String> = tracks.iter().map(|(_, r)| album_tags::navidrome_key(r)).collect();
     let several = tracks.iter().filter_map(|(p, _)| p.parent()).collect::<BTreeSet<_>>().len() > 1;
     // One album in Navidrome: an album held twice is Duplicates' to sort.
@@ -246,7 +270,7 @@ fn find_split(root: &Path, tracks: &[(PathBuf, Read)]) -> Option<Finding> {
     }
     // In several folders, a song held in two would be one album with that song twice.
     let extras = if several { extra_copies(tracks) } else { Vec::new() };
-    let (target, spelt) = target_of(tracks);
+    let (target, spelt) = target_of(tracks, known, into);
     let target = album_tags::normalise(target);
     let mut differs = BTreeSet::new();
     let mut changes = Vec::new();
@@ -295,8 +319,8 @@ fn find_split(root: &Path, tracks: &[(PathBuf, Read)]) -> Option<Finding> {
     let mut folders: Vec<(String, usize)> = by_folder.into_iter().collect();
     folders.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
     // Spelt two ways: into the folder whose spelling it takes.
-    if let Some(into) = &spelt {
-        let into = relative(root, into);
+    if let Some(spelt) = &spelt {
+        let into = relative(root, &spelt.into);
         folders.sort_by_key(|(f, _)| *f != into);
     }
     let folders: Vec<String> = folders.into_iter().map(|(f, _)| f).collect();
@@ -306,7 +330,7 @@ fn find_split(root: &Path, tracks: &[(PathBuf, Read)]) -> Option<Finding> {
     let into = (folders.len() > 1).then(|| folders[0].clone());
     let pieces = keys.len();
     let extra: Vec<String> = extras.iter().map(|p| relative(root, p)).collect();
-    let asks = several && releases(tracks, false).len() > 1;
+    let asks = several && releases(tracks, false, known).len() > 1;
     Some(Finding {
         id: fingerprint(&paths),
         key: format!("split:{}", sorted.join("\u{1f}")),
@@ -369,6 +393,10 @@ fn typo_apart(a: &Piece, b: &Piece) -> Option<Years> {
     } else {
         return None;
     };
+    // Each names a release, and not the same one: two releases.
+    if !a.songs.releases.is_empty() && !b.songs.releases.is_empty() && a.songs.releases.is_disjoint(&b.songs.releases) {
+        return None;
+    }
     (a.base != b.base
         && !a.name.is_empty()
         && !b.name.is_empty()
@@ -403,10 +431,54 @@ fn side(root: usize, pieces: &[(usize, Piece)], groups: &mut Groups) -> Piece {
     pieces.iter().filter(|(r, _)| groups.find(*r) == root).fold(Piece::default(), |all, (_, p)| all.with(p))
 }
 
+/// Join pieces in folders of their own that spell one album two ways ("Rumours" and
+/// "Rumors"): surely when their songs or numbers show it and something shows which
+/// spelling is the album's, else (with `unsure`) as maybe.
+fn join_spelt(pieces: &[(usize, Piece)], groups: &mut Groups, passes: &[bool], known: &Known) {
+    // Only pieces of one album artist and year are compared, so a big library stays quick.
+    let mut by_artist: BTreeMap<&BTreeSet<String>, Vec<usize>> = BTreeMap::new();
+    for (n, (_, piece)) in pieces.iter().enumerate() {
+        if !piece.name.is_empty() {
+            by_artist.entry(&piece.album_artists).or_default().push(n);
+        }
+    }
+    let candidates: Vec<(usize, usize)> = by_artist
+        .values()
+        .flat_map(|members| {
+            members.iter().enumerate().flat_map(move |(x, &a)| members[x + 1..].iter().map(move |&b| (a, b)))
+        })
+        .filter(|&(a, b)| typo_apart(&pieces[a].1, &pieces[b].1).is_some())
+        .collect();
+    for &unsure in passes {
+        for &(a, b) in &candidates {
+            {
+                let (ra, rb) = (groups.find(pieces[a].0), groups.find(pieces[b].0));
+                if ra == rb {
+                    continue;
+                }
+                let (pa, pb) = (side(ra, pieces, groups), side(rb, pieces, groups));
+                if pa.stray || pb.stray {
+                    continue;
+                }
+                let Some(years) = typo_apart(&pa, &pb) else { continue };
+                // Sure only when something shows which spelling is the album's: a
+                // release id on one side, or delune's record of which came first.
+                let decided = pa.songs.releases.is_empty() != pb.songs.releases.is_empty()
+                    || pa.folders.iter().chain(&pb.folders).all(|f| known.contains_key(f));
+                match typo_fill(&pa, &pb) {
+                    crate::merge::Fill::Yes if years == Years::Same && decided => groups.join(ra, rb),
+                    crate::merge::Fill::Yes | crate::merge::Fill::Unsure if unsure => groups.join(ra, rb),
+                    _ => {}
+                }
+            }
+        }
+    }
+}
+
 /// Group tracks into releases: those in one folder, and those naming one edition. With
 /// `unsure`, also pieces that may be one album or two (see [`crate::merge::Fill::Unsure`]),
 /// once every sure join is made.
-fn releases(tracks: &[(PathBuf, Read)], unsure: bool) -> Vec<Vec<usize>> {
+fn releases(tracks: &[(PathBuf, Read)], unsure: bool, known: &Known) -> Vec<Vec<usize>> {
     let mut groups = Groups((0..tracks.len()).collect());
     let mut by_folder: BTreeMap<&Path, usize> = BTreeMap::new();
     let mut by_name: BTreeMap<(String, String), Vec<usize>> = BTreeMap::new();
@@ -452,8 +524,15 @@ fn releases(tracks: &[(PathBuf, Read)], unsure: bool) -> Vec<Vec<usize>> {
     let mut roots: Vec<usize> =
         (0..tracks.len()).map(|i| groups.find(i)).collect::<BTreeSet<_>>().into_iter().collect();
     roots.sort_unstable();
-    let mut pieces: Vec<(usize, Piece)> =
-        roots.iter().map(|&r| (r, Piece::of(tracks, (0..tracks.len()).filter(|&j| groups.find(j) == r)))).collect();
+    let mut pieces: Vec<(usize, Piece)> = roots
+        .iter()
+        .map(|&r| {
+            let members: Vec<usize> = (0..tracks.len()).filter(|&j| groups.find(j) == r).collect();
+            let mut piece = Piece::of(tracks, members.iter().copied());
+            piece.stray = members.iter().any(|j| strays.contains(j));
+            (r, piece)
+        })
+        .collect();
     let mut by_base: BTreeMap<String, Vec<usize>> = BTreeMap::new();
     for (n, (_, piece)) in pieces.iter().enumerate() {
         if !piece.base.is_empty() {
@@ -478,39 +557,7 @@ fn releases(tracks: &[(PathBuf, Read)], unsure: bool) -> Vec<Vec<usize>> {
             }
         }
     }
-    // Pieces in folders of their own that spell one album two ways ("Rumours" and
-    // "Rumors"): one album when their songs or numbers show it, else maybe.
-    // Only pieces of one album artist and year are compared, so a big library stays quick.
-    let mut by_artist: BTreeMap<&BTreeSet<String>, Vec<usize>> = BTreeMap::new();
-    for (n, (_, piece)) in pieces.iter().enumerate() {
-        if !piece.name.is_empty() {
-            by_artist.entry(&piece.album_artists).or_default().push(n);
-        }
-    }
-    let candidates: Vec<(usize, usize)> = by_artist
-        .values()
-        .flat_map(|members| {
-            members.iter().enumerate().flat_map(move |(x, &a)| members[x + 1..].iter().map(move |&b| (a, b)))
-        })
-        .filter(|&(a, b)| typo_apart(&pieces[a].1, &pieces[b].1).is_some())
-        .collect();
-    for &unsure in passes {
-        for &(a, b) in &candidates {
-            {
-                let (ra, rb) = (groups.find(pieces[a].0), groups.find(pieces[b].0));
-                if ra == rb {
-                    continue;
-                }
-                let (pa, pb) = (side(ra, &pieces, &mut groups), side(rb, &pieces, &mut groups));
-                let Some(years) = typo_apart(&pa, &pb) else { continue };
-                match typo_fill(&pa, &pb) {
-                    crate::merge::Fill::Yes if years == Years::Same => groups.join(ra, rb),
-                    crate::merge::Fill::Yes | crate::merge::Fill::Unsure if unsure => groups.join(ra, rb),
-                    _ => {}
-                }
-            }
-        }
-    }
+    join_spelt(&pieces, &mut groups, passes, known);
     pieces.clear();
     let mut out: BTreeMap<usize, Vec<usize>> = BTreeMap::new();
     for i in 0..tracks.len() {
@@ -554,6 +601,11 @@ struct Piece {
     name: String,
     /// Album artists alone, without their guests.
     album_artists: BTreeSet<String>,
+    /// The folders its tracks are in.
+    folders: BTreeSet<PathBuf>,
+    /// It holds a track alone in its folder in naming its album: the library check
+    /// moves that first, so a misspelling isn't joined across it.
+    stray: bool,
 }
 
 impl Piece {
@@ -564,6 +616,7 @@ impl Piece {
         for i in members {
             let (path, read) = &tracks[i];
             piece.songs.add(path, read);
+            piece.folders.extend(path.parent().map(Path::to_path_buf));
             if let Some(album_artist) = first(&read.values, Field::AlbumArtist) {
                 piece.various |= crate::merge::is_various(album_artist);
                 piece.artists.insert(artist_key(crate::merge::main_artist(album_artist)));
@@ -615,6 +668,8 @@ impl Piece {
             self.name.clone_from(&other.name);
         }
         self.album_artists.extend(other.album_artists.iter().cloned());
+        self.folders.extend(other.folders.iter().cloned());
+        self.stray |= other.stray;
         self
     }
 }
@@ -628,6 +683,14 @@ pub fn scan(root: &Path) -> Scan {
 /// [`scan`], telling `progress` how many tracks it has read of how many.
 #[must_use]
 pub fn scan_with(root: &Path, progress: &(dyn Fn(usize, usize) + Sync)) -> Scan {
+    scan_known(root, &Imports::new(), progress)
+}
+
+/// [`scan_with`], knowing when delune imported which folders (see [`Imports`]).
+#[must_use]
+pub fn scan_known(root: &Path, imports: &Imports, progress: &(dyn Fn(usize, usize) + Sync)) -> Scan {
+    let known: Known =
+        imports.iter().filter(|(f, _)| crate::trash::is_safe(f)).map(|(f, when)| (root.join(f), *when)).collect();
     let paths = every_track(root);
     let total = paths.len();
     progress(0, total);
@@ -646,24 +709,14 @@ pub fn scan_with(root: &Path, progress: &(dyn Fn(usize, usize) + Sync)) -> Scan 
         tracks: tracks.len(),
         findings: Vec::new(),
     };
-    for members in releases(&tracks, true) {
+    for members in releases(&tracks, true, &known) {
         let group: Vec<(PathBuf, Read)> = members.iter().map(|&i| tracks[i].clone()).collect();
-        if let Some(found) = find_split(root, &group) {
+        if let Some(found) = find_split(root, &group, &known, None) {
             result.findings.push(found);
         }
     }
     result.findings.sort_by(|a, b| (&a.artist, &a.album, &a.key).cmp(&(&b.artist, &b.album, &b.key)));
     result
-}
-
-/// When delune imported each folder, library-relative: unix seconds.
-pub type Imports = BTreeMap<String, u64>;
-
-/// [`scan_with`], knowing when delune imported which folders. Not used yet: the fix
-/// that follows does.
-#[must_use]
-pub fn scan_known(root: &Path, _imports: &Imports, progress: &(dyn Fn(usize, usize) + Sync)) -> Scan {
-    scan_with(root, progress)
 }
 
 /// Check one album from an earlier scan again by itself: `None` when it's one album
@@ -680,7 +733,8 @@ pub fn recheck(root: &Path, finding: &Finding) -> Option<Finding> {
     let strays = lone_strays(&tracks);
     let tracks: Vec<(PathBuf, Read)> =
         tracks.into_iter().enumerate().filter(|(i, _)| !strays.contains(i)).map(|(_, t)| t).collect();
-    find_split(root, &tracks)
+    let into = finding.into.as_ref().filter(|f| crate::trash::is_safe(f)).map(|f| root.join(f));
+    find_split(root, &tracks, &Known::new(), into.as_deref())
 }
 
 /// What [`apply`] did.
@@ -757,11 +811,14 @@ pub fn apply_in(root: &Path, finding: &Finding, batch: &str, describe: bool) -> 
         .map(|p| album_tags::read(p).map(|r| (p.clone(), r)).map_err(|_| ApplyError::Changed))
         .collect::<Result<_, _>>()?;
     // The same reads give the same fix: the one that was shown.
-    let again = find_split(root, &tracks).ok_or(ApplyError::Changed)?;
+    // Into the folder the finding named: what showed which spelling it takes was
+    // judged when it was found.
+    let into = finding.into.as_ref().map(|f| root.join(f));
+    let again = find_split(root, &tracks, &Known::new(), into.as_deref()).ok_or(ApplyError::Changed)?;
     if again.changes != finding.changes || again.into != finding.into || again.extra != finding.extra {
         return Err(ApplyError::Changed);
     }
-    let (target, _) = target_of(&tracks);
+    let (target, _) = target_of(&tracks, &Known::new(), into.as_deref());
     if describe {
         crate::trash::describe(root, batch, &label(finding));
     }

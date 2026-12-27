@@ -471,7 +471,9 @@ pub fn tidy(root: &Path, dir: &Path, batch: &str) -> io::Result<Tidied> {
             crate::album_tags::audio_in(home).into_iter().filter(|p| crate::album_tags::read(p).is_ok()).collect();
         let reads: Vec<crate::album_tags::Read> =
             files.iter().filter_map(|p| crate::album_tags::read(p).ok()).collect();
-        let tags = crate::album_tags::reference(&reads);
+        let mut tags = crate::album_tags::reference(&reads);
+        // The track that joined may be the only one naming its release: it keeps it.
+        crate::album_tags::keep_release(&mut tags, &reads);
         crate::album_tags::harmonise(root, &files, &tags, batch).map_err(io::Error::other)?;
     }
     if !look.retag.is_empty() {

@@ -165,10 +165,25 @@ pub(crate) fn tag_items(app: &AppState, ids: &[String]) -> Vec<Item> {
     items(app, ids).into_iter().filter(|i| matches!(i, Item::Split(_))).collect()
 }
 
+/// When delune imported each folder, from the downloads it remembers: the earliest
+/// import into a folder counts. Split albums goes by this, never a file's modified time,
+/// to tell which of two spellings of an album came first.
+fn imports(app: &AppState) -> splits::Imports {
+    let mut out = splits::Imports::new();
+    for job in app.downloads.list() {
+        if let (Some(folder), Some(at)) = (job.imported_to, job.imported_at) {
+            let when = out.entry(folder).or_insert(at);
+            *when = (*when).min(at);
+        }
+    }
+    out
+}
+
 async fn job(app: AppState, root: std::path::PathBuf) -> Result<splits::Scan, String> {
+    let imports = imports(&app);
     tokio::task::spawn_blocking(move || {
         background::readable(&root)?;
-        Ok(splits::scan_with(&root, &|done, total| pick(&app).progress(done, total)))
+        Ok(splits::scan_known(&root, &imports, &|done, total| pick(&app).progress(done, total)))
     })
     .await
     .unwrap_or_else(|_| Err("The check stopped unexpectedly.".to_owned()))

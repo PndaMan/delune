@@ -552,6 +552,18 @@ pub fn reference(reads: &[Read]) -> Values {
     reference_named(reads, None)
 }
 
+/// A release id is never lost: when `target` names none and the tracks it's for name
+/// exactly one, `target` takes it.
+pub fn keep_release<'a>(target: &mut Values, reads: impl IntoIterator<Item = &'a Read>) {
+    if target.contains_key(&Field::ReleaseId) {
+        return;
+    }
+    let ids: BTreeSet<&Vec<String>> = reads.into_iter().filter_map(|r| r.values.get(&Field::ReleaseId)).collect();
+    if let [id] = ids.into_iter().collect::<Vec<_>>()[..] {
+        target.insert(Field::ReleaseId, id.clone());
+    }
+}
+
 /// Whether an album name is written in mixed or title case, not all lower or all upper.
 fn mixed_case(album: &str) -> bool {
     album.chars().any(char::is_lowercase) && album.chars().any(char::is_uppercase)
