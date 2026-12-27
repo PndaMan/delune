@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs"
 import { join } from "node:path"
 
 import type { Candidate, ResolvedLink } from "@/lib/api"
+import { type LibraryMatch, ownership } from "@/lib/library"
 import { MAINS_MISTAKES } from "@/lib/mains-mistakes"
 import * as main from "@/lib/track-name.main"
 import { matchLink } from "@/lib/tracklist"
@@ -73,4 +74,65 @@ describe("the oracle, as a linked album", () => {
     expect(lost.slice(0, 30)).toEqual([])
     expect(wrong.length + lost.length).toBe(0)
   }, 60_000)
+})
+
+// Speed (the thirteenth review): a 20-track link against 100 folders of 20 files, with remaster
+// and feat. titles named "01 - Artist - Title". Each file and song is read once and exact keys go
+// first; this was 25 s, main's own (much looser) match takes about 10 ms. A re-render is free.
+const BUDGET_MS = 600
+describe("speed", () => {
+  const WORDS = ["Glass", "Harbor", "Copper", "Weather", "Northern", "Static", "Little", "Ash", "Paper", "Moon", "Salt", "Ember", "Tide", "Lantern", "Kestrel", "Waltz"]
+  const name = (seed: number, i: number) => `${WORDS[(seed * 7 + i) % WORDS.length]} ${WORDS[(seed * 3 + i * 5 + 1) % WORDS.length]} ${seed}x${i}`
+  const decorate = (title: string, i: number) =>
+    i % 3 === 0 ? `${title} - 2011 Remaster` : i % 3 === 1 ? `${title} (feat. Bo Rix)` : `${title} (Remastered 2009)`
+  const named = (ext: string) =>
+    Array.from({ length: 100 }, (_, f) =>
+      folder(Array.from({ length: 20 }, (_, i) => `${String(i + 1).padStart(2, "0")} - Velvet Harbor - ${decorate(name(f % 10 === 0 ? 0 : f, i), i)}.${ext}`)),
+    )
+  const folders = named("flac")
+  const titles = Array.from({ length: 20 }, (_, i) => decorate(name(0, i), i + 1))
+  const time = (run: () => void) => {
+    const start = performance.now()
+    run()
+    return performance.now() - start
+  }
+  const onMain = () => {
+    const keys = titles.map((t) => main.titleKey(t))
+    let matched = 0
+    for (const f of folders) {
+      const files = (f.files as { name: string }[]).map((x) => main.titleKey(main.parseTrackName(x.name).title))
+      matched += keys.filter((k) => files.some((x) => main.sameTitle(x, k))).length
+    }
+    return matched
+  }
+
+  test("a linked album against 100 folders", () => {
+    const mainMs = time(onMain)
+    const wanted = link("album", titles, "Velvet Harbor", "Paper Ships")
+    let full = 0
+    const ms = time(() => {
+      for (const f of folders) {
+        const m = matchLink(f, wanted)
+        if (m?.kind === "album" && m.matched === 20) full++
+      }
+    })
+    expect(full).toBe(10)
+    expect({ ms: Math.round(ms), mainMs: Math.round(mainMs), within: ms <= BUDGET_MS }).toEqual({ ms: Math.round(ms), mainMs: Math.round(mainMs), within: true })
+  }, 120_000)
+
+  test("ownership of 100 folders, and again on a re-render", () => {
+    const library = {
+      state: "in-library",
+      album: "Paper Ships",
+      artist: "Velvet Harbor",
+      tracks: titles.map((title, i) => ({ title, track: i + 1, disc: null, duration_secs: null })),
+    } as unknown as LibraryMatch
+    // Files nobody has read yet: an .mp3 of every folder.
+    const fresh = named("mp3")
+    const ms = time(() => fresh.forEach((f) => ownership(f, library)))
+    const again = time(() => fresh.forEach((f) => ownership(f, library)))
+    expect(fresh.filter((f) => ownership(f, library)?.complete).length).toBe(10)
+    expect({ ms: Math.round(ms), within: ms <= BUDGET_MS }).toEqual({ ms: Math.round(ms), within: true })
+    expect(again).toBeLessThan(5)
+  }, 120_000)
 })
