@@ -351,7 +351,9 @@ pub async fn fix_all(State(app): State<AppState>, user: CurrentUser, Json(reques
         many => format!("Fixing {} albums", many.len()),
     };
     let items = fixes.iter().flat_map(Fix::ids).map(str::to_owned).collect();
-    let plan = Plan { kind: LibraryJobKind::FixAll, need: Need::Delete, label, items };
+    // Retagging a whole album is for admins: so is undoing it.
+    let need = if fixes.iter().any(|f| matches!(f.tidy, Some(Item::Split(_)))) { Need::Admin } else { Need::Delete };
+    let plan = Plan { kind: LibraryJobKind::FixAll, need, label, items };
     let by = user.username.clone();
     library_jobs::start(&app, &user, plan, move |progress| async move { make_all(&progress, &root, fixes, &by).await })
 }

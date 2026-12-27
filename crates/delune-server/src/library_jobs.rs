@@ -250,7 +250,8 @@ where
         Jobs::prune(&mut list);
         list.push(Entry { job: job.clone(), owner: user.username.clone(), need: plan.need });
     }
-    let (app, id) = (app.clone(), job.id.clone());
+    let plan_need = plan.need;
+    let (app, id, kind) = (app.clone(), job.id.clone(), job.kind);
     tokio::spawn(async move {
         let jobs = app.library_health.jobs.clone();
         let outcome = {
@@ -271,6 +272,15 @@ where
                 }
             }
         };
+        if let (Ok(Done { batch: Some(batch), .. }), Some(root)) = (&outcome, &app.library.library_dir)
+            && !matches!(kind, LibraryJobKind::TrashRestore | LibraryJobKind::UnplayedUndo)
+        {
+            // Undo needs what the fix needed.
+            let need = if plan_need == Need::Admin { "admin" } else { "delete" };
+            if let Err(error) = trash::record_need(root, batch, need) {
+                tracing::warn!(%error, %batch, "couldn't note what undoing a batch needs");
+            }
+        }
         let _ = ended.send(outcome.clone());
         jobs.update(&id, |job| {
             job.finished_at = Some(now());

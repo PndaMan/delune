@@ -359,6 +359,7 @@ pub async fn tidy(State(app): State<AppState>, user: CurrentUser, Json(request):
     }
     let mut items = fixable(&app, &request.ids);
     let tags = crate::split_albums::tag_items(&app, &request.ids);
+    let mut need = Need::Delete;
     if !tags.is_empty() {
         if !user.admin && !request.ids.is_empty() {
             return error(StatusCode::FORBIDDEN, "not-allowed", "Only an admin can fix split albums.");
@@ -366,9 +367,11 @@ pub async fn tidy(State(app): State<AppState>, user: CurrentUser, Json(request):
         if user.admin {
             // Retag first: a merge after would change the tracks a retag was checked on.
             items.splice(0..0, tags);
+            // Undoing it is for admins too.
+            need = Need::Admin;
         }
     }
-    library_jobs::fix(&app, &user, LibraryJobKind::Tidy, Need::Delete, items)
+    library_jobs::fix(&app, &user, LibraryJobKind::Tidy, need, items)
 }
 
 /// `POST /api/v1/library/health/ignore`: stop showing a finding, for good.
@@ -443,6 +446,12 @@ pub async fn restore(State(app): State<AppState>, user: CurrentUser, UrlPath(id)
     };
     if id.is_empty() || id.contains(['/', '\\']) || id.starts_with('.') {
         return error(StatusCode::BAD_REQUEST, "restore-failed", "That's not a batch in the trash.");
+    }
+    // Undo needs what the fix needed; a batch that doesn't say (from before this was noted) is for admins. One that's
+    // gone has nothing left to undo.
+    let present = root.join(delune_library::trash::DIR).join(&id).is_dir();
+    if present && delune_library::trash::need(&root, &id) != Some("delete") && !user.admin {
+        return error(StatusCode::FORBIDDEN, "not-allowed", "Only an admin can undo that.");
     }
     let label = delune_library::trash::batches(&root)
         .into_iter()
