@@ -133,7 +133,7 @@ const NOTE = /^\s*(feat|ft\b|featuring|with\b|prod\b|from\b|taken from\b)|remast
 
 /** A dash tail that only labels the recording: "- 2011 Remaster", "- 24 Bit Remaster", "- Mono". */
 const DASH_LABEL =
-  /^\s*((\d{4}\s+)?(\d{2}[\s-]?bit\s+)?(digital(ly)?\s+)?(remaster(ed)?|explicit|clean|mono|stereo|bonus track|album version)(\s+(version|\d{4}))?|(taken\s+)?from\s+\S.*)\s*$/i
+  /^\s*((\d{4}\s+)?(\d{2}[\s-]?bit\s+)?(digital(ly)?\s+)?(remaster(ed)?|explicit|clean|mono|stereo|single|bonus track|album version)(\s+(version|\d{4}))?|(taken\s+)?from\s+\S.*)\s*$/i
 
 /** A dash tail that's only labels: "2011 Remaster [24-96]", "[FLAC]", "24 Bit Remaster". */
 function isDashLabel(part: string): boolean {
@@ -188,7 +188,9 @@ export function titleKey(title: string): string {
   return title
     .normalize("NFKD")
     .toLowerCase()
-    .replace(/[\u0300-\u036f]/g, "")
+    .replace(LATIN_MARKS, "$1")
+    // A final sigma is a sigma: "ΑΝΕΜΟΣ" is "ανεμος".
+    .replace(/ς/g, "σ")
     // Marks of other scripts stay with their letter: "が" isn't "か".
     .normalize("NFC")
     .replace(/\(([^)]*)\)|\[([^\]]*)\]/g, (_, round: string | undefined, square: string | undefined) => {
@@ -222,6 +224,182 @@ export function libraryTitleKey(title: string, artists: readonly (string | null 
  */
 export function sameTitle(a: string, b: string): boolean {
   return !!a && a === b
+}
+
+/**
+ * Accents on Latin letters, after NFKD: "é" is "e". Marks on other scripts stay, so after NFC
+ * "й" isn't "и" and "が" isn't "か".
+ */
+const LATIN_MARKS = /([A-Za-z\u00c0-\u024f\u1e00-\u1eff])[\u0300-\u036f]+/g
+
+// --- The loose match: main's, less its reviewed mistakes ----------------------------------
+//
+// Ownership is the exact key above, or main's tolerant match (a title inside the other, so a
+// tag nobody listed, "[E]" or "(Official Audio)", doesn't lose a song) less the false
+// positives reviewed in fixtures/matching (scripts/matching-fixtures.ts): a title inside a
+// word ("Night" in "Nightmare"), and an extra word that names another song ("Again",
+// "Pt. 2", "Reprise", "Live"). The server (song_match.rs) and iOS (LibraryCopy) do the same.
+
+/** main's notes in brackets. */
+const LOOSE_NOTE = /^\s*(feat|ft\b|featuring|with\b|prod\b)|remaster|explicit|clean|bonus|album version|mono|stereo/i
+/** main's version words: a longer title with one of them is another recording. */
+const LOOSE_VERSION = /remix|mix|edit|version|live|acoustic|instrumental|demo|rework|vip|dub|extended/
+/** Words that make a longer title another song, reviewed as main's mistakes. */
+const DISTINCT = new Set(["again", "pt", "part", "reprise", "interlude", "remix", "live", "acoustic", "demo", "instrumental"])
+
+/** main's title key, as words: case, Latin accents, punctuation and bracketed notes don't count. */
+export function looseWords(title: string): string[] {
+  return title
+    .normalize("NFKD")
+    .toLowerCase()
+    .replace(LATIN_MARKS, "$1")
+    // A final sigma is a sigma: "ΑΝΕΜΟΣ" is "ανεμος".
+    .replace(/ς/g, "σ")
+    .normalize("NFC")
+    .replace(/['’]/g, "")
+    .replace(/\(([^)]*)\)|\[([^\]]*)\]/g, (_, round: string | undefined, square: string | undefined) => {
+      const inner = round ?? square ?? ""
+      return LOOSE_NOTE.test(inner) ? "" : ` ${inner} `
+    })
+    .replace(/&/g, "and")
+    .replace(/colour/g, "color")
+    .split(/[^\p{L}\p{N}]+/u)
+    .filter(Boolean)
+}
+
+/**
+ * Whether two titles are the same song by main's tolerant rule, less its reviewed mistakes.
+ * "Glass Hours" and "Glass Hours [E]" are; "Night" and "Nightmare", or "Glass Hours" and
+ * "Glass Hours Again", aren't.
+ */
+export function looseSame(a: string, b: string): boolean {
+  const [wa, wb] = [looseWords(a), looseWords(b)]
+  const [ka, kb] = [wa.join(""), wb.join("")]
+  if (!ka || !kb) return false
+  if (ka === kb) return true
+  const [words, long, short] = ka.length >= kb.length ? [wa, ka, kb] : [wb, kb, ka]
+  // main's rule.
+  if ([...short].length < 4 || !long.includes(short) || LOOSE_VERSION.test(long.replace(short, ""))) return false
+  // Less its mistakes: the shorter title must be whole words of the longer, and what's left
+  // must not name another song.
+  const starts: number[] = []
+  let at = 0
+  for (const w of words) {
+    starts.push(at)
+    at += w.length
+  }
+  const edges = new Set([...starts, at])
+  for (let i = long.indexOf(short); i >= 0; i = long.indexOf(short, i + 1)) {
+    const end = i + short.length
+    if (!edges.has(i) || !edges.has(end)) continue
+    const rest = words.filter((_, w) => starts[w] < i || starts[w] >= end)
+    if (!rest.some((w) => DISTINCT.has(w))) return true
+  }
+  return false
+}
+
+/** Words that make a bracket name another recording or another song: it stays in a bare key. */
+const KEEPS = new Set([...DISTINCT, "mix", "edit", "version", "rework", "vip", "dub", "extended", "session", "unplugged"])
+
+/**
+ * A title with every bracket ("()", "[]", "{}") that doesn't name a version taken out, so
+ * "Glass Hours {Explicit}" and "Glass Hours [E]" are both "Glass Hours". "(Live)", "(Bo Rix
+ * Remix)" and "(Part II)" stay. A bracket with only a number ("(2)") stays too.
+ */
+export function bareTitle(title: string): string {
+  return title.replace(/\(([^)]*)\)|\[([^\]]*)\]|\{([^}]*)\}/g, (group: string, ...inner: (string | undefined)[]) => {
+    const text = (inner[0] ?? inner[1] ?? inner[2] ?? "").toLowerCase()
+    const words = text.split(/[^\p{L}\p{N}]+/u).filter(Boolean)
+    const numbered = words.length === 1 && /^(\d{1,2}|[ivx]+)$/.test(words[0])
+    return numbered || words.some((w) => KEEPS.has(w)) ? group : " "
+  })
+}
+
+/**
+ * The spellings of a title the loose match tries: as it is, without a leading artist
+ * (`artists`) or trailing labels ("- 2011 Remaster", "- Single"), and either one bare.
+ */
+function looseForms(title: string, artists: readonly (string | null | undefined)[]): string[] {
+  const parts = title.split(/\s+[-–—]\s+/)
+  if (parts.length > 1 && artists.some((a) => !!a && titleKey(a) === titleKey(parts[0]))) parts.shift()
+  while (parts.length > 1 && isDashLabel(parts.at(-1) ?? "")) parts.pop()
+  const core = parts.join(" - ")
+  return [...new Set([title, core, bareTitle(title), bareTitle(core)])]
+}
+
+/**
+ * The readings of a file name the match tries. `titles`: this reading's guesses
+ * ([`fileTitles`]), held to the exact and bare keys. `loose`: main's reading ([`looseTitle`])
+ * and the whole name, for main's tolerant match ("Track01 Title - 2011 Remaster"). The
+ * guesses are pieces of the name, too loose for a tolerant match: "Velvet Harbor" is one.
+ */
+export function fileReadings(
+  fileName: string,
+  context: readonly (string | null | undefined)[] = [],
+): { titles: string[]; loose: string[] } {
+  const dot = fileName.lastIndexOf(".")
+  const stem = dot > 0 ? fileName.slice(0, dot).replace(/_/g, " ").trim() : fileName
+  return { titles: fileTitles(fileName, context), loose: [...new Set([looseTitle(fileName), stem])] }
+}
+
+/**
+ * How a title is a library song: 1 by the exact key, 2 the same once tag brackets are out
+ * ("{Explicit}" is "[E]"), 3 by main's tolerant match less its reviewed mistakes, 0 not.
+ * `tiers` limits which are tried. `artists`: the album's artist, who can lead a tag-less title.
+ */
+export function songMatch(
+  title: string,
+  library: string,
+  artists: readonly (string | null | undefined)[] = [],
+  tiers: readonly number[] = [1, 2, 3],
+): 0 | 1 | 2 | 3 {
+  const key = titleKey(title)
+  if (tiers.includes(1) && key && key === libraryTitleKey(library, artists)) return 1
+  const bare = titleKey(bareTitle(title))
+  if (tiers.includes(2) && bare && bare === libraryTitleKey(bareTitle(library), artists)) return 2
+  if (!tiers.includes(3)) return 0
+  const mine = looseForms(title, artists)
+  return looseForms(library, artists).some((l) => mine.some((f) => looseSame(f, l))) ? 3 : 0
+}
+
+/** How a file is a library song, as [`songMatch`]: the best of its readings. */
+export function fileMatch(
+  fileName: string,
+  library: string,
+  context: readonly (string | null | undefined)[] = [],
+): 0 | 1 | 2 | 3 {
+  const { titles, loose } = fileReadings(fileName, context)
+  const artists = context.slice(0, 1)
+  let best: 0 | 1 | 2 | 3 = 0
+  for (const t of titles) {
+    const tier = songMatch(t, library, artists, [1, 2])
+    if (tier && (!best || tier < best)) best = tier
+  }
+  if (best) return best
+  return loose.some((t) => songMatch(t, library, artists, [3]) === 3) ? 3 : 0
+}
+
+/** main's reading of a file name (main's `parseTrackName`): what the loose match compares. */
+export function looseTitle(fileName: string): string {
+  const dot = fileName.lastIndexOf(".")
+  const extension = dot > 0 ? fileName.slice(dot + 1).toLowerCase() : ""
+  if (!AUDIO.has(extension)) return fileName
+  const raw = fileName.slice(0, dot).trim()
+  const scene = !raw.includes(" ") ? raw.match(/^(\d{1,3})-([^-].*)$/) : null
+  if (scene) {
+    const parts = scene[2].split("-").map((p) => p.replace(/_/g, " ").trim()).filter(Boolean)
+    const title = parts.length > 1 ? parts.slice(1).join(" - ") : parts[0]
+    if (title) return title
+  }
+  const stem = raw.replace(/_/g, " ").trim()
+  const parts = stem.split(/\s+-\s+/)
+  const numberIndex = parts.findIndex((p) => /^\d{1,3}$/.test(p.trim()))
+  if (numberIndex >= 0 && numberIndex < parts.length - 1) return parts.slice(numberIndex + 1).join(" - ")
+  const vinyl = stem.match(/^([A-H]\d{1,2})[\s.\-)]+(.+)$/)
+  if (vinyl) return vinyl[2]
+  const numbered = stem.match(/^(?:(\d)[-.])?(\d{1,3})[\s.\-)]+(.+)$/)
+  if (numbered) return numbered[3].replace(/^[-.\s]+/, "")
+  return parts.at(-1) ?? stem
 }
 
 /** Folder names that say where music is kept, not who made it. */

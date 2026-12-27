@@ -52285,7 +52285,7 @@
    "id": "suffix-word",
    "library": "Flares",
    "file": "01 Northern Flares.flac",
-   "owned": false
+   "owned": true
   },
   {
    "id": "part-numbers",
@@ -65358,7 +65358,7 @@
    "album": "Night Market Mix",
    "library": "Hullo, Kestrel!",
    "id": "va-4-0-number-artist-longer",
-   "file": "01 - Other Guy - Hullo, Kestrel!mare.flac",
+   "file": "01 - Other Guy - Hullo, Kestrelmare.flac",
    "owned": false
   },
   {
@@ -65406,7 +65406,7 @@
    "album": "Night Market Mix",
    "library": "Hullo, Kestrel!",
    "id": "va-4-0-number-artist-en-longer",
-   "file": "01 – Other Guy – Hullo, Kestrel!mare.flac",
+   "file": "01 – Other Guy – Hullo, Kestrelmare.flac",
    "owned": false
   },
   {
@@ -65454,7 +65454,7 @@
    "album": "Night Market Mix",
    "library": "Hullo, Kestrel!",
    "id": "va-4-0-number-artist-em-longer",
-   "file": "01 — Other Guy — Hullo, Kestrel!mare.flac",
+   "file": "01 — Other Guy — Hullo, Kestrelmare.flac",
    "owned": false
   },
   {
@@ -65502,7 +65502,7 @@
    "album": "Night Market Mix",
    "library": "Hullo, Kestrel!",
    "id": "va-4-0-artist-number-longer",
-   "file": "Other Guy - 01 - Hullo, Kestrel!mare.flac",
+   "file": "Other Guy - 01 - Hullo, Kestrelmare.flac",
    "owned": false
   },
   {
@@ -65550,7 +65550,7 @@
    "album": "Night Market Mix",
    "library": "Hullo, Kestrel!",
    "id": "va-4-0-number-title-artist-longer",
-   "file": "01 - Hullo, Kestrel!mare - Other Guy.flac",
+   "file": "01 - Hullo, Kestrelmare - Other Guy.flac",
    "owned": false
   },
   {
@@ -65598,7 +65598,7 @@
    "album": "Night Market Mix",
    "library": "Hullo, Kestrel!",
    "id": "va-4-0-spaced-title-artist-longer",
-   "file": "01 Hullo, Kestrel!mare - Other Guy.flac",
+   "file": "01 Hullo, Kestrelmare - Other Guy.flac",
    "owned": false
   },
   {
@@ -65646,7 +65646,7 @@
    "album": "Night Market Mix",
    "library": "Hullo, Kestrel!",
    "id": "va-4-0-paren-artist-longer",
-   "file": "(01) Other Guy - Hullo, Kestrel!mare.flac",
+   "file": "(01) Other Guy - Hullo, Kestrelmare.flac",
    "owned": false
   },
   {
@@ -65694,7 +65694,7 @@
    "album": "Night Market Mix",
    "library": "Hullo, Kestrel!",
    "id": "va-4-0-square-artist-longer",
-   "file": "[01] Other Guy - Hullo, Kestrel!mare.flac",
+   "file": "[01] Other Guy - Hullo, Kestrelmare.flac",
    "owned": false
   },
   {
@@ -65742,7 +65742,7 @@
    "album": "Night Market Mix",
    "library": "Hullo, Kestrel!",
    "id": "va-4-0-full-name-longer",
-   "file": "Various Artists - Night Market Mix - 01 - Other Guy - Hullo, Kestrel!mare.flac",
+   "file": "Various Artists - Night Market Mix - 01 - Other Guy - Hullo, Kestrelmare.flac",
    "owned": false
   },
   {
@@ -65790,7 +65790,7 @@
    "album": "Night Market Mix",
    "library": "Hullo, Kestrel!",
    "id": "va-4-0-disc-artist-longer",
-   "file": "2-01 Other Guy - Hullo, Kestrel!mare.flac",
+   "file": "2-01 Other Guy - Hullo, Kestrelmare.flac",
    "owned": false
   },
   {
@@ -65838,7 +65838,7 @@
    "album": "Night Market Mix",
    "library": "Hullo, Kestrel!",
    "id": "va-4-1-number-artist-longer",
-   "file": "01 - Mira Okonkwo - Hullo, Kestrel!mare.flac",
+   "file": "01 - Mira Okonkwo - Hullo, Kestrelmare.flac",
    "owned": false
   },
   {
@@ -65886,7 +65886,7 @@
    "album": "Night Market Mix",
    "library": "Hullo, Kestrel!",
    "id": "va-4-1-number-artist-en-longer",
-   "file": "01 – Mira Okonkwo – Hullo, Kestrel!mare.flac",
+   "file": "01 – Mira Okonkwo – Hullo, Kestrelmare.flac",
    "owned": false
   },
   {
@@ -65934,7 +65934,7 @@
    "album": "Night Market Mix",
    "library": "Hullo, Kestrel!",
    "id": "va-4-1-number-artist-em-longer",
-   "file": "01 — Mira Okonkwo — Hullo, Kestrel!mare.flac",
+   "file": "01 — Mira Okonkwo — Hullo, Kestrelmare.flac",
    "owned": false
   },
   {
@@ -65982,7 +65982,7 @@
    "album": "Night Market Mix",
    "library": "Hullo, Kestrel!",
    "id": "va-4-1-artist-number-longer",
-   "file": "Mira Okonkwo - 01 - Hullo, Kestrel!mare.flac",
+   "file": "Mira Okonkwo - 01 - Hullo, Kestrelmare.flac",
    "owned": false
   },
   {
@@ -66030,7 +66030,7 @@
    "album": "Night Market Mix",
    "library": "Hullo, Kestrel!",
    "id": "va-4-1-number-title-artist-longer",
-   "file": "01 - Hullo, Kestrel!mare - Mira Okonkwo.flac",
+   "file": "01 - Hullo, Kestrelmare - Mira Okonkwo.flac",
    "owned": false
   },
   {
@@ -66078,7 +66078,7 @@
    "album": "Night Market Mix",
    "library": "Hullo, Kestrel!",
    "id": "va-4-1-spaced-title-artist-longer",
-   "file": "01 Hullo, Kestrel!mare - Mira Okonkwo.flac",
+   "file": "01 Hullo, Kestrelmare - Mira Okonkwo.flac",
    "owned": false
   },
   {
@@ -66126,7 +66126,7 @@
    "album": "Night Market Mix",
    "library": "Hullo, Kestrel!",
    "id": "va-4-1-paren-artist-longer",
-   "file": "(01) Mira Okonkwo - Hullo, Kestrel!mare.flac",
+   "file": "(01) Mira Okonkwo - Hullo, Kestrelmare.flac",
    "owned": false
   },
   {
@@ -66174,7 +66174,7 @@
    "album": "Night Market Mix",
    "library": "Hullo, Kestrel!",
    "id": "va-4-1-square-artist-longer",
-   "file": "[01] Mira Okonkwo - Hullo, Kestrel!mare.flac",
+   "file": "[01] Mira Okonkwo - Hullo, Kestrelmare.flac",
    "owned": false
   },
   {
@@ -66222,7 +66222,7 @@
    "album": "Night Market Mix",
    "library": "Hullo, Kestrel!",
    "id": "va-4-1-full-name-longer",
-   "file": "Various Artists - Night Market Mix - 01 - Mira Okonkwo - Hullo, Kestrel!mare.flac",
+   "file": "Various Artists - Night Market Mix - 01 - Mira Okonkwo - Hullo, Kestrelmare.flac",
    "owned": false
   },
   {
@@ -66270,7 +66270,7 @@
    "album": "Night Market Mix",
    "library": "Hullo, Kestrel!",
    "id": "va-4-1-disc-artist-longer",
-   "file": "2-01 Mira Okonkwo - Hullo, Kestrel!mare.flac",
+   "file": "2-01 Mira Okonkwo - Hullo, Kestrelmare.flac",
    "owned": false
   },
   {
@@ -66318,7 +66318,7 @@
    "album": "Night Market Mix",
    "library": "Hullo, Kestrel!",
    "id": "va-4-2-number-artist-longer",
-   "file": "01 - Zoë Kraal - Hullo, Kestrel!mare.flac",
+   "file": "01 - Zoë Kraal - Hullo, Kestrelmare.flac",
    "owned": false
   },
   {
@@ -66366,7 +66366,7 @@
    "album": "Night Market Mix",
    "library": "Hullo, Kestrel!",
    "id": "va-4-2-number-artist-en-longer",
-   "file": "01 – Zoë Kraal – Hullo, Kestrel!mare.flac",
+   "file": "01 – Zoë Kraal – Hullo, Kestrelmare.flac",
    "owned": false
   },
   {
@@ -66414,7 +66414,7 @@
    "album": "Night Market Mix",
    "library": "Hullo, Kestrel!",
    "id": "va-4-2-number-artist-em-longer",
-   "file": "01 — Zoë Kraal — Hullo, Kestrel!mare.flac",
+   "file": "01 — Zoë Kraal — Hullo, Kestrelmare.flac",
    "owned": false
   },
   {
@@ -66462,7 +66462,7 @@
    "album": "Night Market Mix",
    "library": "Hullo, Kestrel!",
    "id": "va-4-2-artist-number-longer",
-   "file": "Zoë Kraal - 01 - Hullo, Kestrel!mare.flac",
+   "file": "Zoë Kraal - 01 - Hullo, Kestrelmare.flac",
    "owned": false
   },
   {
@@ -66510,7 +66510,7 @@
    "album": "Night Market Mix",
    "library": "Hullo, Kestrel!",
    "id": "va-4-2-number-title-artist-longer",
-   "file": "01 - Hullo, Kestrel!mare - Zoë Kraal.flac",
+   "file": "01 - Hullo, Kestrelmare - Zoë Kraal.flac",
    "owned": false
   },
   {
@@ -66558,7 +66558,7 @@
    "album": "Night Market Mix",
    "library": "Hullo, Kestrel!",
    "id": "va-4-2-spaced-title-artist-longer",
-   "file": "01 Hullo, Kestrel!mare - Zoë Kraal.flac",
+   "file": "01 Hullo, Kestrelmare - Zoë Kraal.flac",
    "owned": false
   },
   {
@@ -66606,7 +66606,7 @@
    "album": "Night Market Mix",
    "library": "Hullo, Kestrel!",
    "id": "va-4-2-paren-artist-longer",
-   "file": "(01) Zoë Kraal - Hullo, Kestrel!mare.flac",
+   "file": "(01) Zoë Kraal - Hullo, Kestrelmare.flac",
    "owned": false
   },
   {
@@ -66654,7 +66654,7 @@
    "album": "Night Market Mix",
    "library": "Hullo, Kestrel!",
    "id": "va-4-2-square-artist-longer",
-   "file": "[01] Zoë Kraal - Hullo, Kestrel!mare.flac",
+   "file": "[01] Zoë Kraal - Hullo, Kestrelmare.flac",
    "owned": false
   },
   {
@@ -66702,7 +66702,7 @@
    "album": "Night Market Mix",
    "library": "Hullo, Kestrel!",
    "id": "va-4-2-full-name-longer",
-   "file": "Various Artists - Night Market Mix - 01 - Zoë Kraal - Hullo, Kestrel!mare.flac",
+   "file": "Various Artists - Night Market Mix - 01 - Zoë Kraal - Hullo, Kestrelmare.flac",
    "owned": false
   },
   {
@@ -66750,7 +66750,7 @@
    "album": "Night Market Mix",
    "library": "Hullo, Kestrel!",
    "id": "va-4-2-disc-artist-longer",
-   "file": "2-01 Zoë Kraal - Hullo, Kestrel!mare.flac",
+   "file": "2-01 Zoë Kraal - Hullo, Kestrelmare.flac",
    "owned": false
   },
   {
@@ -66798,7 +66798,7 @@
    "album": "Night Market Mix",
    "library": "Hullo, Kestrel!",
    "id": "va-4-3-number-artist-longer",
-   "file": "01 - The Lantern Choir - Hullo, Kestrel!mare.flac",
+   "file": "01 - The Lantern Choir - Hullo, Kestrelmare.flac",
    "owned": false
   },
   {
@@ -66846,7 +66846,7 @@
    "album": "Night Market Mix",
    "library": "Hullo, Kestrel!",
    "id": "va-4-3-number-artist-en-longer",
-   "file": "01 – The Lantern Choir – Hullo, Kestrel!mare.flac",
+   "file": "01 – The Lantern Choir – Hullo, Kestrelmare.flac",
    "owned": false
   },
   {
@@ -66894,7 +66894,7 @@
    "album": "Night Market Mix",
    "library": "Hullo, Kestrel!",
    "id": "va-4-3-number-artist-em-longer",
-   "file": "01 — The Lantern Choir — Hullo, Kestrel!mare.flac",
+   "file": "01 — The Lantern Choir — Hullo, Kestrelmare.flac",
    "owned": false
   },
   {
@@ -66942,7 +66942,7 @@
    "album": "Night Market Mix",
    "library": "Hullo, Kestrel!",
    "id": "va-4-3-artist-number-longer",
-   "file": "The Lantern Choir - 01 - Hullo, Kestrel!mare.flac",
+   "file": "The Lantern Choir - 01 - Hullo, Kestrelmare.flac",
    "owned": false
   },
   {
@@ -66990,7 +66990,7 @@
    "album": "Night Market Mix",
    "library": "Hullo, Kestrel!",
    "id": "va-4-3-number-title-artist-longer",
-   "file": "01 - Hullo, Kestrel!mare - The Lantern Choir.flac",
+   "file": "01 - Hullo, Kestrelmare - The Lantern Choir.flac",
    "owned": false
   },
   {
@@ -67038,7 +67038,7 @@
    "album": "Night Market Mix",
    "library": "Hullo, Kestrel!",
    "id": "va-4-3-spaced-title-artist-longer",
-   "file": "01 Hullo, Kestrel!mare - The Lantern Choir.flac",
+   "file": "01 Hullo, Kestrelmare - The Lantern Choir.flac",
    "owned": false
   },
   {
@@ -67086,7 +67086,7 @@
    "album": "Night Market Mix",
    "library": "Hullo, Kestrel!",
    "id": "va-4-3-paren-artist-longer",
-   "file": "(01) The Lantern Choir - Hullo, Kestrel!mare.flac",
+   "file": "(01) The Lantern Choir - Hullo, Kestrelmare.flac",
    "owned": false
   },
   {
@@ -67134,7 +67134,7 @@
    "album": "Night Market Mix",
    "library": "Hullo, Kestrel!",
    "id": "va-4-3-square-artist-longer",
-   "file": "[01] The Lantern Choir - Hullo, Kestrel!mare.flac",
+   "file": "[01] The Lantern Choir - Hullo, Kestrelmare.flac",
    "owned": false
   },
   {
@@ -67182,7 +67182,7 @@
    "album": "Night Market Mix",
    "library": "Hullo, Kestrel!",
    "id": "va-4-3-full-name-longer",
-   "file": "Various Artists - Night Market Mix - 01 - The Lantern Choir - Hullo, Kestrel!mare.flac",
+   "file": "Various Artists - Night Market Mix - 01 - The Lantern Choir - Hullo, Kestrelmare.flac",
    "owned": false
   },
   {
@@ -67230,7 +67230,7 @@
    "album": "Night Market Mix",
    "library": "Hullo, Kestrel!",
    "id": "va-4-3-disc-artist-longer",
-   "file": "2-01 The Lantern Choir - Hullo, Kestrel!mare.flac",
+   "file": "2-01 The Lantern Choir - Hullo, Kestrelmare.flac",
    "owned": false
   },
   {
@@ -67278,7 +67278,7 @@
    "album": "Night Market Mix",
    "library": "Hullo, Kestrel!",
    "id": "va-4-4-number-artist-longer",
-   "file": "01 - Salt & Ember - Hullo, Kestrel!mare.flac",
+   "file": "01 - Salt & Ember - Hullo, Kestrelmare.flac",
    "owned": false
   },
   {
@@ -67326,7 +67326,7 @@
    "album": "Night Market Mix",
    "library": "Hullo, Kestrel!",
    "id": "va-4-4-number-artist-en-longer",
-   "file": "01 – Salt & Ember – Hullo, Kestrel!mare.flac",
+   "file": "01 – Salt & Ember – Hullo, Kestrelmare.flac",
    "owned": false
   },
   {
@@ -67374,7 +67374,7 @@
    "album": "Night Market Mix",
    "library": "Hullo, Kestrel!",
    "id": "va-4-4-number-artist-em-longer",
-   "file": "01 — Salt & Ember — Hullo, Kestrel!mare.flac",
+   "file": "01 — Salt & Ember — Hullo, Kestrelmare.flac",
    "owned": false
   },
   {
@@ -67422,7 +67422,7 @@
    "album": "Night Market Mix",
    "library": "Hullo, Kestrel!",
    "id": "va-4-4-artist-number-longer",
-   "file": "Salt & Ember - 01 - Hullo, Kestrel!mare.flac",
+   "file": "Salt & Ember - 01 - Hullo, Kestrelmare.flac",
    "owned": false
   },
   {
@@ -67470,7 +67470,7 @@
    "album": "Night Market Mix",
    "library": "Hullo, Kestrel!",
    "id": "va-4-4-number-title-artist-longer",
-   "file": "01 - Hullo, Kestrel!mare - Salt & Ember.flac",
+   "file": "01 - Hullo, Kestrelmare - Salt & Ember.flac",
    "owned": false
   },
   {
@@ -67518,7 +67518,7 @@
    "album": "Night Market Mix",
    "library": "Hullo, Kestrel!",
    "id": "va-4-4-spaced-title-artist-longer",
-   "file": "01 Hullo, Kestrel!mare - Salt & Ember.flac",
+   "file": "01 Hullo, Kestrelmare - Salt & Ember.flac",
    "owned": false
   },
   {
@@ -67566,7 +67566,7 @@
    "album": "Night Market Mix",
    "library": "Hullo, Kestrel!",
    "id": "va-4-4-paren-artist-longer",
-   "file": "(01) Salt & Ember - Hullo, Kestrel!mare.flac",
+   "file": "(01) Salt & Ember - Hullo, Kestrelmare.flac",
    "owned": false
   },
   {
@@ -67614,7 +67614,7 @@
    "album": "Night Market Mix",
    "library": "Hullo, Kestrel!",
    "id": "va-4-4-square-artist-longer",
-   "file": "[01] Salt & Ember - Hullo, Kestrel!mare.flac",
+   "file": "[01] Salt & Ember - Hullo, Kestrelmare.flac",
    "owned": false
   },
   {
@@ -67662,7 +67662,7 @@
    "album": "Night Market Mix",
    "library": "Hullo, Kestrel!",
    "id": "va-4-4-full-name-longer",
-   "file": "Various Artists - Night Market Mix - 01 - Salt & Ember - Hullo, Kestrel!mare.flac",
+   "file": "Various Artists - Night Market Mix - 01 - Salt & Ember - Hullo, Kestrelmare.flac",
    "owned": false
   },
   {
@@ -67710,7 +67710,7 @@
    "album": "Night Market Mix",
    "library": "Hullo, Kestrel!",
    "id": "va-4-4-disc-artist-longer",
-   "file": "2-01 Salt & Ember - Hullo, Kestrel!mare.flac",
+   "file": "2-01 Salt & Ember - Hullo, Kestrelmare.flac",
    "owned": false
   },
   {
@@ -67758,7 +67758,7 @@
    "album": "Night Market Mix",
    "library": "Hullo, Kestrel!",
    "id": "va-4-5-number-artist-longer",
-   "file": "01 - VA - Hullo, Kestrel!mare.flac",
+   "file": "01 - VA - Hullo, Kestrelmare.flac",
    "owned": false
   },
   {
@@ -67806,7 +67806,7 @@
    "album": "Night Market Mix",
    "library": "Hullo, Kestrel!",
    "id": "va-4-5-number-artist-en-longer",
-   "file": "01 – VA – Hullo, Kestrel!mare.flac",
+   "file": "01 – VA – Hullo, Kestrelmare.flac",
    "owned": false
   },
   {
@@ -67854,7 +67854,7 @@
    "album": "Night Market Mix",
    "library": "Hullo, Kestrel!",
    "id": "va-4-5-number-artist-em-longer",
-   "file": "01 — VA — Hullo, Kestrel!mare.flac",
+   "file": "01 — VA — Hullo, Kestrelmare.flac",
    "owned": false
   },
   {
@@ -67902,7 +67902,7 @@
    "album": "Night Market Mix",
    "library": "Hullo, Kestrel!",
    "id": "va-4-5-artist-number-longer",
-   "file": "VA - 01 - Hullo, Kestrel!mare.flac",
+   "file": "VA - 01 - Hullo, Kestrelmare.flac",
    "owned": false
   },
   {
@@ -67950,7 +67950,7 @@
    "album": "Night Market Mix",
    "library": "Hullo, Kestrel!",
    "id": "va-4-5-number-title-artist-longer",
-   "file": "01 - Hullo, Kestrel!mare - VA.flac",
+   "file": "01 - Hullo, Kestrelmare - VA.flac",
    "owned": false
   },
   {
@@ -67998,7 +67998,7 @@
    "album": "Night Market Mix",
    "library": "Hullo, Kestrel!",
    "id": "va-4-5-spaced-title-artist-longer",
-   "file": "01 Hullo, Kestrel!mare - VA.flac",
+   "file": "01 Hullo, Kestrelmare - VA.flac",
    "owned": false
   },
   {
@@ -68046,7 +68046,7 @@
    "album": "Night Market Mix",
    "library": "Hullo, Kestrel!",
    "id": "va-4-5-paren-artist-longer",
-   "file": "(01) VA - Hullo, Kestrel!mare.flac",
+   "file": "(01) VA - Hullo, Kestrelmare.flac",
    "owned": false
   },
   {
@@ -68094,7 +68094,7 @@
    "album": "Night Market Mix",
    "library": "Hullo, Kestrel!",
    "id": "va-4-5-square-artist-longer",
-   "file": "[01] VA - Hullo, Kestrel!mare.flac",
+   "file": "[01] VA - Hullo, Kestrelmare.flac",
    "owned": false
   },
   {
@@ -68142,7 +68142,7 @@
    "album": "Night Market Mix",
    "library": "Hullo, Kestrel!",
    "id": "va-4-5-full-name-longer",
-   "file": "Various Artists - Night Market Mix - 01 - VA - Hullo, Kestrel!mare.flac",
+   "file": "Various Artists - Night Market Mix - 01 - VA - Hullo, Kestrelmare.flac",
    "owned": false
   },
   {
@@ -68190,7 +68190,7 @@
    "album": "Night Market Mix",
    "library": "Hullo, Kestrel!",
    "id": "va-4-5-disc-artist-longer",
-   "file": "2-01 VA - Hullo, Kestrel!mare.flac",
+   "file": "2-01 VA - Hullo, Kestrelmare.flac",
    "owned": false
   },
   {
@@ -68238,7 +68238,7 @@
    "album": "Night Market Mix",
    "library": "Hullo, Kestrel!",
    "id": "va-4-6-number-artist-longer",
-   "file": "01 - Various Artists - Hullo, Kestrel!mare.flac",
+   "file": "01 - Various Artists - Hullo, Kestrelmare.flac",
    "owned": false
   },
   {
@@ -68286,7 +68286,7 @@
    "album": "Night Market Mix",
    "library": "Hullo, Kestrel!",
    "id": "va-4-6-number-artist-en-longer",
-   "file": "01 – Various Artists – Hullo, Kestrel!mare.flac",
+   "file": "01 – Various Artists – Hullo, Kestrelmare.flac",
    "owned": false
   },
   {
@@ -68334,7 +68334,7 @@
    "album": "Night Market Mix",
    "library": "Hullo, Kestrel!",
    "id": "va-4-6-number-artist-em-longer",
-   "file": "01 — Various Artists — Hullo, Kestrel!mare.flac",
+   "file": "01 — Various Artists — Hullo, Kestrelmare.flac",
    "owned": false
   },
   {
@@ -68382,7 +68382,7 @@
    "album": "Night Market Mix",
    "library": "Hullo, Kestrel!",
    "id": "va-4-6-artist-number-longer",
-   "file": "Various Artists - 01 - Hullo, Kestrel!mare.flac",
+   "file": "Various Artists - 01 - Hullo, Kestrelmare.flac",
    "owned": false
   },
   {
@@ -68430,7 +68430,7 @@
    "album": "Night Market Mix",
    "library": "Hullo, Kestrel!",
    "id": "va-4-6-number-title-artist-longer",
-   "file": "01 - Hullo, Kestrel!mare - Various Artists.flac",
+   "file": "01 - Hullo, Kestrelmare - Various Artists.flac",
    "owned": false
   },
   {
@@ -68478,7 +68478,7 @@
    "album": "Night Market Mix",
    "library": "Hullo, Kestrel!",
    "id": "va-4-6-spaced-title-artist-longer",
-   "file": "01 Hullo, Kestrel!mare - Various Artists.flac",
+   "file": "01 Hullo, Kestrelmare - Various Artists.flac",
    "owned": false
   },
   {
@@ -68526,7 +68526,7 @@
    "album": "Night Market Mix",
    "library": "Hullo, Kestrel!",
    "id": "va-4-6-paren-artist-longer",
-   "file": "(01) Various Artists - Hullo, Kestrel!mare.flac",
+   "file": "(01) Various Artists - Hullo, Kestrelmare.flac",
    "owned": false
   },
   {
@@ -68574,7 +68574,7 @@
    "album": "Night Market Mix",
    "library": "Hullo, Kestrel!",
    "id": "va-4-6-square-artist-longer",
-   "file": "[01] Various Artists - Hullo, Kestrel!mare.flac",
+   "file": "[01] Various Artists - Hullo, Kestrelmare.flac",
    "owned": false
   },
   {
@@ -68622,7 +68622,7 @@
    "album": "Night Market Mix",
    "library": "Hullo, Kestrel!",
    "id": "va-4-6-full-name-longer",
-   "file": "Various Artists - Night Market Mix - 01 - Various Artists - Hullo, Kestrel!mare.flac",
+   "file": "Various Artists - Night Market Mix - 01 - Various Artists - Hullo, Kestrelmare.flac",
    "owned": false
   },
   {
@@ -68670,7 +68670,7 @@
    "album": "Night Market Mix",
    "library": "Hullo, Kestrel!",
    "id": "va-4-6-disc-artist-longer",
-   "file": "2-01 Various Artists - Hullo, Kestrel!mare.flac",
+   "file": "2-01 Various Artists - Hullo, Kestrelmare.flac",
    "owned": false
   },
   {
@@ -85571,7 +85571,7 @@
    "id": "va-flares",
    "library": "Flares",
    "file": "01 - Other Guy - Northern Flares.flac",
-   "owned": false
+   "owned": true
   },
   {
    "artist": "Various Artists",
@@ -85687,6 +85687,276 @@
    "id": "quality-not-title",
    "library": "Glass Hours",
    "file": "01 - Glass Hours (Live) [FLAC].flac",
+   "owned": false
+  },
+  {
+   "id": "judge4-0",
+   "library": "Glass Hours",
+   "file": "01 - Glass Hours [E].flac",
+   "owned": true
+  },
+  {
+   "id": "judge4-1",
+   "library": "Glass Hours",
+   "file": "01 - Glass Hours (E).flac",
+   "owned": true
+  },
+  {
+   "id": "judge4-2",
+   "library": "Glass Hours",
+   "file": "01 - Glass Hours {Explicit}.flac",
+   "owned": true
+  },
+  {
+   "id": "judge4-3",
+   "library": "Glass Hours",
+   "file": "01 - Glass Hours (Official Audio).flac",
+   "owned": true
+  },
+  {
+   "id": "judge4-4",
+   "library": "Glass Hours",
+   "file": "01 - Glass Hours (Official Video).flac",
+   "owned": true
+  },
+  {
+   "id": "judge4-5",
+   "library": "Glass Hours",
+   "file": "01 - Glass Hours (Mastered for iTunes).flac",
+   "owned": true
+  },
+  {
+   "id": "judge4-6",
+   "library": "Glass Hours",
+   "file": "01 - Glass Hours (Vinyl Rip).flac",
+   "owned": true
+  },
+  {
+   "id": "judge4-7",
+   "library": "Glass Hours",
+   "file": "01 - Glass Hours [SACD].flac",
+   "owned": true
+  },
+  {
+   "id": "judge4-8",
+   "library": "Glass Hours",
+   "file": "01 - Glass Hours [CAT-0123].flac",
+   "owned": true
+  },
+  {
+   "id": "judge4-9",
+   "library": "Glass Hours",
+   "file": "01 - Glass Hours (Hidden Track).flac",
+   "owned": true
+  },
+  {
+   "id": "judge4-10",
+   "library": "Glass Hours",
+   "file": "01 - Glass Hours (Deluxe).flac",
+   "owned": true
+  },
+  {
+   "id": "judge4-11",
+   "library": "Glass Hours",
+   "file": "01 - Glass Hours (Single).flac",
+   "owned": true
+  },
+  {
+   "id": "judge4-12",
+   "library": "Glass Hours",
+   "file": "01 - Glass Hours - Single.flac",
+   "owned": true
+  },
+  {
+   "id": "judge4-13",
+   "library": "Glass Hours",
+   "file": "01 - Glass Hours ft Bo Rix.flac",
+   "owned": true
+  },
+  {
+   "id": "judge4-14",
+   "library": "Glass Hours",
+   "file": "Track01 Glass Hours.flac",
+   "owned": true
+  },
+  {
+   "id": "judge4-15",
+   "library": "Glass Hours",
+   "file": "D1-01 Glass Hours.flac",
+   "owned": true
+  },
+  {
+   "id": "judge4-16",
+   "library": "Glass Hours",
+   "file": "[ABC-123] 01 Glass Hours.flac",
+   "owned": true
+  },
+  {
+   "id": "judge4-17",
+   "library": "Glass Hours",
+   "file": "01 - Glass Hours (Velvet Harbor).flac",
+   "owned": true
+  },
+  {
+   "id": "judge4-18",
+   "library": "Glass Hours",
+   "file": "01-velvet_harbor-glass_hours-grp.flac",
+   "owned": true
+  },
+  {
+   "id": "judge4-library-e",
+   "library": "Glass Hours [E]",
+   "file": "01 - Glass Hours.flac",
+   "owned": true
+  },
+  {
+   "id": "judge4-library-single",
+   "library": "Glass Hours (Single)",
+   "file": "01 - Glass Hours.flac",
+   "owned": true
+  },
+  {
+   "id": "rule-inside-a-word",
+   "library": "Night",
+   "file": "01 Nightmare [E].flac",
+   "owned": false
+  },
+  {
+   "id": "rule-inside-a-word-library",
+   "library": "Nightmare",
+   "file": "01 Night.flac",
+   "owned": false
+  },
+  {
+   "id": "rule-again",
+   "library": "Glass Hours",
+   "file": "01 Glass Hours Again [E].flac",
+   "owned": false
+  },
+  {
+   "id": "rule-again-library",
+   "library": "Glass Hours Again",
+   "file": "01 Glass Hours.flac",
+   "owned": false
+  },
+  {
+   "id": "rule-pt",
+   "library": "Glass Hours",
+   "file": "01 Glass Hours Pt. 2.flac",
+   "owned": false
+  },
+  {
+   "id": "rule-part",
+   "library": "Glass Hours",
+   "file": "01 Glass Hours, Part 2.flac",
+   "owned": false
+  },
+  {
+   "id": "rule-part-library",
+   "library": "Glass Hours, Part II",
+   "file": "01 Glass Hours.flac",
+   "owned": false
+  },
+  {
+   "id": "rule-reprise",
+   "library": "Glass Hours",
+   "file": "01 Glass Hours (Reprise).flac",
+   "owned": false
+  },
+  {
+   "id": "rule-interlude",
+   "library": "Glass Hours",
+   "file": "01 Glass Hours (Interlude).flac",
+   "owned": false
+  },
+  {
+   "id": "rule-remix",
+   "library": "Glass Hours",
+   "file": "01 Glass Hours (Bo Rix Remix) [E].flac",
+   "owned": false
+  },
+  {
+   "id": "rule-live",
+   "library": "Glass Hours",
+   "file": "01 Glass Hours (Live) [E].flac",
+   "owned": false
+  },
+  {
+   "id": "rule-acoustic",
+   "library": "Glass Hours",
+   "file": "01 Glass Hours [Acoustic].flac",
+   "owned": false
+  },
+  {
+   "id": "rule-demo",
+   "library": "Glass Hours",
+   "file": "01 Glass Hours - Demo.flac",
+   "owned": false
+  },
+  {
+   "id": "rule-instrumental",
+   "library": "Glass Hours",
+   "file": "01 Glass Hours (Instrumental).flac",
+   "owned": false
+  },
+  {
+   "id": "rule-live-library",
+   "library": "Glass Hours (Live)",
+   "file": "01 Glass Hours [E].flac",
+   "owned": false
+  },
+  {
+   "id": "fold-latin",
+   "library": "Café Brindle",
+   "file": "01 CAFE BRINDLE [E].flac",
+   "owned": true
+  },
+  {
+   "id": "fold-full-width-loose",
+   "library": "Neon Larch",
+   "file": "01 ＮＥＯＮ ＬＡＲＣＨ [E].flac",
+   "owned": true
+  },
+  {
+   "id": "fold-cyrillic",
+   "library": "Зимний сад",
+   "file": "01 Зимний сад.flac",
+   "owned": true
+  },
+  {
+   "id": "fold-cyrillic-tag",
+   "library": "Зимний сад",
+   "file": "01 Зимний сад [E].flac",
+   "owned": true
+  },
+  {
+   "id": "fold-cyrillic-short-i",
+   "library": "Йод",
+   "file": "01 Иод.flac",
+   "owned": false
+  },
+  {
+   "id": "fold-cyrillic-decomposed",
+   "library": "Йод",
+   "file": "01 Йод.flac",
+   "owned": true
+  },
+  {
+   "id": "fold-cyrillic-yo",
+   "library": "Ёлка",
+   "file": "01 Ёлка.flac",
+   "owned": true
+  },
+  {
+   "id": "fold-greek",
+   "library": "Ανεμος",
+   "file": "01 ΑΝΕΜΟΣ.flac",
+   "owned": true
+  },
+  {
+   "id": "fold-kana-tag",
+   "library": "かぜ",
+   "file": "01 がぜ [E].flac",
    "owned": false
   },
   {

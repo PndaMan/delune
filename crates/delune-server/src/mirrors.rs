@@ -424,13 +424,17 @@ fn place(songs: &mut [MirrorSong], albums: Vec<(MirrorAlbum, Vec<String>, bool)>
 /// Whether a library song is the original's song: the same title (however
 /// remastered or bracketed) by the same lead artist.
 fn fits(song: &Song, wanted: &MirrorSong) -> bool {
+    fits_by(song, wanted, delune_core::song_match::ALL_TIERS)
+}
+
+/// [`fits`], trying only these tiers of [`song_match`](delune_core::song_match::song_match).
+fn fits_by(song: &Song, wanted: &MirrorSong, tiers: &[u8]) -> bool {
     use delune_core::album_match::artist_key;
-    // The same song key the web and iPhone use (fixtures/matching/tracks.json): "Night" isn't
-    // "Nightmare", "(2011 Remaster)" doesn't count.
-    // A tag-less "Velvet Harbor - Glass Hours" is "Glass Hours".
-    let context = [song.artist.as_deref().unwrap_or_default(), song.album.as_deref().unwrap_or_default()];
-    let key = delune_core::song_match::song_key(&wanted.title);
-    let title_ok = !key.is_empty() && delune_core::song_match::library_key(&song.title, &context[..1]) == key;
+    // The same match the web and iPhone use (fixtures/matching): "Night" isn't "Nightmare",
+    // "(2011 Remaster)" and "[E]" don't count. A tag-less "Velvet Harbor - Glass Hours" is
+    // "Glass Hours".
+    let artists = [song.artist.as_deref().unwrap_or_default()];
+    let title_ok = delune_core::song_match::song_match(&wanted.title, &song.title, &artists, tiers) > 0;
     // Featured artists, "&" and a leading "The" don't make another lead artist.
     let artist_ok = lead_artist(wanted.artist.as_deref()).is_none_or(|lead| {
         let lead = artist_key(lead);
@@ -737,10 +741,10 @@ mod tests {
             .iter()
             .filter(|(file, title, owned, ..)| {
                 let mine = song("1", title, &oracle.artist, &oracle.album);
-                let owns = delune_core::song_match::file_titles(file, &[&oracle.artist, &oracle.album])
-                    .iter()
-                    .any(|t| fits(&mine, &wanted(t, &oracle.artist, None)));
-                owns != (*owned == 1)
+                let (titles, loose) = delune_core::song_match::file_readings(file, &[&oracle.artist, &oracle.album]);
+                let owns = titles.iter().any(|t| fits_by(&mine, &wanted(t, &oracle.artist, None), &[1, 2]))
+                    || loose.iter().any(|t| fits_by(&mine, &wanted(t, &oracle.artist, None), &[3]));
+                *owned != 2 && owns != (*owned == 1)
             })
             .map(|(file, title, owned, ..)| format!("{file:?} against {title:?}: {owned}"))
             .collect();
@@ -781,11 +785,11 @@ mod tests {
         for c in table.cases.iter().filter(|c| c.id.contains("-plain-") || !c.id.starts_with(char::is_numeric)) {
             let context =
                 [c.artist.as_ref().unwrap_or(&table.artist).as_str(), c.album.as_ref().unwrap_or(&table.album)];
-            let titles = delune_core::song_match::file_titles(&c.file, &context);
+            let (titles, loose) = delune_core::song_match::file_readings(&c.file, &context);
+            let mine = song("1", &c.library, "Velvet Harbor", "Glass Hours");
             for (credit, same_artist) in credits {
-                let had = titles.iter().any(|title| {
-                    fits(&song("1", &c.library, "Velvet Harbor", "Glass Hours"), &wanted(title, credit, None))
-                });
+                let had = titles.iter().any(|title| fits_by(&mine, &wanted(title, credit, None), &[1, 2]))
+                    || loose.iter().any(|title| fits_by(&mine, &wanted(title, credit, None), &[3]));
                 let title = &titles[0];
                 if had != (c.owned && same_artist) {
                     wrong.push(format!("{}: {title:?} by {credit:?} against {:?}", c.id, c.library));

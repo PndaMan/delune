@@ -263,7 +263,8 @@ const extraTracks: TrackCase[] = [
   { id: "prefix-word-1", library: "Night", file: "01 Nightmare.flac", owned: false },
   { id: "prefix-word-2", library: "Glow", file: "01 Glowing.flac", owned: false },
   { id: "prefix-word-3", library: "Homeward", file: "01 Home.flac", owned: false },
-  { id: "suffix-word", library: "Flares", file: "01 Northern Flares.flac", owned: false },
+  // A whole extra word can be an artist ("Other Guy Flares"): main's tolerant match keeps it.
+  { id: "suffix-word", library: "Flares", file: "01 Northern Flares.flac", owned: true },
   { id: "part-numbers", library: "Tide, Pt. 1", file: "01 Tide, Pt. 2.flac", owned: false },
   { id: "track-numbers", library: "Track 1", file: "02 Track 2.flac", owned: false },
   { id: "intro-outro", library: "Intro", file: "01 Outro.flac", owned: false },
@@ -300,7 +301,7 @@ const COMPILATION_FILES: [string, (artist: string, title: string) => string][] =
   ["disc-artist", (a, t) => `2-01 ${a} - ${t}.flac`],
 ]
 const COMPILATION_OTHER: [string, (t: string) => string, string][] = [
-  ["longer", (t) => `${t}mare`, ""],
+  ["longer", (t) => `${t.replace(/[^\p{L}\p{N}]+$/u, "")}mare`, ""],
   ["live", (t) => `${t} - Live`, ""],
   ["remix", (t) => `${t} (Remix)`, ""],
   ["again", (t) => `${t} Again`, ""],
@@ -332,7 +333,7 @@ tracks.push(
   // Never by a part of the name.
   { ...COMPILATION, id: "va-night", library: "Night", file: "01 - Other Guy - Nightmare.flac", owned: false },
   { ...COMPILATION, id: "va-night-after", library: "Night", file: "01 Nightmare - Other Guy.flac", owned: false },
-  { ...COMPILATION, id: "va-flares", library: "Flares", file: "01 - Other Guy - Northern Flares.flac", owned: false },
+  { ...COMPILATION, id: "va-flares", library: "Flares", file: "01 - Other Guy - Northern Flares.flac", owned: true },
   { ...COMPILATION, id: "va-live-middle", library: "Song Title", file: "01 Song Title - Live - Other Guy.flac", owned: false },
   // The third judge's probes: decorations main's looser match let through.
   { id: "judge3-24-96", library: "Glass Hours", file: "01 - Glass Hours [24-96].flac", owned: true },
@@ -353,6 +354,56 @@ tracks.push(
   { id: "judge3-underscore", library: "Glass Hours", file: "01 Velvet Harbor_Glass Hours.flac", owned: true },
   { id: "judge3-tight-en-dash", library: "Glass Hours", file: "01–Glass Hours.flac", owned: true },
   { id: "quality-not-title", library: "Glass Hours", file: "01 - Glass Hours (Live) [FLAC].flac", owned: false },
+  // The fourth judge's probes: tags and shapes nobody listed, owned by main's tolerant match.
+  ...[
+    "01 - Glass Hours [E].flac",
+    "01 - Glass Hours (E).flac",
+    "01 - Glass Hours {Explicit}.flac",
+    "01 - Glass Hours (Official Audio).flac",
+    "01 - Glass Hours (Official Video).flac",
+    "01 - Glass Hours (Mastered for iTunes).flac",
+    "01 - Glass Hours (Vinyl Rip).flac",
+    "01 - Glass Hours [SACD].flac",
+    "01 - Glass Hours [CAT-0123].flac",
+    "01 - Glass Hours (Hidden Track).flac",
+    "01 - Glass Hours (Deluxe).flac",
+    "01 - Glass Hours (Single).flac",
+    "01 - Glass Hours - Single.flac",
+    "01 - Glass Hours ft Bo Rix.flac",
+    "Track01 Glass Hours.flac",
+    "D1-01 Glass Hours.flac",
+    "[ABC-123] 01 Glass Hours.flac",
+    "01 - Glass Hours (Velvet Harbor).flac",
+    "01-velvet_harbor-glass_hours-grp.flac",
+  ].map((file, i): TrackCase => ({ id: `judge4-${i}`, library: "Glass Hours", file, owned: true })),
+  { id: "judge4-library-e", library: "Glass Hours [E]", file: "01 - Glass Hours.flac", owned: true },
+  { id: "judge4-library-single", library: "Glass Hours (Single)", file: "01 - Glass Hours.flac", owned: true },
+  // Each reviewed mistake of main's tolerant match, on its own.
+  { id: "rule-inside-a-word", library: "Night", file: "01 Nightmare [E].flac", owned: false },
+  { id: "rule-inside-a-word-library", library: "Nightmare", file: "01 Night.flac", owned: false },
+  { id: "rule-again", library: "Glass Hours", file: "01 Glass Hours Again [E].flac", owned: false },
+  { id: "rule-again-library", library: "Glass Hours Again", file: "01 Glass Hours.flac", owned: false },
+  { id: "rule-pt", library: "Glass Hours", file: "01 Glass Hours Pt. 2.flac", owned: false },
+  { id: "rule-part", library: "Glass Hours", file: "01 Glass Hours, Part 2.flac", owned: false },
+  { id: "rule-part-library", library: "Glass Hours, Part II", file: "01 Glass Hours.flac", owned: false },
+  { id: "rule-reprise", library: "Glass Hours", file: "01 Glass Hours (Reprise).flac", owned: false },
+  { id: "rule-interlude", library: "Glass Hours", file: "01 Glass Hours (Interlude).flac", owned: false },
+  { id: "rule-remix", library: "Glass Hours", file: "01 Glass Hours (Bo Rix Remix) [E].flac", owned: false },
+  { id: "rule-live", library: "Glass Hours", file: "01 Glass Hours (Live) [E].flac", owned: false },
+  { id: "rule-acoustic", library: "Glass Hours", file: "01 Glass Hours [Acoustic].flac", owned: false },
+  { id: "rule-demo", library: "Glass Hours", file: "01 Glass Hours - Demo.flac", owned: false },
+  { id: "rule-instrumental", library: "Glass Hours", file: "01 Glass Hours (Instrumental).flac", owned: false },
+  { id: "rule-live-library", library: "Glass Hours (Live)", file: "01 Glass Hours [E].flac", owned: false },
+  // Folding: Latin accents go, marks of other scripts stay.
+  { id: "fold-latin", library: "Café Brindle", file: "01 CAFE BRINDLE [E].flac", owned: true },
+  { id: "fold-full-width-loose", library: "Neon Larch", file: "01 ＮＥＯＮ ＬＡＲＣＨ [E].flac", owned: true },
+  { id: "fold-cyrillic", library: "Зимний сад", file: "01 Зимний сад.flac", owned: true },
+  { id: "fold-cyrillic-tag", library: "Зимний сад", file: "01 Зимний сад [E].flac", owned: true },
+  { id: "fold-cyrillic-short-i", library: "Йод", file: "01 Иод.flac", owned: false },
+  { id: "fold-cyrillic-decomposed", library: "Йод", file: "01 И\u0306од.flac", owned: true },
+  { id: "fold-cyrillic-yo", library: "Ёлка", file: "01 Е\u0308лка.flac", owned: true },
+  { id: "fold-greek", library: "Ανεμος", file: "01 ΑΝΕΜΟΣ.flac", owned: true },
+  { id: "fold-kana-tag", library: "かぜ", file: "01 がぜ [E].flac", owned: false },
   // A title with a number of its own.
   { id: "number-title", library: "99 Lanterns", file: "99 Lanterns.flac", owned: true },
   { id: "numbered-number-title", library: "99 Lanterns", file: "01 - 99 Lanterns.flac", owned: true },
@@ -408,7 +459,8 @@ console.log(`albums: ${albums.length}, tracks: ${tracks.length}, folders: ${fold
 // --- Oracle: many titles crossed with every decoration, judged by main's matcher too ----------
 //
 // Each pair is a file against one library song. `owned` is what a person means: built from the
-// same title, it's the same song; built from another title or a version, it isn't. `main` is
+// same title, it's the same song (1); built from another title or a version, it isn't (0); 2
+// is either. `main` is
 // what main's matcher said (track-name.main.ts). The tests hold every matcher to `owned`, and the
 // web test also checks that whatever main owned and this doesn't is one of `reason`s reviewed
 // there as main's mistakes.
@@ -485,6 +537,25 @@ const SAME_DECOR = [
 ]
 
 /** Library-side spellings of the same song. */
+/** Tags only main's tolerant match lets through: nobody listed them, and none names another song. */
+const LOOSE_DECOR = [
+  " [E]",
+  " (E)",
+  " {Explicit}",
+  " (Official Audio)",
+  " (Official Video)",
+  " (Mastered for iTunes)",
+  " (Vinyl Rip)",
+  " [SACD]",
+  " [CAT-0123]",
+  " (Hidden Track)",
+  " (Deluxe)",
+  " (Single)",
+  " - Single",
+  " ft Bo Rix",
+  " (Remastered) [E]",
+]
+
 const LIBRARY_DECOR: [string, (t: string) => string][] = [
   ["plain", (t) => t],
   ["remastered", (t) => `${t} (Remastered)`],
@@ -495,6 +566,12 @@ const LIBRARY_DECOR: [string, (t: string) => string][] = [
   ["feat", (t) => `${t} (feat. Bo Rix)`],
   ["artist-prefix", (t) => `Velvet Harbor - ${t}`],
   ["from", (t) => `${t} (From "Paper Ships")`],
+]
+const LOOSE_LIBRARY_DECOR: [string, (t: string) => string][] = [
+  ["e", (t) => `${t} [E]`],
+  ["single", (t) => `${t} (Single)`],
+  ["dash-single", (t) => `${t} - Single`],
+  ["official", (t) => `${t} (Official Audio)`],
 ]
 
 /** Another recording or another song, with the reason main may have owned it. */
@@ -511,10 +588,12 @@ const OTHER_DECOR: [string, string][] = [
   [" (Interlude)", "version-word-main-missed"],
   [" Again", "longer-title"],
   [" Pt. 2", "part-number"],
+  [", Part 2", "part-number"],
+  [" (Part II)", "part-number"],
 ]
 
 /** Every way a shared file is named around its title. `dashes`: the form breaks a "-" in the title. */
-const FORMS: [string, (t: string) => string, { dashes?: boolean }?][] = [
+const FORMS: [string, (t: string) => string, { dashes?: boolean; loose?: boolean }?][] = [
   ["plain", (t) => t],
   ["numbered", (t) => `01 - ${t}`],
   ["dotted", (t) => `01. ${t}`],
@@ -535,61 +614,87 @@ const FORMS: [string, (t: string) => string, { dashes?: boolean }?][] = [
   ["full-name", (t) => `Velvet Harbor - Glass Hours - 01 - ${t}`],
   ["artist-title", (t) => `Velvet Harbor - ${t}`],
   ["scene", (t) => `01-velvet_harbor-${t.toLowerCase().replace(/ /g, "_")}`, { dashes: true }],
+  // Shapes only main's tolerant match reads: the title is somewhere in the name.
+  ["track-word", (t) => `Track01 ${t}`, { loose: true }],
+  ["disc-letter", (t) => `D1-01 ${t}`, { loose: true }],
+  ["catalogue", (t) => `[ABC-123] 01 ${t}`, { loose: true }],
+  ["artist-after", (t) => `01 - ${t} (Velvet Harbor)`, { loose: true }],
+  ["scene-group", (t) => `01-velvet_harbor-${t.toLowerCase().replace(/ /g, "_")}-grp`, { dashes: true, loose: true }],
 ]
 const EXTENSIONS = ["flac", "mp3", "MP3", "m4a", "opus", "FLAC"]
 
 /** Titles that hold another title: main's substring rule owned these. */
-const OTHER_TITLES: [string, string][] = [
-  ["Night", "Nightmare"],
-  ["Glow", "Glowing"],
-  ["Flares", "Northern Flares"],
-  ["Home", "Homeward"],
-  ["Copper", "Copper Weather"],
-  ["Tide, Pt. 1", "Tide, Pt. 2"],
+/** `owned`: a whole extra word can be an artist ("Other Guy Flares"), so main's match keeps those. */
+const OTHER_TITLES: [string, string, boolean][] = [
+  ["Night", "Nightmare", false],
+  ["Glow", "Glowing", false],
+  ["Flares", "Northern Flares", true],
+  ["Home", "Homeward", false],
+  ["Copper", "Copper Weather", true],
+  ["Tide, Pt. 1", "Tide, Pt. 2", false],
 ]
 
-type Pair = [file: string, library: string, owned: 0 | 1, main: 0 | 1, reason: string]
+type Pair = [file: string, library: string, owned: 0 | 1 | 2, main: 0 | 1, reason: string]
 const pairs: Pair[] = []
 const seen = new Set<string>()
 const mainOwns = (file: string, library: string) =>
   main.sameTitle(main.titleKey(main.parseTrackName(file).title), main.titleKey(library))
 let n = 0
-function pair(form: number, title: string, library: string, owned: boolean, reason: string) {
-  const [, shape, rules] = FORMS[form % FORMS.length]
+type Form = (typeof FORMS)[number]
+/**
+ * `owned` "main" (2 in the file): a whole extra word that may be an artist ("Northern Flares"
+ * against "Flares"). Nothing is asked of these but what main owned.
+ */
+function pair(forms: Form[], form: number, title: string, library: string, owned: boolean | "main", reason: string) {
+  const [, shape, rules] = forms[form % forms.length]
   if (rules?.dashes && title.includes("-")) return
   const file = `${shape(title)}.${EXTENSIONS[n++ % EXTENSIONS.length]}`
   if (seen.has(file + "\u0000" + library)) return
   seen.add(file + "\u0000" + library)
-  pairs.push([file, library, owned ? 1 : 0, mainOwns(file, library) ? 1 : 0, reason])
+  const main = mainOwns(file, library)
+  pairs.push([file, library, owned === "main" ? 2 : owned ? 1 : 0, main ? 1 : 0, reason])
 }
+
+/** main's tolerance needs four letters of a Latin title: "ひかり [E]" isn't for it. */
+const latin = (title: string) => /^[\p{Script=Latin}\p{N}\p{P}\p{Zs}&]+$/u.test(title)
+const EXACT_FORMS = FORMS.filter(([, , rules]) => !rules?.loose)
 
 let k = 0
 for (const base of BASES) {
+  const forms = latin(base) ? FORMS : EXACT_FORMS
+  const decors = latin(base) ? [...SAME_DECOR, ...LOOSE_DECOR] : SAME_DECOR
+  const libraries = latin(base) ? [...LIBRARY_DECOR, ...LOOSE_LIBRARY_DECOR] : LIBRARY_DECOR
   // Every decoration on both sides, the file named one way or another.
-  for (const decor of SAME_DECOR) {
-    for (const [, library] of LIBRARY_DECOR) {
+  for (const decor of decors) {
+    for (const [, library] of libraries) {
       const [, write] = WRITTEN[k % WRITTEN.length]
-      pair(k++, write(base) + decor, library(base), true, "")
+      pair(forms, k++, write(base) + decor, library(base), true, "")
     }
   }
   // Every file shape, with a few decorations.
-  for (let form = 0; form < FORMS.length; form++) {
-    for (const decor of ["", " (Remastered) [24-96]", " - 2011 Remaster", " [FLAC]", " (feat. Bo Rix)", " (2011)"]) {
-      for (const [, library] of LIBRARY_DECOR.slice(0, 4)) pair(form, base + decor, library(base), true, "")
+  for (let form = 0; form < forms.length; form++) {
+    const few = ["", " (Remastered) [24-96]", " - 2011 Remaster", " [FLAC]", " (feat. Bo Rix)", " (2011)"]
+    if (latin(base)) few.push(" [E]", " (Official Video)")
+    for (const decor of few) {
+      for (const [, library] of libraries.slice(0, 4)) pair(forms, form, base + decor, library(base), true, "")
     }
     for (const [decor, reason] of OTHER_DECOR) {
-      const [, library] = LIBRARY_DECOR[k++ % LIBRARY_DECOR.length]
-      pair(form, base + decor, library(base), false, reason)
+      const [, library] = libraries[k++ % libraries.length]
+      pair(forms, form, base + decor, library(base), false, reason)
     }
   }
 }
-for (const [short, long] of OTHER_TITLES) {
+for (const [short, long, owned] of OTHER_TITLES) {
   for (let form = 0; form < FORMS.length; form++) {
-    for (const decor of ["", " (Remastered)", " [FLAC]", " (feat. Bo Rix)"]) {
-      pair(form, long + decor, short, false, "longer-title")
-      pair(form, short + decor, long, false, "shorter-title")
+    for (const decor of ["", " (Remastered)", " [FLAC]", " (feat. Bo Rix)", " [E]"]) {
+      pair(FORMS, form, long + decor, short, owned ? "main" : false, owned ? "" : "longer-title")
+      pair(FORMS, form, short + decor, long, owned ? "main" : false, owned ? "" : "shorter-title")
     }
   }
+}
+// The fourth judge's probes, every one against every shape.
+for (const probe of LOOSE_DECOR) {
+  for (let form = 0; form < FORMS.length; form++) pair(FORMS, form, `Glass Hours${probe}`, "Glass Hours", true, "")
 }
 writeFileSync(
   join(root, "oracle.json"),

@@ -31,7 +31,9 @@ pub fn fold(s: &str) -> String {
 }
 
 /// Kana with their voiced marks written apart ("か" and U+3099, as macOS names files) as the one
-/// letter they are ("が"), so the mark isn't lost: "が" and "か" are other letters.
+/// letter they are ("が"), so the mark isn't lost: "が" and "か" are other letters. The same for
+/// the Cyrillic and Greek letters whose mark makes another letter ("й", "ё", "ά"). Latin
+/// accents are left apart, to be folded away.
 #[must_use]
 pub fn compose_kana(s: &str) -> std::borrow::Cow<'_, str> {
     const VOICED: [(&str, &str); 2] = [
@@ -42,7 +44,11 @@ pub fn compose_kana(s: &str) -> std::borrow::Cow<'_, str> {
         ),
     ];
     const SEMI: [(&str, &str); 2] = [("はひふへほ", "ぱぴぷぺぽ"), ("ハヒフヘホ", "パピプペポ")];
-    if !s.contains(['\u{3099}', '\u{309A}']) {
+    // Cyrillic and Greek letters with their marks written apart: "и\u{306}" is "й", not "и".
+    const BREVE: [(&str, &str); 1] = [("иИуУ", "йЙўЎ")];
+    const DIAERESIS: [(&str, &str); 2] = [("еЕіІ", "ёЁїЇ"), ("ιυΙΥ", "ϊϋΪΫ")];
+    const ACUTE: [(&str, &str); 1] = [("αεηιουωΑΕΗΙΟΥΩ", "άέήίόύώΆΈΉΊΌΎΏ")];
+    if !s.contains(['\u{3099}', '\u{309A}', '\u{306}', '\u{308}', '\u{301}']) {
         return std::borrow::Cow::Borrowed(s);
     }
     let mut out = String::with_capacity(s.len());
@@ -50,6 +56,9 @@ pub fn compose_kana(s: &str) -> std::borrow::Cow<'_, str> {
         let table: &[(&str, &str)] = match c {
             '\u{3099}' => &VOICED,
             '\u{309A}' => &SEMI,
+            '\u{306}' => &BREVE,
+            '\u{308}' => &DIAERESIS,
+            '\u{301}' => &ACUTE,
             _ => {
                 out.push(c);
                 continue;

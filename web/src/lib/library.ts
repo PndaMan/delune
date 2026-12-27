@@ -4,7 +4,7 @@ import { useContext } from "react"
 import type { CoverStatus } from "@/components/cover"
 import type { Candidate, DownloadJob, Quality } from "@/lib/api"
 import { SearchContext } from "@/lib/artwork"
-import { fileTitles, libraryTitleKey, sameTitle, titleKey } from "@/lib/track-name"
+import { fileMatch } from "@/lib/track-name"
 
 export type LibraryTrack = { title: string; track: number | null; disc: number | null; duration_secs: number | null }
 export type LibraryMatch = {
@@ -61,23 +61,23 @@ export type Ownership = {
  */
 export function ownership(candidate: Candidate, library: LibraryMatch | undefined): Ownership | null {
   if (!library || library.state !== "in-library") return null
-  // Each library song stands for one file: an album with "Intro" once doesn't own both discs' intros.
   const context = [library.artist, library.album]
-  const titles: (string | null)[] = library.tracks.map((t) => libraryTitleKey(t.title, [library.artist])).filter(Boolean)
+  // Each library song stands for one file: an album with "Intro" once doesn't own both discs' intros.
+  const left: (string | null)[] = library.tracks.map((t) => t.title)
 
   const missing = new Set<string>()
   let owned = 0
   for (const file of candidate.files) {
     if (!file.audio) continue
-    // Best guess first: "01 - Other Guy - Title" is "Title" when the library has no "Other Guy - Title".
-    let at = -1
-    for (const guess of fileTitles(file.name, context)) {
-      const key = titleKey(guess)
-      at = titles.findIndex((t) => t !== null && sameTitle(key, t))
-      if (at >= 0) break
-    }
-    if (at >= 0) {
-      titles[at] = null
+    // The closest match wins: an exact one before a tolerant one, the best reading first.
+    let best = { tier: 4, at: -1 }
+    left.forEach((title, at) => {
+      if (title === null) return
+      const tier = fileMatch(file.name, title, context)
+      if (tier > 0 && tier < best.tier) best = { tier, at }
+    })
+    if (best.at >= 0) {
+      left[best.at] = null
       owned++
     } else missing.add(file.name)
   }

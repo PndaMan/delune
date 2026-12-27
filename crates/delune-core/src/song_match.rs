@@ -21,7 +21,8 @@ fn lower(title: &str) -> String {
             continue;
         }
         for l in c.to_lowercase().filter(|&l| !is_combining_mark(l)) {
-            push_folded(&mut out, l);
+            // A final sigma is a sigma: "ΑΝΕΜΟΣ" is "ανεμος".
+            push_folded(&mut out, if l == 'ς' { 'σ' } else { l });
         }
     }
     out
@@ -202,7 +203,14 @@ fn is_dash_label(part: &str) -> bool {
     }
     let core = match rest {
         [a, b, ..] if (a == "bonus" && b == "track") || (a == "album" && b == "version") => 2,
-        [a, ..] if matches!(a.as_str(), "remaster" | "remastered" | "explicit" | "clean" | "mono" | "stereo") => 1,
+        [a, ..]
+            if matches!(
+                a.as_str(),
+                "remaster" | "remastered" | "explicit" | "clean" | "mono" | "stereo" | "single"
+            ) =>
+        {
+            1
+        }
         _ => return false,
     };
     match &rest[core..] {
@@ -499,6 +507,265 @@ fn after_position(stem: &str) -> Option<&str> {
     None
 }
 
+// --- The loose match: main's, less its reviewed mistakes ------------------------------------
+//
+// Ownership is the exact key, or the same once tag brackets are out, or main's tolerant match (a
+// title inside the other, so a tag nobody listed, "[E]" or "(Official Audio)", doesn't lose a
+// song) less the false positives reviewed in fixtures/matching: a title inside a word ("Night"
+// in "Nightmare"), and an extra word that names another song ("Again", "Pt. 2", "Live"). The
+// web (track-name.ts) and iOS (LibraryCopy) do the same.
+
+/// main's version words: a longer title with one of them is another recording.
+const LOOSE_VERSION: &[&str] = &[
+    "remix",
+    "mix",
+    "edit",
+    "version",
+    "live",
+    "acoustic",
+    "instrumental",
+    "demo",
+    "rework",
+    "vip",
+    "dub",
+    "extended",
+];
+/// Words that make a longer title another song, reviewed as main's mistakes.
+const DISTINCT: &[&str] =
+    &["again", "pt", "part", "reprise", "interlude", "remix", "live", "acoustic", "demo", "instrumental"];
+/// Words that make a bracket name another recording or song: it stays in a bare title.
+const KEEPS: &[&str] = &["mix", "edit", "version", "rework", "vip", "dub", "extended", "session", "unplugged"];
+
+/// main's notes in brackets.
+fn is_main_note(inner: &str) -> bool {
+    let start = inner.trim_start();
+    let word = |w: &str| {
+        start.strip_prefix(w).is_some_and(|rest| !rest.starts_with(|c: char| c.is_ascii_alphanumeric() || c == '_'))
+    };
+    start.starts_with("feat")
+        || word("ft")
+        || word("with")
+        || word("prod")
+        || ["remaster", "explicit", "clean", "bonus", "album version", "mono", "stereo"]
+            .iter()
+            .any(|n| inner.contains(n))
+}
+
+fn alnum_words(text: &str) -> Vec<String> {
+    text.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).map(str::to_owned).collect()
+}
+
+/// main's title key, as words: case, Latin accents, punctuation and bracketed notes don't count.
+#[must_use]
+pub fn loose_words(title: &str) -> Vec<String> {
+    let lowered = lower(title).replace(['\'', '\u{2019}'], "");
+    let mut kept = String::with_capacity(lowered.len());
+    let mut rest = lowered.as_str();
+    while let Some(open) = rest.find(['(', '[']) {
+        kept.push_str(&rest[..open]);
+        let close = if rest.as_bytes()[open] == b'(' { ')' } else { ']' };
+        let inside = &rest[open + 1..];
+        let Some(end) = inside.find(close) else {
+            kept.push_str(&rest[open..=open]);
+            rest = inside;
+            continue;
+        };
+        if !is_main_note(&inside[..end]) {
+            kept.push(' ');
+            kept.push_str(&inside[..end]);
+            kept.push(' ');
+        }
+        rest = &inside[end + 1..];
+    }
+    kept.push_str(rest);
+    alnum_words(&kept.replace('&', "and").replace("colour", "color"))
+}
+
+/// Whether two titles are the same song by main's tolerant rule, less its reviewed mistakes.
+/// "Glass Hours" and "Glass Hours [E]" are; "Night" and "Nightmare", or "Glass Hours" and
+/// "Glass Hours Again", aren't.
+#[must_use]
+pub fn loose_same(a: &str, b: &str) -> bool {
+    let (wa, wb) = (loose_words(a), loose_words(b));
+    let (ka, kb) = (wa.concat(), wb.concat());
+    if ka.is_empty() || kb.is_empty() {
+        return false;
+    }
+    if ka == kb {
+        return true;
+    }
+    let (words, long, short) = if ka.len() >= kb.len() { (&wa, &ka, &kb) } else { (&wb, &kb, &ka) };
+    // main's rule.
+    if short.chars().count() < 4 || !long.contains(short.as_str()) {
+        return false;
+    }
+    let left = long.replacen(short.as_str(), "", 1);
+    if LOOSE_VERSION.iter().any(|v| left.contains(v)) {
+        return false;
+    }
+    // Less its mistakes: the shorter title must be whole words of the longer, and what's left
+    // must not name another song.
+    let mut starts = Vec::with_capacity(words.len());
+    let mut at = 0;
+    for w in words {
+        starts.push(at);
+        at += w.len();
+    }
+    let edge = |i: usize| i == at || starts.contains(&i);
+    long.char_indices().map(|(i, _)| i).filter(|&i| long[i..].starts_with(short.as_str())).any(|i| {
+        let end = i + short.len();
+        edge(i)
+            && edge(end)
+            && !words
+                .iter()
+                .zip(&starts)
+                .filter(|&(_, &s)| s < i || s >= end)
+                .any(|(w, _)| DISTINCT.contains(&w.as_str()))
+    })
+}
+
+/// A title with every bracket ("()", "[]", "{}") that doesn't name a version taken out:
+/// "Glass Hours {Explicit}" and "Glass Hours [E]" are both "Glass Hours". "(Live)", "(Bo Rix
+/// Remix)" and "(Part II)" stay, and so does a bracket with only a number ("(2)").
+#[must_use]
+pub fn bare_title(title: &str) -> String {
+    let mut out = String::with_capacity(title.len());
+    let mut rest = title;
+    while let Some(open) = rest.find(['(', '[', '{']) {
+        out.push_str(&rest[..open]);
+        let close = match rest.as_bytes()[open] {
+            b'(' => ')',
+            b'[' => ']',
+            _ => '}',
+        };
+        let inside = &rest[open + 1..];
+        let Some(end) = inside.find(close) else {
+            out.push_str(&rest[open..=open]);
+            rest = inside;
+            continue;
+        };
+        let words = alnum_words(&inside[..end].to_lowercase());
+        let numbered = matches!(words.as_slice(), [w] if (w.len() <= 2 && w.chars().all(|c| c.is_ascii_digit()))
+            || (!w.is_empty() && w.chars().all(|c| matches!(c, 'i' | 'v' | 'x'))));
+        if numbered || words.iter().any(|w| DISTINCT.contains(&w.as_str()) || KEEPS.contains(&w.as_str())) {
+            out.push_str(&rest[open..=open + 1 + end]);
+        } else {
+            out.push(' ');
+        }
+        rest = &inside[end + 1..];
+    }
+    out.push_str(rest);
+    out
+}
+
+/// The spellings of a title the loose match tries: as it is, without a leading artist
+/// (`artists`) or trailing labels ("- 2011 Remaster", "- Single"), and either one bare.
+fn loose_forms(title: &str, artists: &[&str]) -> Vec<String> {
+    let mut parts = dash_parts(title);
+    if parts.len() > 1 && artists.iter().any(|a| !a.is_empty() && song_key(a) == song_key(&parts[0])) {
+        parts.remove(0);
+    }
+    while parts.len() > 1 && parts.last().is_some_and(|p| is_dash_label(p)) {
+        parts.pop();
+    }
+    let core = parts.join(" - ");
+    let mut forms = vec![title.to_owned()];
+    for form in [core.clone(), bare_title(title), bare_title(&core)] {
+        if !forms.contains(&form) {
+            forms.push(form);
+        }
+    }
+    forms
+}
+
+/// main's reading of a file name (the web's frozen `parseTrackName`): what the loose match
+/// compares.
+#[must_use]
+pub fn loose_title(file_name: &str) -> String {
+    let leaf = file_name.rsplit(['/', '\\']).next().unwrap_or(file_name);
+    let Some(dot) = leaf.rfind('.').filter(|&d| d > 0) else { return leaf.to_owned() };
+    if !AUDIO.contains(&leaf[dot + 1..].to_ascii_lowercase().as_str()) {
+        return leaf.to_owned();
+    }
+    let raw = leaf[..dot].trim();
+    if !raw.contains(' ')
+        && let Some((number, rest)) = raw.split_once('-')
+        && (1..=3).contains(&number.len())
+        && number.chars().all(|c| c.is_ascii_digit())
+        && !rest.is_empty()
+        && !rest.starts_with('-')
+    {
+        let parts: Vec<String> =
+            rest.split('-').map(|p| p.replace('_', " ").trim().to_owned()).filter(|p| !p.is_empty()).collect();
+        let title = if parts.len() > 1 { parts[1..].join(" - ") } else { parts.first().cloned().unwrap_or_default() };
+        if !title.is_empty() {
+            return title;
+        }
+    }
+    let stem = raw.replace('_', " ");
+    let stem = stem.trim();
+    let parts: Vec<String> =
+        stem.split_whitespace().collect::<Vec<_>>().split(|w| *w == "-").map(|run| run.join(" ")).collect();
+    let number = |p: &str| (1..=3).contains(&p.len()) && p.chars().all(|c| c.is_ascii_digit());
+    if let Some(i) = parts.iter().position(|p| number(p))
+        && i + 1 < parts.len()
+    {
+        return parts[i + 1..].join(" - ");
+    }
+    if let Some(title) = after_position(stem) {
+        return title.trim_start_matches(|c: char| c == '-' || c == '.' || c.is_whitespace()).to_owned();
+    }
+    parts.last().cloned().unwrap_or_else(|| stem.to_owned())
+}
+
+/// How a title is a library song: 1 by the exact key, 2 the same once tag brackets are out
+/// ("{Explicit}" is "[E]"), 3 by main's tolerant match less its reviewed mistakes, 0 not.
+/// `tiers` limits which are tried; `artists`: the album's artist, who can lead a tag-less title.
+#[must_use]
+pub fn song_match(title: &str, library: &str, artists: &[&str], tiers: &[u8]) -> u8 {
+    let key = song_key(title);
+    if tiers.contains(&1) && !key.is_empty() && key == library_key(library, artists) {
+        return 1;
+    }
+    let bare = song_key(&bare_title(title));
+    if tiers.contains(&2) && !bare.is_empty() && bare == library_key(&bare_title(library), artists) {
+        return 2;
+    }
+    if !tiers.contains(&3) {
+        return 0;
+    }
+    let mine = loose_forms(title, artists);
+    let owns = loose_forms(library, artists).iter().any(|l| mine.iter().any(|f| loose_same(f, l)));
+    if owns { 3 } else { 0 }
+}
+
+/// All three tiers of [`song_match`].
+pub const ALL_TIERS: &[u8] = &[1, 2, 3];
+
+/// The readings of a file name the match tries: this reading's guesses ([`file_titles`]), held
+/// to the exact and bare keys, and main's reading ([`loose_title`]) with the whole name, for
+/// main's tolerant match. The guesses are pieces of the name, too loose for a tolerant match.
+#[must_use]
+pub fn file_readings(file_name: &str, context: &[&str]) -> (Vec<String>, Vec<String>) {
+    let leaf = file_name.rsplit(['/', '\\']).next().unwrap_or(file_name);
+    let stem = leaf.rfind('.').filter(|&d| d > 0).map_or(leaf, |d| &leaf[..d]).replace('_', " ").trim().to_owned();
+    let mut loose = vec![loose_title(file_name)];
+    if !loose.contains(&stem) {
+        loose.push(stem);
+    }
+    (file_titles(file_name, context), loose)
+}
+
+/// How a file is a library song, as [`song_match`]: the best of its readings. `context`: the
+/// album's artist, then its title.
+#[must_use]
+pub fn file_match(file_name: &str, library: &str, context: &[&str]) -> u8 {
+    let (titles, loose) = file_readings(file_name, context);
+    let artists = &context[..context.len().min(1)];
+    let best = titles.iter().map(|t| song_match(t, library, artists, &[1, 2])).filter(|&t| t > 0).min();
+    best.unwrap_or_else(|| if loose.iter().any(|t| song_match(t, library, artists, &[3]) == 3) { 3 } else { 0 })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -545,9 +812,7 @@ mod tests {
                 !std::path::Path::new(&c.file).extension().is_some_and(|e| e.eq_ignore_ascii_case("jpg")) && {
                     let context =
                         [c.artist.as_ref().unwrap_or(&table.artist).as_str(), c.album.as_ref().unwrap_or(&table.album)];
-                    let have = library_key(&c.library, &context[..1]);
-                    let owns = file_titles(&c.file, &context).iter().any(|t| !have.is_empty() && song_key(t) == have);
-                    owns != c.owned
+                    (file_match(&c.file, &c.library, &context) > 0) != c.owned
                 }
             })
             .map(|c| format!("{}: {:?} against {:?}", c.id, c.file, c.library))
@@ -572,15 +837,54 @@ mod tests {
             .pairs
             .iter()
             .filter(|(file, library, owned, ..)| {
-                let have = library_key(library, &[&oracle.artist]);
-                let owns = file_titles(file, &[&oracle.artist, &oracle.album])
-                    .iter()
-                    .any(|t| !have.is_empty() && song_key(t) == have);
-                owns != (*owned == 1)
+                *owned != 2 && (file_match(file, library, &[&oracle.artist, &oracle.album]) > 0) != (*owned == 1)
             })
             .map(|(file, library, owned, ..)| format!("{file:?} against {library:?}: {owned}"))
             .collect();
         assert!(wrong.is_empty(), "{} wrong:\n{}", wrong.len(), wrong[..wrong.len().min(40)].join("\n"));
+    }
+
+    #[test]
+    fn the_loose_match_and_its_mistakes() {
+        assert!(loose_same("Glass Hours", "Glass Hours [E]"));
+        assert!(loose_same("Glass Hours {Explicit}", "Glass Hours"));
+        assert!(loose_same("Don't Fold Now [E]", "Dont Fold Now"));
+        assert!(loose_same("Northern Flares", "Flares"), "a whole extra word can be an artist");
+        assert!(!loose_same("Nightmare", "Night"), "inside a word");
+        assert!(!loose_same("Glass Hours Again", "Glass Hours"));
+        assert!(!loose_same("Glass Hours Pt 2", "Glass Hours"));
+        assert!(!loose_same("Glass Hours (Bo Rix Mix)", "Glass Hours"), "main's version words");
+        assert!(!loose_same("Sun [E]", "Sun"), "four letters at least");
+        assert!(!loose_same("", "Sun"));
+        assert!(loose_same("Glass Hours", "glass hours"));
+        assert!(loose_same("Glass Glass Hours", "Glass Hours"), "a later place can be whole words");
+        assert!(!loose_same("Glassy Hours Glass Hoursx", "Glass Hours"));
+        assert_eq!(loose_words("Don't (feat. Bo) [Live] & Colour"), ["dont", "live", "and", "color"]);
+        assert_eq!(
+            bare_title("Glass Hours {Explicit} (Live) [2] (II) (Official Audio) (Bo Mix"),
+            "Glass Hours   (Live) [2] (II)   (Bo Mix"
+        );
+        assert_eq!(bare_title("A (Pt. 2) [x"), "A (Pt. 2) [x");
+        assert_eq!(loose_title("Track01 Glass Hours.flac"), "Track01 Glass Hours");
+        assert_eq!(loose_title("01 - Velvet Harbor - Glass Hours.flac"), "Velvet Harbor - Glass Hours");
+        assert_eq!(loose_title("01-velvet_harbor-glass_hours-grp.flac"), "glass hours - grp");
+        assert_eq!(loose_title("A1 Glass Hours.flac"), "Glass Hours");
+        assert_eq!(loose_title("1-01 Glass Hours.flac"), "Glass Hours");
+        assert_eq!(loose_title("Velvet Harbor - Glass Hours.flac"), "Glass Hours");
+        assert_eq!(loose_title("cover.jpg"), "cover.jpg");
+        assert_eq!(song_match("Glass Hours", "Glass Hours", &[], ALL_TIERS), 1);
+        assert_eq!(song_match("Glass Hours {E}", "Glass Hours [Explicit]", &[], ALL_TIERS), 2);
+        assert_eq!(song_match("Glass Hours (Official Audio)", "Glass Hours", &[], &[1]), 0);
+        assert_eq!(song_match("Track01 Glass Hours", "Glass Hours", &[], ALL_TIERS), 3);
+        assert_eq!(song_match("Track01 Glass Hours", "Glass Hours", &[], &[1, 2]), 0);
+        assert_eq!(file_match("01 - Glass Hours [E].flac", "Glass Hours", &["Velvet Harbor", "Glass Hours"]), 2);
+        assert_eq!(
+            file_match("01 Glass Hours (Demo) - Velvet Harbor.flac", "Velvet Harbor - Glass Hours", &["Velvet Harbor"]),
+            0
+        );
+        assert_eq!(song_key("И\u{306}од"), song_key("Йод"));
+        assert_ne!(song_key("Йод"), song_key("Иод"));
+        assert_eq!(song_key("Α\u{301}νεμος"), song_key("Άνεμος"));
     }
 
     #[test]

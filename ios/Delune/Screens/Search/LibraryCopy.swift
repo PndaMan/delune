@@ -29,22 +29,19 @@ enum LibraryCopy {
     /// intros. Same rules as the web's `ownership` (fixtures/matching/tracks.json).
     static func missing(_ audio: [CandidateFile], in holding: LibraryHolding?) -> [CandidateFile] {
         guard let holding, holding.owned else { return audio }
-        var owned: [String: Int] = [:]
-        for track in holding.tracks {
-            let key = libraryKey(track.title, artists: [holding.artist])
-            if !key.isEmpty { owned[key, default: 0] += 1 }
-        }
+        var left: [String?] = holding.tracks.map(\.title)
         let context = [holding.artist, holding.album]
         return audio.filter { file in
-            // Best guess first: "01 - Other Guy - Title" is "Title" when there's no "Other Guy - Title".
-            for guess in fileTitles(file.name, context: context) {
-                let key = songKey(guess)
-                if let left = owned[key], left > 0 {
-                    owned[key] = left - 1
-                    return false
-                }
+            // The closest match wins: an exact one before a tolerant one.
+            var best: (tier: Int, at: Int)?
+            for (at, title) in left.enumerated() {
+                guard let title else { continue }
+                let tier = fileMatch(file.name, library: title, context: context)
+                if tier > 0, tier < (best?.tier ?? 4) { best = (tier, at) }
             }
-            return true
+            guard let best else { return true }
+            left[best.at] = nil
+            return false
         }
     }
 
@@ -53,7 +50,7 @@ enum LibraryCopy {
         #"^\s*(feat|ft\b|featuring|with\b|prod\b|from\b|taken from\b)|remaster|explicit|clean|bonus|album version|mono|stereo"#
     /// A dash tail that only labels the recording: "- 2011 Remaster", "- Remastered", "- From …".
     private static let dashLabel =
-        #"^\s*((\d{4}\s+)?(\d{2}[\s-]?bit\s+)?(digital(ly)?\s+)?(remaster(ed)?|explicit|clean|mono|stereo|bonus track|album version)(\s+(version|\d{4}))?|(taken\s+)?from\s+\S.*)\s*$"#
+        #"^\s*((\d{4}\s+)?(\d{2}[\s-]?bit\s+)?(digital(ly)?\s+)?(remaster(ed)?|explicit|clean|mono|stereo|single|bonus track|album version)(\s+(version|\d{4}))?|(taken\s+)?from\s+\S.*)\s*$"#
 
     private static func isNote(_ inner: String) -> Bool {
         inner.range(of: note, options: [.regularExpression, .caseInsensitive]) != nil || isQuality(inner)
@@ -256,10 +253,193 @@ enum LibraryCopy {
     /// punctuation and notes don't count, "&" reads as "and"; a version ("(Remix)") stays. Only the
     /// same key is the same song: "Night" isn't "Nightmare". Marks of other scripts stay with their
     /// letter: "が" isn't "か".
+    /// Case, full width and Latin accents out; marks of other scripts stay with their letter, so
+    /// "й" isn't "и" and "が" isn't "か". A final sigma is a sigma.
+    nonisolated static func fold(_ title: String) -> String {
+        var kept = String.UnicodeScalarView()
+        var latin = false
+        for scalar in title.decomposedStringWithCompatibilityMapping.unicodeScalars {
+            if (0x300...0x36F).contains(scalar.value) {
+                if !latin { kept.append(scalar) }
+                continue
+            }
+            let v = scalar.value
+            latin = (0x41...0x5A).contains(v) || (0x61...0x7A).contains(v) || (0xC0...0x24F).contains(v) || (0x1E00...0x1EFF).contains(v)
+            kept.append(scalar)
+        }
+        return String(kept).precomposedStringWithCanonicalMapping.lowercased().replacingOccurrences(of: "ς", with: "σ")
+    }
+
+    // MARK: The loose match: main's, less its reviewed mistakes
+    //
+    // Ownership is the exact key, or the same once tag brackets are out, or main's tolerant match
+    // (a title inside the other, so a tag nobody listed, "[E]" or "(Official Audio)", doesn't lose
+    // a song) less the false positives reviewed in fixtures/matching: a title inside a word
+    // ("Night" in "Nightmare"), and an extra word that names another song ("Again", "Pt. 2",
+    // "Live"). The server (song_match.rs) and the web (track-name.ts) do the same.
+
+    private static let looseNote = #"^\s*(feat|ft\b|featuring|with\b|prod\b)|remaster|explicit|clean|bonus|album version|mono|stereo"#
+    private static let looseVersion = ["remix", "mix", "edit", "version", "live", "acoustic", "instrumental", "demo", "rework", "vip", "dub", "extended"]
+    private static let distinct: Set<String> = ["again", "pt", "part", "reprise", "interlude", "remix", "live", "acoustic", "demo", "instrumental"]
+    private static let keeps: Set<String> = ["mix", "edit", "version", "rework", "vip", "dub", "extended", "session", "unplugged"]
+
+    private static func alnumWords(_ text: String) -> [String] {
+        text.split(whereSeparator: { !($0.isLetter || $0.isNumber) }).map(String.init)
+    }
+
+    /// main's title key, as words: case, Latin accents, punctuation and bracketed notes don't count.
+    nonisolated static func looseWords(_ title: String) -> [String] {
+        let lowered = fold(title).replacingOccurrences(of: "'", with: "").replacingOccurrences(of: "\u{2019}", with: "")
+        var kept = ""
+        var rest = Substring(lowered)
+        while let open = rest.firstIndex(where: { $0 == "(" || $0 == "[" }) {
+            kept += rest[..<open]
+            let close: Character = rest[open] == "(" ? ")" : "]"
+            let inside = rest[rest.index(after: open)...]
+            guard let end = inside.firstIndex(of: close) else {
+                kept.append(rest[open])
+                rest = inside
+                continue
+            }
+            let inner = String(inside[..<end])
+            if inner.range(of: looseNote, options: [.regularExpression, .caseInsensitive]) == nil { kept += " \(inner) " }
+            rest = inside[inside.index(after: end)...]
+        }
+        kept += rest
+        return alnumWords(kept.replacingOccurrences(of: "&", with: "and").replacingOccurrences(of: "colour", with: "color"))
+    }
+
+    /// Whether two titles are the same song by main's tolerant rule, less its reviewed mistakes.
+    nonisolated static func looseSame(_ a: String, _ b: String) -> Bool {
+        let (wa, wb) = (looseWords(a), looseWords(b))
+        let (ka, kb) = (wa.joined(), wb.joined())
+        if ka.isEmpty || kb.isEmpty { return false }
+        if ka == kb { return true }
+        let (words, long, short) = ka.utf8.count >= kb.utf8.count ? (wa, ka, kb) : (wb, kb, ka)
+        // main's rule.
+        guard short.count >= 4, let first = long.range(of: short) else { return false }
+        var left = long
+        left.removeSubrange(first)
+        if looseVersion.contains(where: { left.contains($0) }) { return false }
+        // Less its mistakes: the shorter title must be whole words of the longer, and what's
+        // left must not name another song. Offsets in UTF-8 bytes.
+        let bytes = Array(long.utf8), needle = Array(short.utf8)
+        var starts: [Int] = []
+        var at = 0
+        for w in words {
+            starts.append(at)
+            at += w.utf8.count
+        }
+        let edges = Set(starts + [at])
+        guard needle.count <= bytes.count else { return false }
+        for i in 0...(bytes.count - needle.count) where Array(bytes[i..<(i + needle.count)]) == needle {
+            let end = i + needle.count
+            guard edges.contains(i), edges.contains(end) else { continue }
+            let rest = zip(words, starts).filter { $0.1 < i || $0.1 >= end }.map(\.0)
+            if !rest.contains(where: { distinct.contains($0) }) { return true }
+        }
+        return false
+    }
+
+    /// A title with every bracket ("()", "[]", "{}") that doesn't name a version taken out:
+    /// "Glass Hours {Explicit}" and "Glass Hours [E]" are both "Glass Hours". "(Live)" and
+    /// "(Part II)" stay, and so does a bracket with only a number ("(2)").
+    nonisolated static func bareTitle(_ title: String) -> String {
+        var out = ""
+        var rest = Substring(title)
+        while let open = rest.firstIndex(where: { $0 == "(" || $0 == "[" || $0 == "{" }) {
+            out += rest[..<open]
+            let close: Character = rest[open] == "(" ? ")" : rest[open] == "[" ? "]" : "}"
+            let inside = rest[rest.index(after: open)...]
+            guard let end = inside.firstIndex(of: close) else {
+                out.append(rest[open])
+                rest = inside
+                continue
+            }
+            let words = alnumWords(inside[..<end].lowercased())
+            let numbered = words.count == 1 && (words[0].range(of: #"^(\d{1,2}|[ivx]+)$"#, options: .regularExpression) != nil)
+            if numbered || words.contains(where: { distinct.contains($0) || keeps.contains($0) }) {
+                out += rest[open...end]
+            } else {
+                out += " "
+            }
+            rest = inside[inside.index(after: end)...]
+        }
+        out += rest
+        return out
+    }
+
+    /// The spellings of a title the loose match tries: as it is, without a leading artist or
+    /// trailing labels ("- 2011 Remaster", "- Single"), and either one bare.
+    private static func looseForms(_ title: String, artists: [String?]) -> [String] {
+        var parts = dashParts(title)
+        if parts.count > 1, artists.contains(where: { $0.map { !$0.isEmpty && songKey($0) == songKey(parts[0]) } ?? false }) {
+            parts.removeFirst()
+        }
+        while parts.count > 1, let last = parts.last, isDashLabel(last) { parts.removeLast() }
+        let core = parts.joined(separator: " - ")
+        var forms: [String] = []
+        for form in [title, core, bareTitle(title), bareTitle(core)] where !forms.contains(form) { forms.append(form) }
+        return forms
+    }
+
+    /// main's reading of a file name (the web's frozen `parseTrackName`).
+    nonisolated static func looseTitle(_ fileName: String) -> String {
+        let leaf = fileName.split(whereSeparator: { $0 == "\\" || $0 == "/" }).last.map(String.init) ?? fileName
+        guard let dot = leaf.lastIndex(of: "."), dot > leaf.startIndex,
+              audioExtensions.contains(leaf[leaf.index(after: dot)...].lowercased())
+        else { return leaf }
+        let raw = leaf[..<dot].trimmingCharacters(in: .whitespaces)
+        if !raw.contains(" "), raw.range(of: #"^\d{1,3}-[^-]"#, options: .regularExpression) != nil,
+           let dash = raw.firstIndex(of: "-")
+        {
+            let parts = raw[raw.index(after: dash)...].split(separator: "-")
+                .map { $0.replacingOccurrences(of: "_", with: " ").trimmingCharacters(in: .whitespaces) }
+                .filter { !$0.isEmpty }
+            let title = parts.count > 1 ? parts.dropFirst().joined(separator: " - ") : (parts.first ?? "")
+            if !title.isEmpty { return title }
+        }
+        let stem = raw.replacingOccurrences(of: "_", with: " ").trimmingCharacters(in: .whitespaces)
+        let words = stem.split(whereSeparator: \.isWhitespace).map(String.init)
+        let parts = words.split(separator: "-", omittingEmptySubsequences: false).map { $0.joined(separator: " ") }
+        let isNumber = { (part: String) in (1...3).contains(part.count) && part.allSatisfy { $0.isASCII && $0.isNumber } }
+        if let number = parts.firstIndex(where: isNumber), number < parts.count - 1 {
+            return parts[(number + 1)...].joined(separator: " - ")
+        }
+        if let title = afterPosition(stem) {
+            return String(title.drop(while: { $0 == "-" || $0 == "." || $0.isWhitespace }))
+        }
+        return parts.last ?? stem
+    }
+
+    /// How a title is a library song: 1 by the exact key, 2 the same once tag brackets are out
+    /// ("{Explicit}" is "[E]"), 3 by main's tolerant match less its reviewed mistakes, 0 not.
+    nonisolated static func songMatch(_ title: String, library: String, artists: [String?], tiers: Set<Int> = [1, 2, 3]) -> Int {
+        let key = songKey(title)
+        if tiers.contains(1), !key.isEmpty, key == libraryKey(library, artists: artists) { return 1 }
+        let bare = songKey(bareTitle(title))
+        if tiers.contains(2), !bare.isEmpty, bare == libraryKey(bareTitle(library), artists: artists) { return 2 }
+        guard tiers.contains(3) else { return 0 }
+        let mine = looseForms(title, artists: artists)
+        return looseForms(library, artists: artists).contains { l in mine.contains { looseSame($0, l) } } ? 3 : 0
+    }
+
+    /// How a file is a library song, as `songMatch`: its guesses (`fileTitles`) by the exact and
+    /// bare keys, else main's reading and the whole name by the tolerant match. The guesses are
+    /// pieces of the name, too loose for a tolerant match. `context`: the album's artist, then title.
+    nonisolated static func fileMatch(_ fileName: String, library: String, context: [String?]) -> Int {
+        let artists = Array(context.prefix(1))
+        let best = fileTitles(fileName, context: context).map { songMatch($0, library: library, artists: artists, tiers: [1, 2]) }
+            .filter { $0 > 0 }.min()
+        if let best { return best }
+        let leaf = fileName.split(whereSeparator: { $0 == "\\" || $0 == "/" }).last.map(String.init) ?? fileName
+        let stem = (leaf.lastIndex(of: ".").map { String(leaf[..<$0]) } ?? leaf)
+            .replacingOccurrences(of: "_", with: " ").trimmingCharacters(in: .whitespaces)
+        return [looseTitle(fileName), stem].contains { songMatch($0, library: library, artists: artists, tiers: [3]) == 3 } ? 3 : 0
+    }
+
     nonisolated static func songKey(_ title: String) -> String {
-        let decomposed = title.decomposedStringWithCompatibilityMapping.unicodeScalars
-            .filter { !(0x300...0x36F).contains($0.value) }
-        let folded = String(String.UnicodeScalarView(decomposed)).precomposedStringWithCanonicalMapping.lowercased()
+        let folded = fold(title)
         // Bracket groups: dropped when they're a note, else kept as words.
         var kept = ""
         var rest = Substring(folded)

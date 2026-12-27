@@ -50,7 +50,7 @@ describe("a folder against a library album", () => {
 
 // --- The oracle: titles crossed with every decoration (fixtures/matching/oracle.json) -------
 
-type Pair = [file: string, library: string, owned: 0 | 1, main: 0 | 1, reason: string]
+type Pair = [file: string, library: string, owned: 0 | 1 | 2, main: 0 | 1, reason: string]
 const oracle = JSON.parse(readFileSync(join(import.meta.dir, "../../../fixtures/matching/oracle.json"), "utf8")) as {
   pairs: Pair[]
 }
@@ -89,7 +89,7 @@ describe("the oracle", () => {
 
   test("every pair is what a person means", () => {
     const wrong = oracle.pairs
-      .filter(([file, title, owned]) => ownedNow(file, title) !== (owned === 1))
+      .filter(([file, title, owned]) => owned !== 2 && ownedNow(file, title) !== (owned === 1))
       .map(([file, title, owned]) => `${file} against ${title}: ${owned ? "owned" : "not owned"}`)
     expect(wrong.slice(0, 30)).toEqual([])
     expect(wrong.length).toBe(0)

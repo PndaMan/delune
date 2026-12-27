@@ -281,21 +281,32 @@ pub fn remember(app: &AppState, artist: &str, album: &str, found: LibraryMatch) 
 /// neither, finding the album is enough.
 #[must_use]
 pub fn has_whole(found: &LibraryMatch, tracks: &[HuntTrack], track_count: Option<u32>) -> bool {
-    use delune_core::song_match::{library_key, song_key};
+    holds(found, tracks, track_count, delune_core::song_match::ALL_TIERS)
+}
+
+/// [`has_whole`], trying only these tiers of [`song_match`](delune_core::song_match::song_match).
+fn holds(found: &LibraryMatch, tracks: &[HuntTrack], track_count: Option<u32>, tiers: &[u8]) -> bool {
+    use delune_core::song_match::{loose_words, song_key, song_match};
     if found.state != LibraryState::InLibrary {
         return false;
     }
     if !tracks.is_empty() {
         // Each library song stands for one track: "Intro" once doesn't hold both discs' intros.
-        // A tag-less "Velvet Harbor - Glass Hours" is "Glass Hours".
-        let context = [found.artist.as_deref().unwrap_or_default(), found.album.as_deref().unwrap_or_default()];
-        let mut have: Vec<Option<String>> =
-            found.tracks.iter().map(|t| Some(library_key(&t.title, &context[..1]))).collect();
-        return tracks
-            .iter()
-            .map(|t| song_key(&t.title))
-            .filter(|key| !key.is_empty())
-            .all(|key| have.iter_mut().find(|h| h.as_deref() == Some(key.as_str())).map(Option::take).is_some());
+        // The closest match wins: an exact one before a tolerant one. A tag-less "Velvet
+        // Harbor - Glass Hours" is "Glass Hours".
+        let artists = [found.artist.as_deref().unwrap_or_default()];
+        let mut have: Vec<Option<&str>> = found.tracks.iter().map(|t| Some(t.title.as_str())).collect();
+        return tracks.iter().filter(|t| !song_key(&t.title).is_empty() || !loose_words(&t.title).is_empty()).all(
+            |t| {
+                let best = have
+                    .iter()
+                    .enumerate()
+                    .filter_map(|(i, h)| h.map(|h| (song_match(&t.title, h, &artists, tiers), i)))
+                    .filter(|&(tier, _)| tier > 0)
+                    .min();
+                best.is_some_and(|(_, i)| have[i].take().is_some())
+            },
+        );
     }
     track_count.is_none_or(|n| found.tracks.len() >= usize::try_from(n).unwrap_or(usize::MAX))
 }
@@ -371,11 +382,18 @@ mod tests {
 
     /// The shared table (fixtures/matching/tracks.json) the web's `ownership` and iOS's
     /// `LibraryCopy.missing` read too: a file's song against the library's.
+    /// Whether the library holds a file, read as the web reads it (`fileMatch`): its guesses
+    /// by the exact and bare keys, main's reading and the whole name by every tier.
+    fn read(library: &LibraryMatch, file: &str, context: &[&str]) -> bool {
+        let (titles, loose) = delune_core::song_match::file_readings(file, context);
+        titles.iter().any(|t| holds(library, &listed(&[t]), None, &[1, 2]))
+            || loose.iter().any(|t| holds(library, &listed(&[t]), None, &[3]))
+    }
+
     /// The oracle (fixtures/matching/oracle.json): titles crossed with every decoration, a file
     /// against one library song, as the web and iOS read it too.
     #[test]
     fn the_oracle_holds() {
-        use delune_core::song_match::file_titles;
         #[derive(serde::Deserialize)]
         struct Oracle {
             artist: String,
@@ -394,10 +412,7 @@ mod tests {
                     album: Some(oracle.album.clone()),
                     ..library(LibraryState::InLibrary, &[title])
                 };
-                let owns = file_titles(file, &[&oracle.artist, &oracle.album])
-                    .iter()
-                    .any(|t| has_whole(&library, &listed(&[t]), None));
-                owns != (*owned == 1)
+                *owned != 2 && read(&library, file, &[&oracle.artist, &oracle.album]) != (*owned == 1)
             })
             .map(|(file, title, owned, ..)| format!("{file:?} against {title:?}: {owned}"))
             .collect();
@@ -406,7 +421,7 @@ mod tests {
 
     #[test]
     fn the_shared_track_table_holds() {
-        use delune_core::song_match::{file_title_in, file_titles};
+        use delune_core::song_match::file_title_in;
         #[derive(serde::Deserialize)]
         struct Case {
             id: String,
@@ -445,7 +460,7 @@ mod tests {
                 };
                 let context =
                     [c.artist.as_ref().unwrap_or(&table.artist).as_str(), c.album.as_ref().unwrap_or(&table.album)];
-                file_titles(&c.file, &context).iter().any(|t| has_whole(&library, &listed(&[t]), None)) != c.owned
+                read(&library, &c.file, &context) != c.owned
             })
             .map(|c| format!("{}: {:?} against {:?}", c.id, c.file, c.library))
             .collect();

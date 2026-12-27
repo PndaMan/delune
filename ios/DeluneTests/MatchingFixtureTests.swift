@@ -51,12 +51,13 @@ import Testing
     struct Oracle: Decodable {
         var pairs: [Pair]
         struct Pair: Decodable {
-            var file: String, library: String, owned: Bool
+            /// 1 owned, 0 not, 2 either (a whole extra word that may be an artist).
+            var file: String, library: String, owned: Int
             init(from decoder: Decoder) throws {
                 var row = try decoder.unkeyedContainer()
                 file = try row.decode(String.self)
                 library = try row.decode(String.self)
-                owned = try row.decode(Int.self) == 1
+                owned = try row.decode(Int.self)
             }
         }
     }
@@ -72,9 +73,9 @@ import Testing
     @Test func theOracleHolds() {
         #expect(Self.oracle.pairs.count > 10000)
         var wrong: [String] = []
-        for pair in Self.oracle.pairs {
+        for pair in Self.oracle.pairs where pair.owned != 2 {
             let missing = LibraryCopy.missing([file(pair.file)], in: holding([pair.library]))
-            if missing.isEmpty != pair.owned { wrong.append("\(pair.file) against \(pair.library)") }
+            if missing.isEmpty != (pair.owned == 1) { wrong.append("\(pair.file) against \(pair.library)") }
         }
         #expect(wrong.isEmpty, "\(wrong.count) wrong: \(wrong.prefix(20).joined(separator: "; "))")
     }

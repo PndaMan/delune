@@ -13,7 +13,7 @@ import {
 } from "@/lib/automation"
 import { useMe } from "@/lib/session"
 import { toast } from "@/lib/toast"
-import { sameTitle, titleKey } from "@/lib/track-name"
+import { looseSame, titleKey } from "@/lib/track-name"
 import { cn } from "@/lib/utils"
 
 /**
@@ -154,7 +154,8 @@ export function useAlbumFollow(artist: string, album: string | null) {
   const found = album
     ? (follows.data ?? []).find(
         (f) =>
-          sameTitle(titleKey(f.title), titleKey(album)) && sameTitle(titleKey(f.artist), titleKey(artist)),
+          // main's tolerant match: "Glass Hours" is "Glass Hours (Deluxe)".
+          looseSame(f.title, album) && looseSame(f.artist, artist),
       )
     : undefined
   return {
