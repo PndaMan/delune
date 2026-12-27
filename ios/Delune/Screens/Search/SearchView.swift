@@ -151,6 +151,19 @@ struct SearchView: View {
             await DemoMode.wait { app.hunts.hunt(id: "hunt-boc") != nil }
             try? await DemoMode.pause(.seconds(1))
             HuntSheets.shared.open = app.hunts.hunt(id: "hunt-boc")
+        case .statusOption:
+            // A design option for the status sheets: the state's album page, its sheet over it.
+            guard let shown = DemoMode.statusOption else { return }
+            let hunt = StatusOptions.hunt(shown.state)
+            try? await DemoMode.pause(.milliseconds(300))
+            path = [.album(hunt.albumHit)]
+            await app.downloads.refresh()
+            try? await DemoMode.pause(.seconds(1))
+            if shown.option == .now {
+                HuntSheets.shared.present(hunt, behind: HuntBehind())
+            } else {
+                StatusOptionSheets.shared.open = hunt
+            }
         case .albumDownloading:
             // Its hunt is downloading: the album page shows how far, with no sheet to open.
             try? await DemoMode.pause(.milliseconds(300))

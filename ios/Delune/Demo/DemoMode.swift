@@ -38,7 +38,14 @@ enum DemoMode {
     /// the way `hunt-free` does.
     static var screen: DemoScreen? {
         guard isOn, let name = argument(after: "-demo-screen") else { return nil }
-        return DemoScreen(rawValue: name) ?? (huntSheets[name] == nil ? nil : DemoScreen.huntFree)
+        if let screen = DemoScreen(rawValue: name) { return screen }
+        if huntSheets[name] != nil { return .huntFree }
+        return StatusOptions.parse(name) == nil ? nil : .statusOption
+    }
+
+    /// The status sheet option and state `-demo-screen sheet-<option>-<state>` draws (`StatusOptions`).
+    static var statusOption: (option: StatusOptions.Option, state: StatusOptions.State)? {
+        argument(after: "-demo-screen").flatMap(StatusOptions.parse)
     }
 
     /// Whether `StillsTests` draws the screen at the largest accessibility text size.
@@ -191,6 +198,8 @@ enum DemoScreen: String, CaseIterable, Sendable {
     case reportProblem = "report-problem"
     // An artist you follow: Follow beside Download missing shows Following.
     case artistFollowing = "artist-following"
+    // Design options for the status sheets, `sheet-<option>-<state>` (`StatusOptions`).
+    case statusOption = "status-option"
 }
 
 /// How the pretend server misbehaves for a screenshot of an empty, failed or offline screen.
