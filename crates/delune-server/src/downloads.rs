@@ -1734,67 +1734,73 @@ async fn joining_target(
     None
 }
 
-/// The edition the staged tracks name, from the track most of them agree with.
-fn staged_edition(staging: &std::path::Path) -> Option<delune_library::merge::Edition> {
+/// Every staged track's album tags, the staging folder and below.
+fn staged_reads(staging: &std::path::Path) -> Vec<(PathBuf, delune_library::album_tags::Read)> {
     use delune_library::album_tags;
     let mut dirs = vec![staging.to_path_buf()];
     let mut reads = Vec::new();
     while let Some(dir) = dirs.pop() {
-        reads.extend(album_tags::audio_in(&dir).iter().filter_map(|f| album_tags::read(f).ok()));
+        reads.extend(album_tags::audio_in(&dir).into_iter().filter_map(|f| album_tags::read(&f).ok().map(|r| (f, r))));
         dirs.extend(std::fs::read_dir(&dir).into_iter().flatten().flatten().map(|e| e.path()).filter(|p| p.is_dir()));
     }
-    let artist = reads.iter().find_map(|r| r.artist.clone());
-    delune_library::merge::Edition::of(&album_tags::reference(&reads), artist.as_deref())
+    reads
 }
 
 /// When the library already has this album, find its folder and current tracklist so
-/// the new tracks join it instead of starting a second copy. Only the very same
-/// edition: when the library's album is another one, what to tell the person.
+/// the new tracks join it instead of starting a second copy: the very same edition, or a
+/// copy of another edition these fill in (half an album and the rest of it). When the
+/// library's album is another, whole edition, what to tell the person.
 async fn joining_existing(
     app: &AppState,
     context: &mut ReleaseContext,
     library: &LibrarySettings,
     staging: &std::path::Path,
 ) -> Option<String> {
+    use delune_library::album_tags::Field;
     let root = library.library_dir.clone()?;
     // Navidrome gives the album's own spelling when it knows it; the folders on disk
     // are checked either way, since Navidrome may not have scanned a recent import.
     let found = crate::library::lookup(app, context.artist.as_deref(), &context.album, None).await;
     let known = found.state == delune_core::api::LibraryState::InLibrary;
-    let artist = found.artist.clone().filter(|_| known).or_else(|| context.artist.clone())?;
-    let album = found.album.clone().filter(|_| known).unwrap_or_else(|| context.album.clone());
-    let (template, options, year) = (library.template.clone(), library.options.clone(), found.year.filter(|_| known));
-    // Only the same edition: a 2011 remaster never joins the 2025 anniversary release.
-    let (staging, named) = (staging.to_path_buf(), context.album.clone());
-    let named_artist = context.artist.clone().unwrap_or_else(|| artist.clone());
-    let library_album = album.clone();
-    let (existing, other_edition) = tokio::task::spawn_blocking(move || {
-        let wanted = staged_edition(&staging).unwrap_or_else(|| {
-            delune_library::merge::Edition::new(&named_artist, &named, year.map(|y| y.to_string()).as_deref(), None)
-        });
-        let find =
-            |wanted| delune_library::merge::find_existing(&root, &template, &options, &artist, &album, year, wanted);
-        match find(Some(&wanted)) {
-            Some(existing) => (Some(existing), false),
-            // Is there a folder of it at all, of another edition?
-            None => (None, known && find(None).is_some()),
+    let year = found.year.filter(|_| known);
+    let (template, options) = (library.template.clone(), library.options.clone());
+    let (staging, context_names) = (staging.to_path_buf(), (context.artist.clone(), context.album.clone()));
+    let navidrome = found.artist.clone().zip(found.album.clone()).filter(|_| known);
+    let joining = tokio::task::spawn_blocking(move || {
+        let staged = staged_reads(&staging);
+        let reference =
+            delune_library::album_tags::reference(&staged.iter().map(|(_, r)| r.clone()).collect::<Vec<_>>());
+        let tag = |f: Field| reference.get(&f).and_then(|v| v.first()).cloned();
+        let tagged_artist = tag(Field::AlbumArtist).or_else(|| staged.iter().find_map(|(_, r)| r.artist.clone()));
+        // Navidrome's names first, then what the download was called, then its tags.
+        let mut names: Vec<(String, String)> = Vec::new();
+        names.extend(navidrome);
+        if let Some(artist) = context_names.0.clone() {
+            names.push((artist, context_names.1.clone()));
         }
+        if let (Some(artist), Some(album)) = (tagged_artist, tag(Field::Album)) {
+            names.push((artist, album));
+        }
+        names.dedup();
+        delune_library::merge::joining(&root, &template, &options, &names, year, &staged)
     })
     .await
-    .unwrap_or((None, false));
-    let Some(existing) = existing else {
-        if known {
-            tracing::info!(album = %context.album, other_edition, "not joining the library's copy of this album");
+    .unwrap_or_default();
+    let Some(existing) = joining.existing else {
+        if joining.other_edition {
+            tracing::info!(album = %context.album, "not joining the library's copy of this album");
         }
         // Said once, in the review, when the library has the album but these don't join it.
-        return other_edition.then(|| {
+        return joining.other_edition.then(|| {
             format!(
-                "Your library has {library_album}, but these songs name another edition of it, so they'll be an album \
-                 of their own."
+                "Your library has {}, but these songs name another edition of it, so they'll be an album of their own.",
+                found.album.clone().filter(|_| known).unwrap_or_else(|| context.album.clone())
             )
         });
     };
     context.tracklist = crate::music::tracklist(app, Some(&existing.album_artist), &existing.album).await;
+    // Half an album and the rest of it: the rest takes the album's tags, as when aimed at it.
+    context.target = joining.fills_in;
     context.existing = Some(existing);
     None
 }

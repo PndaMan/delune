@@ -1,6 +1,6 @@
 {
   "albums": 4,
-  "checked_at": 1797915736,
+  "checked_at": 1798352197,
   "checking": false,
   "error": null,
   "findings": [
@@ -50,13 +50,15 @@
         "year",
         "release-id"
       ],
+      "extra": [],
       "folders": [
         "Pink Floyd/Wish You Were Here 50 [Explicit]"
       ],
-      "id": "6b854a6c5b24819006ad0dc4",
+      "id": "f6ff0bcb86356a9b06afd61a",
+      "into": null,
+      "kind": "tags",
       "pieces": 3,
-      "tracks": 4,
-      "kind": "tags"
+      "tracks": 4
     }
   ],
   "progress": null,

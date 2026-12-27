@@ -3508,6 +3508,12 @@ pub struct SplitFinding {
     /// Why it shows as several albums: tags that disagree, or folders.
     #[serde(default)]
     pub kind: SplitKind,
+    /// In several folders: the one the fix moves every track into.
+    #[serde(default)]
+    pub into: Option<String>,
+    /// Songs held in two folders: the worse copies, which the fix puts in the trash.
+    #[serde(default)]
+    pub extra: Vec<String>,
 }
 
 /// Why an album shows as several in Navidrome.

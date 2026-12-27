@@ -1136,10 +1136,10 @@ async fn fix_all_does_exactly_the_albums_named_whole() {
     let world = world(Some(endpoints));
     std::fs::remove_dir_all(world.library.join("Four Tet")).unwrap();
     undated(&world, "Nobody", "Untagged", 3);
-    // One of them is in two folders as well, and one has guests, no album artist and nobody who knows it.
+    // One of them is in two folders as well, and one has two artists, no album artist and nobody who knows it.
     let tags = [("ALBUM", "Untagged 0"), ("ALBUMARTIST", "Nobody"), ("TITLE", "Two"), ("TRACKNUMBER", "2")];
     delune_library::testing::flac(&world.library.join("Nobody/Untagged  0/02.flac"), &tags);
-    for (n, artist) in [("1", "Aardvark"), ("2", "Aardvark feat. Burial")] {
+    for (n, artist) in [("1", "Aardvark"), ("2", "Burial")] {
         let tags = [("ALBUM", "Nobody Knows"), ("ARTIST", artist), ("TITLE", n), ("TRACKNUMBER", n), ("DATE", "2001")];
         delune_library::testing::flac(&world.library.join(format!("Aardvark/Nobody Knows/0{n}.flac")), &tags);
     }

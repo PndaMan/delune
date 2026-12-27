@@ -2852,6 +2852,14 @@ export type SplitFinding = {
    * Why it shows as several albums: tags that disagree, or folders.
    */
   kind: SplitKind
+  /**
+   * In several folders: the one the fix moves every track into.
+   */
+  into: string | null
+  /**
+   * Songs held in two folders: the worse copies, which the fix puts in the trash.
+   */
+  extra: Array<string>
 }
 
 export type SplitFixRequest = {

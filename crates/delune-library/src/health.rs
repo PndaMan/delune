@@ -663,7 +663,7 @@ fn remove_empty(dir: &Path) {
     let _ = fs::remove_dir(dir);
 }
 
-fn rank(path: &Path) -> (u32, u64) {
+pub(crate) fn rank(path: &Path) -> (u32, u64) {
     let quality = crate::inspect::inspect(path).map_or(0, |i| i.quality.rank());
     (quality, fs::metadata(path).map_or(0, |m| m.len()))
 }
@@ -770,7 +770,13 @@ pub fn fix_in(root: &Path, finding: &Finding, batch: &str, describe: bool) -> Re
             ..Fixed::default()
         }),
     };
-    fixed.map_err(FixError::from)
+    let fixed = fixed.map_err(FixError::from)?;
+    // A merge that left it as several albums didn't work: said so, not shown as done.
+    if finding.kind == Kind::SplitAlbum {
+        crate::album_tags::check_one_album(root, &folders[0])
+            .map_err(|still| FixError::Io(io::Error::other(format!("{still} after the fix"))))?;
+    }
+    Ok(fixed)
 }
 
 /// In `dir`, keep the best copy of each track and trash the rest.

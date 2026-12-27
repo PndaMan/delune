@@ -80,6 +80,8 @@ fn shown(f: &splits::Finding) -> SplitFinding {
             })
             .collect(),
         kind: SplitKind::Tags,
+        into: f.into.clone(),
+        extra: f.extra.clone(),
     }
 }
 
@@ -101,6 +103,8 @@ fn from_health(f: &health::Finding) -> SplitFinding {
         blocked: (f.files > health::MAX_FIX_FILES).then_some(SplitBlocked::TooBig),
         changes: Vec::new(),
         kind,
+        into: None,
+        extra: Vec::new(),
     }
 }
 

@@ -71,6 +71,12 @@ pub struct Finding {
     pub blocked: Option<Blocked>,
     /// The fix, as a dry run: only tracks that change, only tags that change.
     pub changes: Vec<FileChange>,
+    /// When it's in several folders, the one every track ends up in: the first.
+    #[serde(default)]
+    pub into: Option<String>,
+    /// Songs held in two folders: the worse copy of each, which goes to the trash.
+    #[serde(default)]
+    pub extra: Vec<String>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -165,14 +171,18 @@ impl Groups {
 /// Work out one finding for these tracks, or `None` when they make one album.
 fn find_split(root: &Path, tracks: &[(PathBuf, Read)]) -> Option<Finding> {
     let keys: BTreeSet<String> = tracks.iter().map(|(_, r)| album_tags::navidrome_key(r)).collect();
+    let several = tracks.iter().filter_map(|(p, _)| p.parent()).collect::<BTreeSet<_>>().len() > 1;
+    // One album in Navidrome: an album held twice is Duplicates' to sort.
     if keys.len() < 2 {
         return None;
     }
+    // In several folders, a song held in two would be one album with that song twice.
+    let extras = if several { extra_copies(tracks) } else { Vec::new() };
     let reads: Vec<Read> = tracks.iter().map(|(_, r)| r.clone()).collect();
     let target = album_tags::normalise(album_tags::reference(&reads));
     let mut differs = BTreeSet::new();
     let mut changes = Vec::new();
-    for (path, read) in tracks {
+    for (path, read) in tracks.iter().filter(|(p, _)| !extras.contains(p)) {
         let now = album_tags::for_tag(&read.values, read.tag_type);
         let wanted = album_tags::for_tag(&target, read.tag_type);
         let differing: Vec<TagChange> = Field::ALL
@@ -190,11 +200,14 @@ fn find_split(root: &Path, tracks: &[(PathBuf, Read)]) -> Option<Finding> {
         }
     }
     let names: BTreeSet<String> =
-        tracks.iter().filter_map(|(_, r)| first(&r.values, Field::Album)).map(title_key).collect();
+        tracks.iter().filter_map(|(_, r)| first(&r.values, Field::Album)).map(crate::merge::base_album_key).collect();
+    // Two copies of a song in one folder are Duplicates' to sort; in two folders, the
+    // fix keeps the better one.
     let mut places = BTreeSet::new();
-    let copies = tracks.iter().any(|(_, r)| {
+    let copies = tracks.iter().any(|(p, r)| {
         let (Some(track), Some(title)) = (r.track, r.title.as_deref()) else { return false };
-        !places.insert((r.disc.unwrap_or(1).max(1), track, title_key(title))) && !title_key(title).is_empty()
+        !places.insert((p.parent().map(Path::to_path_buf), r.disc.unwrap_or(1).max(1), track, title_key(title)))
+            && !title_key(title).is_empty()
     });
     let blocked = if names.len() > 1 {
         Some(Blocked::OtherAlbum)
@@ -202,7 +215,7 @@ fn find_split(root: &Path, tracks: &[(PathBuf, Read)]) -> Option<Finding> {
         Some(Blocked::Copies)
     } else if changes.len() > MAX_FILES {
         Some(Blocked::TooBig)
-    } else if changes.is_empty() {
+    } else if changes.is_empty() && keys.len() > 1 {
         Some(Blocked::NoAlbumArtist)
     } else {
         None
@@ -217,6 +230,9 @@ fn find_split(root: &Path, tracks: &[(PathBuf, Read)]) -> Option<Finding> {
     let paths: Vec<PathBuf> = tracks.iter().map(|(p, _)| p.clone()).collect();
     let mut sorted = folders.clone();
     sorted.sort();
+    let into = (folders.len() > 1).then(|| folders[0].clone());
+    let pieces = keys.len();
+    let extra: Vec<String> = extras.iter().map(|p| relative(root, p)).collect();
     Some(Finding {
         id: fingerprint(&paths),
         key: format!("split:{}", sorted.join("\u{1f}")),
@@ -227,11 +243,44 @@ fn find_split(root: &Path, tracks: &[(PathBuf, Read)]) -> Option<Finding> {
         album: first(&target, Field::Album).unwrap_or_default().to_owned(),
         folders,
         files: tracks.iter().map(|(p, _)| relative(root, p)).collect(),
-        pieces: keys.len(),
+        pieces,
         differs: differs.into_iter().collect(),
         blocked,
         changes,
+        into,
+        extra,
     })
+}
+
+/// A song's place in an album, for telling two copies of it: its disc and its title.
+fn song_of((path, read): &(PathBuf, Read)) -> String {
+    let song = crate::merge::song_key(read.title.as_deref(), path);
+    if song.is_empty() { String::new() } else { format!("{}:{song}", read.disc.unwrap_or(1).max(1)) }
+}
+
+/// Of songs held in more than one folder, every copy but the best.
+fn extra_copies(tracks: &[(PathBuf, Read)]) -> Vec<PathBuf> {
+    let mut by_song: BTreeMap<String, Vec<&PathBuf>> = BTreeMap::new();
+    for track in tracks {
+        let song = song_of(track);
+        if !song.is_empty() {
+            by_song.entry(song).or_default().push(&track.0);
+        }
+    }
+    let mut out = Vec::new();
+    for copies in by_song.values() {
+        let folders: BTreeSet<Option<&Path>> = copies.iter().map(|p| p.parent()).collect();
+        if copies.len() < 2 || folders.len() < 2 {
+            continue;
+        }
+        let best = copies
+            .iter()
+            .max_by(|a, b| crate::health::rank(a).cmp(&crate::health::rank(b)).then_with(|| b.cmp(a)))
+            .copied();
+        out.extend(copies.iter().filter(|p| Some(**p) != best).map(|p| (*p).clone()));
+    }
+    out.sort();
+    out
 }
 
 /// Group tracks into releases: those in one folder, and those naming one edition.
@@ -267,33 +316,44 @@ fn releases(tracks: &[(PathBuf, Read)]) -> Vec<Vec<usize>> {
             }
         }
     }
-    // Pieces of one album that name other editions still make one release when they
-    // fill each other in: songs added later from another copy ("Dizzy Up the Girl", 1 to
-    // 6 from one release, 7 to 13 from another). Two whole editions share songs, so
-    // they stay two.
-    for members in by_name.values() {
-        let mut pieces: Vec<(usize, Option<Piece>)> = Vec::new();
-        for &i in members {
-            let root = groups.find(i);
-            if !pieces.iter().any(|(r, _)| *r == root) {
-                let piece = Piece::of(tracks, (0..tracks.len()).filter(|&j| groups.find(j) == root));
-                pieces.push((root, piece));
-            }
+    // Pieces of one album that name other editions (or the same album a little
+    // differently: "(Deluxe Edition)", "The" in the artist, a guest in the artist) still
+    // make one release when they fill each other in: songs added later from another
+    // copy. Two whole editions share their songs, so they stay two (see
+    // [`crate::merge::fills_in`]).
+    let mut roots: Vec<usize> =
+        (0..tracks.len()).map(|i| groups.find(i)).collect::<BTreeSet<_>>().into_iter().collect();
+    roots.sort_unstable();
+    let mut pieces: Vec<(usize, Piece)> =
+        roots.iter().map(|&r| (r, Piece::of(tracks, (0..tracks.len()).filter(|&j| groups.find(j) == r)))).collect();
+    let mut by_base: BTreeMap<String, Vec<usize>> = BTreeMap::new();
+    for (n, (_, piece)) in pieces.iter().enumerate() {
+        if !piece.base.is_empty() {
+            by_base.entry(piece.base.clone()).or_default().push(n);
         }
-        for a in 0..pieces.len() {
-            for b in a + 1..pieces.len() {
-                let fills = match (&pieces[a].1, &pieces[b].1) {
-                    (Some(x), Some(y)) => x.fills_in(y),
-                    _ => false,
+    }
+    for members in by_base.values() {
+        for (x, &a) in members.iter().enumerate() {
+            for &b in &members[x + 1..] {
+                let (ra, rb) = (groups.find(pieces[a].0), groups.find(pieces[b].0));
+                if ra == rb {
+                    continue;
+                }
+                // Compare what each side holds now, joins so far included.
+                let side = |root: usize, pieces: &[(usize, Piece)], groups: &mut Groups| {
+                    pieces
+                        .iter()
+                        .filter(|(r, _)| groups.find(*r) == root)
+                        .fold(Piece::default(), |all, (_, p)| all.with(p))
                 };
-                if fills && groups.find(pieces[a].0) != groups.find(pieces[b].0) {
-                    groups.join(pieces[a].0, pieces[b].0);
-                    let joined = pieces[b].1.take().zip(pieces[a].1.take()).map(|(y, x)| x.with(y));
-                    pieces[a].1 = joined;
+                let (pa, pb) = (side(ra, &pieces, &mut groups), side(rb, &pieces, &mut groups));
+                if pa.same_artist(&pb) && pa.fills_in(&pb) {
+                    groups.join(ra, rb);
                 }
             }
         }
     }
+    pieces.clear();
     let mut out: BTreeMap<usize, Vec<usize>> = BTreeMap::new();
     for i in 0..tracks.len() {
         out.entry(groups.find(i)).or_default().push(i);
@@ -301,35 +361,74 @@ fn releases(tracks: &[(PathBuf, Read)]) -> Vec<Vec<usize>> {
     out.into_values().collect()
 }
 
-/// What songs a piece of an album holds: their titles and places. `None` when a track
-/// has no title or number, so it can't be told whether two pieces overlap.
+/// What a piece of an album holds: its songs, who it's by, and its name.
+#[derive(Debug, Clone, Default)]
 struct Piece {
-    titles: BTreeSet<String>,
-    places: BTreeSet<(u32, u32)>,
+    songs: BTreeSet<String>,
+    /// Album artists, and track artists without their guests.
+    artists: BTreeSet<String>,
+    /// Track artists without their guests, for telling a compilation.
+    track_artists: BTreeSet<String>,
+    /// Its album named as a compilation's.
+    various: bool,
+    /// The album's name without edition notes.
+    base: String,
+    /// The album's whole names.
+    names: BTreeSet<String>,
 }
 
 impl Piece {
-    fn of(tracks: &[(PathBuf, Read)], members: impl Iterator<Item = usize>) -> Option<Self> {
-        let mut piece = Self { titles: BTreeSet::new(), places: BTreeSet::new() };
+    fn of(tracks: &[(PathBuf, Read)], members: impl Iterator<Item = usize>) -> Self {
+        let mut piece = Self::default();
+        let mut bases: BTreeMap<String, usize> = BTreeMap::new();
         for i in members {
-            let read = &tracks[i].1;
-            let title = read.title.as_deref().map(title_key).filter(|t| !t.is_empty())?;
-            let place = (read.disc.unwrap_or(1).max(1), read.track?);
-            if !piece.titles.insert(title) || !piece.places.insert(place) {
-                return None;
+            let (path, read) = &tracks[i];
+            let song = crate::merge::song_key(read.title.as_deref(), path);
+            if !song.is_empty() {
+                piece.songs.insert(song);
+            }
+            if let Some(album_artist) = first(&read.values, Field::AlbumArtist) {
+                piece.various |= crate::merge::is_various(album_artist);
+                piece.artists.insert(artist_key(crate::merge::main_artist(album_artist)));
+            }
+            if let Some(artist) = &read.artist {
+                let key = artist_key(crate::merge::main_artist(artist));
+                piece.artists.insert(key.clone());
+                piece.track_artists.insert(key);
+            }
+            if let Some(album) = first(&read.values, Field::Album) {
+                *bases.entry(crate::merge::base_album_key(album)).or_default() += 1;
+                piece.names.insert(crate::merge::edition_key(album));
             }
         }
-        Some(piece)
+        piece.artists.remove("");
+        piece.base = bases.into_iter().max_by_key(|(_, n)| *n).map(|(b, _)| b).unwrap_or_default();
+        piece
     }
 
-    /// Whether the two hold no song in common, by title or by place.
+    fn compilation(&self) -> bool {
+        self.various || self.track_artists.len() >= 3
+    }
+
+    /// Whether the two are by the same artist, or both look like one compilation.
+    fn same_artist(&self, other: &Self) -> bool {
+        !self.artists.is_disjoint(&other.artists) || (self.compilation() && other.compilation())
+    }
+
     fn fills_in(&self, other: &Self) -> bool {
-        self.titles.is_disjoint(&other.titles) && self.places.is_disjoint(&other.places)
+        let same_name = !self.names.is_disjoint(&other.names);
+        crate::merge::fills_in(&self.songs, &other.songs, same_name)
     }
 
-    fn with(mut self, other: Self) -> Self {
-        self.titles.extend(other.titles);
-        self.places.extend(other.places);
+    fn with(mut self, other: &Self) -> Self {
+        self.songs.extend(other.songs.iter().cloned());
+        self.artists.extend(other.artists.iter().cloned());
+        self.track_artists.extend(other.track_artists.iter().cloned());
+        self.names.extend(other.names.iter().cloned());
+        self.various |= other.various;
+        if self.base.is_empty() {
+            self.base.clone_from(&other.base);
+        }
         self
     }
 }
@@ -389,6 +488,12 @@ pub fn recheck(root: &Path, finding: &Finding) -> Option<Finding> {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Applied {
     pub retagged: usize,
+    /// Tracks moved into the album's one folder.
+    #[serde(default)]
+    pub moved: usize,
+    /// Worse copies of songs held twice, now in the trash.
+    #[serde(default)]
+    pub trashed: usize,
     /// The trash batch holding every changed track's old tags: restoring it undoes the fix.
     pub batch: String,
     /// The backup file, library-relative.
@@ -406,7 +511,9 @@ pub enum ApplyError {
 }
 
 /// Apply `finding`'s fix exactly as its dry run says: the album-level tags that differ,
-/// on the tracks that differ. Old tags go to a trash batch first; nothing moves.
+/// on the tracks that differ; for an album in several folders, its tracks into the first
+/// folder, the worse copy of a song held twice to the trash. Old tags, and anything
+/// moved, are kept in a trash batch first.
 ///
 /// # Errors
 ///
@@ -415,7 +522,11 @@ pub enum ApplyError {
 /// [`ApplyError::Failed`] when writing failed, after which every track is as it was.
 pub fn apply(root: &Path, finding: &Finding) -> Result<Applied, ApplyError> {
     let batch = crate::trash::batch_name();
-    apply_in(root, finding, &batch, true)
+    let result = apply_in(root, finding, &batch, true);
+    if matches!(result, Err(ApplyError::Failed(_))) {
+        let _ = crate::tidy::undo(root, &batch);
+    }
+    result
 }
 
 /// What a fix of `finding` is called in Recent changes.
@@ -425,8 +536,8 @@ pub fn label(finding: &Finding) -> String {
 }
 
 /// [`apply`] into `batch`, which may hold other fixes too (Tidy all's one batch): it's
-/// described with [`label`] when `describe`. A failed write still puts this album's
-/// tracks back as they were.
+/// described with [`label`] when `describe`. A failed retag puts this album's tags back;
+/// what it moved stays recorded in `batch`, for the caller to undo.
 ///
 /// # Errors
 ///
@@ -435,7 +546,7 @@ pub fn apply_in(root: &Path, finding: &Finding, batch: &str, describe: bool) -> 
     if finding.blocked.is_some() {
         return Err(ApplyError::Blocked);
     }
-    if !finding.files.iter().all(|f| crate::trash::is_safe(f)) {
+    if !finding.files.iter().chain(&finding.extra).chain(&finding.into).all(|f| crate::trash::is_safe(f)) {
         return Err(ApplyError::Changed);
     }
     let paths: Vec<PathBuf> = finding.files.iter().map(|f| root.join(f)).collect();
@@ -448,7 +559,7 @@ pub fn apply_in(root: &Path, finding: &Finding, batch: &str, describe: bool) -> 
         .collect::<Result<_, _>>()?;
     // The same reads give the same fix: the one that was shown.
     let again = find_split(root, &tracks).ok_or(ApplyError::Changed)?;
-    if again.changes != finding.changes {
+    if again.changes != finding.changes || again.into != finding.into || again.extra != finding.extra {
         return Err(ApplyError::Changed);
     }
     let reads: Vec<Read> = tracks.iter().map(|(_, r)| r.clone()).collect();
@@ -456,9 +567,59 @@ pub fn apply_in(root: &Path, finding: &Finding, batch: &str, describe: bool) -> 
     if describe {
         crate::trash::describe(root, batch, &label(finding));
     }
-    let done = album_tags::harmonise(root, &paths, &target, batch).map_err(|e| ApplyError::Failed(e.to_string()))?;
+    let failed = |e: std::io::Error| ApplyError::Failed(e.to_string());
+    let mut trashed = 0;
+    for extra in &finding.extra {
+        crate::trash::put(root, extra, batch).map_err(failed)?;
+        trashed += 1;
+    }
+    // Into one folder first, so the old tags are kept where the tracks now are.
+    let mut moved = 0;
+    let mut kept: Vec<PathBuf> = Vec::new();
+    let into = finding.into.as_ref().map(|f| root.join(f));
+    for (path, extra) in finding.files.iter().map(|f| (root.join(f), finding.extra.contains(f))) {
+        if extra {
+            continue;
+        }
+        match &into {
+            Some(into) if path.parent() != Some(into.as_path()) => {
+                let before: BTreeSet<PathBuf> = album_tags::audio_in(into).into_iter().collect();
+                crate::health::move_in(root, &path, into, batch).map_err(failed)?;
+                let arrived = album_tags::audio_in(into).into_iter().find(|p| !before.contains(p));
+                kept.push(arrived.ok_or_else(|| ApplyError::Failed(format!("{} didn't move", relative(root, &path))))?);
+                moved += 1;
+            }
+            _ => kept.push(path),
+        }
+    }
+    if let Some(into) = &into {
+        for folder in &finding.folders {
+            let dir = root.join(folder);
+            if dir == *into || !crate::trash::is_safe(folder) {
+                continue;
+            }
+            // What's left beside the music (covers, playlists) goes to the trash, so the
+            // emptied folder can go.
+            if album_tags::audio_in(&dir).is_empty() {
+                for entry in fs::read_dir(&dir).into_iter().flatten().flatten() {
+                    let path = entry.path();
+                    let name = entry.file_name();
+                    if path.is_file() && !hidden(&name) {
+                        crate::trash::put(root, &relative(root, &path), batch).map_err(failed)?;
+                    }
+                }
+                let _ = fs::remove_dir(&dir);
+                if let Some(artist) = dir.parent().filter(|a| *a != root) {
+                    let _ = fs::remove_dir(artist);
+                }
+            }
+        }
+    }
+    let done = album_tags::harmonise(root, &kept, &target, batch).map_err(|e| ApplyError::Failed(e.to_string()))?;
     Ok(Applied {
         retagged: done.retagged,
+        moved,
+        trashed,
         backup: format!("{}/{batch}/{}", crate::trash::DIR, album_tags::BACKUP),
         batch: batch.to_owned(),
     })
@@ -582,14 +743,27 @@ mod tests {
         assert!(matches!(apply(root, &found), Err(ApplyError::Blocked)));
     }
 
-    /// Guests in the artist and no album artist: no tag here would make it one album, so no fix is offered that fails.
+    /// Guests in the artist and no album artist: Navidrome reads the artist without its
+    /// guests, so that's one album and nothing to show.
     #[test]
-    fn an_album_split_by_its_guests_has_no_fix_here() {
+    fn guests_in_the_artist_are_no_split() {
         let tmp = tempfile::tempdir().unwrap();
         let root = tmp.path();
         let dir = root.join("Burial/Untrue");
         flac(&dir.join("01.flac"), &[("ALBUM", "Untrue"), ("ARTIST", "Burial"), ("TRACKNUMBER", "1")]);
         flac(&dir.join("02.flac"), &[("ALBUM", "Untrue"), ("ARTIST", "Burial feat. Four Tet"), ("TRACKNUMBER", "2")]);
+        assert!(scan(root).findings.is_empty());
+    }
+
+    /// Other artists on its tracks and no album artist: no tag here would make it one
+    /// album, so no fix is offered that fails.
+    #[test]
+    fn an_album_split_by_its_artists_has_no_fix_here() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        let dir = root.join("Burial/Untrue");
+        flac(&dir.join("01.flac"), &[("ALBUM", "Untrue"), ("ARTIST", "Burial"), ("TRACKNUMBER", "1")]);
+        flac(&dir.join("02.flac"), &[("ALBUM", "Untrue"), ("ARTIST", "Four Tet"), ("TRACKNUMBER", "2")]);
         let found = scan(root).findings.remove(0);
         assert_eq!((found.blocked, found.changes.len()), (Some(Blocked::NoAlbumArtist), 0));
         assert!(matches!(apply(root, &found), Err(ApplyError::Blocked)));
@@ -658,6 +832,79 @@ mod tests {
                 song(&dir, n, title, "Goo Goo Dolls", date, Some(release));
             }
         }
+        assert!(scan(root).findings.is_empty());
+    }
+
+    /// Half an album, and the rest from another copy that has one of its songs again, in
+    /// a better quality: one finding, and its fix leaves one folder, every song once, the
+    /// better copy kept and the other in the trash.
+    #[test]
+    fn halves_that_overlap_become_one_album_in_one_folder() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        let first = root.join("Goo Goo Dolls/1998 - Dizzy Up the Girl");
+        for (n, title) in [(1, "Dizzy"), (2, "Slide"), (3, "Broadway"), (4, "January Friend")] {
+            song(&first, n, title, "Goo Goo Dolls", "1998", None);
+        }
+        let added = root.join("Goo Goo Dolls/2008 - Dizzy Up the Girl");
+        for (n, title) in [(4, "January Friend"), (7, "Amigone"), (11, "Iris")] {
+            let n = n.to_string();
+            crate::testing::flac_at(
+                &added.join(format!("{n:0>2} - {title}.flac")),
+                &[
+                    ("ALBUM", "Dizzy Up the Girl"),
+                    ("ALBUMARTIST", "Goo Goo Dolls"),
+                    ("TITLE", title),
+                    ("TRACKNUMBER", &n),
+                    ("DATE", "2008"),
+                    ("YEAR", "2008"),
+                ],
+                24,
+                96_000,
+            );
+        }
+        let found = scan(root).findings.remove(0);
+        assert_eq!(found.blocked, None);
+        assert_eq!(found.into.as_deref(), Some("Goo Goo Dolls/1998 - Dizzy Up the Girl"));
+        assert_eq!(found.extra, ["Goo Goo Dolls/1998 - Dizzy Up the Girl/04 - January Friend.flac"], "the worse copy");
+        let applied = apply(root, &found).unwrap();
+        assert_eq!((applied.moved, applied.trashed), (3, 1));
+        assert!(!added.exists(), "the emptied folder goes");
+        assert_eq!(album_tags::albums_in(&first).len(), 1);
+        assert_eq!(album_tags::audio_in(&first).len(), 6);
+        assert!(scan(root).findings.is_empty());
+        crate::tidy::undo(root, &applied.batch).unwrap();
+        assert_eq!(album_tags::audio_in(&first).len(), 4, "undo puts every track back");
+        assert_eq!(album_tags::audio_in(&added).len(), 3);
+        assert_eq!(scan(root).findings.len(), 1);
+    }
+
+    /// Half of one edition, the rest named another edition ("Deluxe"): still one album.
+    #[test]
+    fn the_rest_from_a_deluxe_copy_fills_the_album_in() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        let first = root.join("Goo Goo Dolls/Dizzy Up the Girl");
+        for (n, title) in [(1, "Dizzy"), (2, "Slide"), (3, "Broadway")] {
+            song(&first, n, title, "Goo Goo Dolls", "1998", None);
+        }
+        let added = root.join("Goo Goo Dolls/Dizzy Up the Girl (Deluxe Edition)");
+        for (n, title) in [(7, "Amigone"), (11, "Iris")] {
+            let n = n.to_string();
+            flac(
+                &added.join(format!("{n} {title}.flac")),
+                &[
+                    ("ALBUM", "Dizzy Up the Girl (Deluxe Edition)"),
+                    ("ARTIST", "Goo Goo Dolls feat. Someone"),
+                    ("TITLE", title),
+                    ("TRACKNUMBER", &n),
+                ],
+            );
+        }
+        let found = scan(root).findings.remove(0);
+        assert_eq!((found.blocked, found.files.len()), (None, 5));
+        apply(root, &found).unwrap();
+        assert_eq!(album_tags::albums_in(&first).len(), 1);
         assert!(scan(root).findings.is_empty());
     }
 }

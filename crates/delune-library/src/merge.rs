@@ -245,6 +245,165 @@ pub fn album_key(name: &str) -> String {
     title_key(s)
 }
 
+/// Words that make a bracketed or trailing part of an album name a note about the
+/// edition rather than part of its name: "(Deluxe Edition)", "[2011 Remaster]".
+const EDITION_WORDS: &[&str] = &[
+    "deluxe",
+    "edition",
+    "remaster",
+    "remastered",
+    "expanded",
+    "anniversary",
+    "bonus",
+    "explicit",
+    "clean",
+    "special",
+    "version",
+    "reissue",
+    "collector",
+    "collectors",
+    "mono",
+    "stereo",
+    "super",
+    "track",
+    "tracks",
+    "the",
+    "edit",
+    "complete",
+    "legacy",
+    "limited",
+];
+
+fn is_edition_note(inner: &str) -> bool {
+    let words: Vec<String> =
+        inner.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).map(str::to_lowercase).collect();
+    let note = |w: &String| {
+        EDITION_WORDS.contains(&w.as_str())
+            || w.chars().all(|c| c.is_ascii_digit())
+            || (w.len() > 2 && w[..w.len() - 2].chars().all(|c| c.is_ascii_digit()) && w.ends_with(['h', 't', 'd']))
+    };
+    !words.is_empty() && (words.iter().all(note) || is_decoration(inner))
+}
+
+/// An album's name without its edition notes, year or format: "Glass Orchard (Deluxe
+/// Edition)", "Glass Orchard - 2011 Remaster" and "1998 - Glass Orchard [FLAC]" are all
+/// `glassorchard`. Two pieces of one album may be tagged by different editions.
+#[must_use]
+pub fn base_album_key(name: &str) -> String {
+    let mut s = name.trim().to_owned();
+    if let Some((head, rest)) = s.split_once(" - ")
+        && head.len() == 4
+        && head.chars().all(|c| c.is_ascii_digit())
+    {
+        s = rest.to_owned();
+    }
+    let mut out = String::new();
+    let mut rest = s.as_str();
+    while let Some(start) = rest.find(['(', '[']) {
+        out.push_str(&rest[..start]);
+        let close = if rest.as_bytes()[start] == b'(' { ')' } else { ']' };
+        let Some(end) = rest[start..].find(close).map(|e| start + e) else {
+            rest = &rest[start..];
+            break;
+        };
+        if !is_edition_note(&rest[start + 1..end]) {
+            out.push_str(&rest[start..=end]);
+        }
+        rest = &rest[end + 1..];
+    }
+    out.push_str(rest);
+    let mut s = out.trim().to_owned();
+    while let Some((head, tail)) = s.rsplit_once(" - ") {
+        if !is_edition_note(tail) {
+            break;
+        }
+        s = head.trim().to_owned();
+    }
+    let key = title_key(&s);
+    if key.is_empty() { title_key(name) } else { key }
+}
+
+/// An artist without the guests a track names: "Velvet Harbor feat. Mira Sol" is
+/// Velvet Harbor, as Navidrome reads it.
+#[must_use]
+pub fn main_artist(name: &str) -> &str {
+    let lower = name.to_lowercase();
+    let cut = [" feat. ", " feat ", " ft. ", " ft ", " featuring ", " (feat", " [feat", " (ft", " with "]
+        .iter()
+        .filter_map(|m| lower.find(m))
+        .min();
+    // Lowercasing can change byte offsets for some scripts: only cut where it lines up.
+    match cut {
+        Some(at) if lower.len() == name.len() && name.is_char_boundary(at) => name[..at].trim(),
+        _ => name.trim(),
+    }
+}
+
+/// Whether an album artist names a compilation.
+#[must_use]
+pub fn is_various(name: &str) -> bool {
+    matches!(loose(name).as_str(), "variousartists" | "various" | "va" | "compilation" | "compilations")
+}
+
+/// Whether songs `arriving` fill in a copy of an album holding `have` (both title keys,
+/// see [`title_key`]), so they're pieces of one album rather than two editions:
+///
+/// - no song in common: the rest of it;
+/// - a few in common, each with songs of its own: halves that overlap;
+/// - one holds all of the other's songs and at least twice as many, under the same
+///   name (`same_name`): half a copy and a whole one.
+///
+/// Two whole editions share most of their songs, so they stay two.
+#[must_use]
+pub fn fills_in(
+    have: &std::collections::BTreeSet<String>,
+    arriving: &std::collections::BTreeSet<String>,
+    same_name: bool,
+) -> bool {
+    if have.is_empty() || arriving.is_empty() {
+        return false;
+    }
+    let shared = have.intersection(arriving).count();
+    let (small, big) =
+        if have.len() <= arriving.len() { (have.len(), arriving.len()) } else { (arriving.len(), have.len()) };
+    if shared == 0 {
+        return true;
+    }
+    if shared == small {
+        return same_name && small * 2 <= big;
+    }
+    shared * 2 < small
+}
+
+/// Every folder of the album under any spelling of the artist's folder, whatever edition
+/// its name says: "Glass Orchard" and "Glass Orchard (Deluxe Edition)" both. Fullest first.
+#[must_use]
+pub fn piece_folders(root: &Path, artist: &str, album: &str) -> Vec<PathBuf> {
+    let (wanted_artist, wanted_album) = (artist_key(main_artist(artist)), base_album_key(album));
+    if wanted_artist.is_empty() || wanted_album.is_empty() {
+        return Vec::new();
+    }
+    let Ok(entries) = std::fs::read_dir(root) else { return Vec::new() };
+    let mut found: Vec<(usize, PathBuf)> = Vec::new();
+    for artist_dir in entries.flatten().map(|e| e.path()) {
+        let matches = artist_dir.is_dir()
+            && artist_dir.file_name().and_then(|n| n.to_str()).is_some_and(|n| artist_key(n) == wanted_artist);
+        if !matches {
+            continue;
+        }
+        let Ok(albums) = std::fs::read_dir(&artist_dir) else { continue };
+        for dir in albums.flatten().map(|e| e.path()).filter(|p| p.is_dir()) {
+            let name = dir.file_name().and_then(|n| n.to_str()).map(base_album_key).unwrap_or_default();
+            let count = audio_count(&dir);
+            if name == wanted_album && count > 0 {
+                found.push((count, dir));
+            }
+        }
+    }
+    found.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.cmp(&b.1)));
+    found.into_iter().map(|(_, dir)| dir).collect()
+}
+
 fn audio_count(dir: &Path) -> usize {
     std::fs::read_dir(dir).map_or(0, |entries| entries.flatten().filter(|e| is_audio(&e.path())).count())
 }
@@ -387,8 +546,28 @@ pub fn find_existing(
         (Some(template_dir), _) => Some(template_dir),
         (None, fullest) => fullest.cloned(),
     };
+    // A folder named another way ("Glass Orchard (Deluxe Edition)") whose tracks name
+    // this very album.
+    let found = found.or_else(|| {
+        piece_folders(root, album_artist, album).into_iter().filter(edition_fits).find(|dir| {
+            Edition::of_folder(dir)
+                .is_some_and(|e| e.album == edition_key(album) && e.artist == artist_key(album_artist))
+        })
+    });
 
-    let dir = found?;
+    existing_at(root, &found?, album_artist, album, year)
+}
+
+/// The library's copy of an album in folder `dir`, filed as `album` by `album_artist`.
+#[must_use]
+pub fn existing_at(
+    root: &Path,
+    dir: &Path,
+    album_artist: &str,
+    album: &str,
+    year: Option<u16>,
+) -> Option<ExistingAlbum> {
+    let dir = dir.to_path_buf();
     let folder = dir.strip_prefix(root).ok()?.to_str()?.replace('\\', "/");
     let mut tracks = Vec::new();
     let mut files: Vec<PathBuf> =
@@ -417,6 +596,83 @@ pub fn usable(tracklist: &[ListedTrack], existing: &ExistingAlbum) -> bool {
         && existing.tracks.iter().all(|t| t.disc.unwrap_or(1) <= 1)
         && existing.tracks.iter().filter(|t| position(tracklist, &t.title).is_some()).count() * 2
             >= existing.tracks.len()
+}
+
+/// What staged tracks nobody aimed at an album join in the library.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Joining {
+    pub existing: Option<ExistingAlbum>,
+    /// `existing` is another edition's copy these fill in: they take its album tags.
+    pub fills_in: bool,
+    /// The library has the album, but as another edition these don't fill in.
+    pub other_edition: bool,
+}
+
+/// A song's key, from its title tag or else its file name.
+#[must_use]
+pub fn song_key(title: Option<&str>, path: &Path) -> String {
+    let named = title.map(title_key).filter(|k| !k.is_empty());
+    named.unwrap_or_else(|| title_key(&file_title(path.file_name().and_then(|n| n.to_str()).unwrap_or_default())))
+}
+
+/// Find what tracks staged without a target join: the very same edition when the
+/// library has it (under any of `names`, each an album artist and album), otherwise a
+/// copy of the album, of whatever edition, that they fill in (see [`fills_in`]): half an
+/// album and the rest of it are one album.
+#[must_use]
+pub fn joining(
+    root: &Path,
+    template: &Template,
+    options: &NamingOptions,
+    names: &[(String, String)],
+    year: Option<u16>,
+    staged: &[(PathBuf, crate::album_tags::Read)],
+) -> Joining {
+    use crate::album_tags::{self, Field};
+    let reads: Vec<album_tags::Read> = staged.iter().map(|(_, r)| r.clone()).collect();
+    let reference = album_tags::reference(&reads);
+    let artist = reads.iter().find_map(|r| r.artist.clone());
+    let wanted = Edition::of(&reference, artist.as_deref())
+        .or_else(|| names.first().map(|(a, b)| Edition::new(a, b, year.map(|y| y.to_string()).as_deref(), None)));
+    for (artist, album) in names {
+        if let Some(existing) = find_existing(root, template, options, artist, album, year, wanted.as_ref()) {
+            return Joining { existing: Some(existing), ..Joining::default() };
+        }
+    }
+    let arriving: std::collections::BTreeSet<String> =
+        staged.iter().map(|(p, r)| song_key(r.title.as_deref(), p)).filter(|k| !k.is_empty()).collect();
+    let arriving_name = reference.get(&Field::Album).and_then(|v| v.first()).map(|a| edition_key(a));
+    let mut seen = Vec::new();
+    let mut other_edition = false;
+    for (artist, album) in names {
+        for dir in piece_folders(root, artist, album) {
+            if seen.contains(&dir) {
+                continue;
+            }
+            seen.push(dir.clone());
+            other_edition = true;
+            let have: Vec<(PathBuf, album_tags::Read)> = album_tags::audio_in(&dir)
+                .into_iter()
+                .filter_map(|p| album_tags::read(&p).ok().map(|r| (p, r)))
+                .collect();
+            let titles = have.iter().map(|(p, r)| song_key(r.title.as_deref(), p)).filter(|k| !k.is_empty()).collect();
+            let theirs = album_tags::reference(&have.iter().map(|(_, r)| r.clone()).collect::<Vec<_>>());
+            let first = |f: Field| theirs.get(&f).and_then(|v| v.first()).cloned();
+            let same_name = first(Field::Album).map(|a| edition_key(&a)) == arriving_name;
+            if !fills_in(&titles, &arriving, same_name) {
+                continue;
+            }
+            let its_artist = first(Field::AlbumArtist)
+                .or_else(|| have.iter().find_map(|(_, r)| r.artist.as_deref().map(|a| main_artist(a).to_owned())))
+                .unwrap_or_else(|| artist.clone());
+            let its_album = first(Field::Album).unwrap_or_else(|| album.clone());
+            let its_year = Edition::of_folder(&dir).and_then(|e| e.year).and_then(|y| y.parse().ok());
+            if let Some(existing) = existing_at(root, &dir, &its_artist, &its_album, its_year) {
+                return Joining { existing: Some(existing), fills_in: true, other_edition: false };
+            }
+        }
+    }
+    Joining { existing: None, fills_in: false, other_edition }
 }
 
 #[cfg(test)]
@@ -478,6 +734,60 @@ mod tests {
         let found = find_existing(root.path(), &template, &options, "Fred again..", "USB", Some(2024), None).unwrap();
         assert_eq!(found.folder, "Fred again../2022 - USB");
         assert!(find_existing(root.path(), &template, &options, "Fred again..", "Actual Life", None, None).is_none());
+    }
+
+    #[test]
+    fn base_album_keys_drop_edition_notes_only() {
+        for name in [
+            "Glass Orchard",
+            "Glass Orchard (Deluxe Edition)",
+            "Glass Orchard (Deluxe)",
+            "Glass Orchard [Bonus Tracks]",
+            "Glass Orchard (Remastered)",
+            "Glass Orchard - 2011 Remaster",
+            "Glass Orchard (20th Anniversary Edition)",
+            "1998 - Glass Orchard [FLAC]",
+            "Glass Orchard (1998) [24bit FLAC]",
+            "GLASS ORCHARD",
+            "Glass Orchard!",
+            "Glåss Orchard",
+            "Glass Orchard (Super Deluxe Edition) [Explicit]",
+        ] {
+            assert_eq!(base_album_key(name), "glassorchard", "{name}");
+        }
+        for name in ["Glass Orchard (Live)", "Glass Orchard Remixes", "Glass Orchard II", "Glass Orchard (Demos)"] {
+            assert_ne!(base_album_key(name), "glassorchard", "{name}");
+        }
+        assert_eq!(base_album_key("(Deluxe)"), title_key("(Deluxe)"), "a name that's all note keeps it");
+    }
+
+    #[test]
+    fn guests_are_not_the_artist() {
+        for name in [
+            "Velvet Harbor feat. Mira Sol",
+            "Velvet Harbor ft. Mira Sol",
+            "Velvet Harbor (feat. Mira Sol)",
+            "Velvet Harbor featuring Mira Sol",
+            "Velvet Harbor",
+        ] {
+            assert_eq!(main_artist(name), "Velvet Harbor", "{name}");
+        }
+        assert_eq!(main_artist("Feather"), "Feather");
+        assert!(is_various("Various Artists") && is_various("VA") && !is_various("Velvet Harbor"));
+    }
+
+    #[test]
+    fn halves_fill_in_but_editions_dont() {
+        let set = |r: std::ops::Range<u32>| r.map(|n| format!("song{n}")).collect::<std::collections::BTreeSet<_>>();
+        assert!(fills_in(&set(0..6), &set(6..12), false), "the rest");
+        assert!(fills_in(&set(0..6), &set(5..12), false), "one song again");
+        assert!(fills_in(&set(0..6), &set(4..12), false), "two songs again");
+        assert!(fills_in(&set(0..6), &set(0..12), true), "half a copy and a whole one");
+        assert!(!fills_in(&set(0..6), &set(0..12), false), "under another name, it's another edition");
+        assert!(!fills_in(&set(0..12), &set(0..12), true), "two whole copies");
+        assert!(!fills_in(&set(0..12), &set(0..14), true), "a deluxe edition");
+        assert!(!fills_in(&set(0..8), &set(2..12), false), "mostly the same songs");
+        assert!(!fills_in(&set(0..0), &set(0..12), true));
     }
 
     #[test]

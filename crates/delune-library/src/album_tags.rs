@@ -334,9 +334,11 @@ pub fn navidrome_key(read: &Read) -> String {
     if !release.is_empty() {
         return format!("mbid:{}", release.to_lowercase());
     }
+    // Without an album artist, the track artist without its guests ("feat."); names
+    // and the album compare in any case, as Navidrome's do.
     let artist = Some(get(Field::AlbumArtist))
         .filter(|a| !a.is_empty())
-        .or_else(|| read.artist.clone())
+        .or_else(|| read.artist.as_deref().map(|a| crate::merge::main_artist(a).to_owned()))
         .unwrap_or_default()
         .to_lowercase();
     // What Navidrome reads as the release date, by format: `TDRL`; `RELEASEDATE` then
@@ -348,7 +350,7 @@ pub fn navidrome_key(read: &Read) -> String {
         TagTypeName::Mp4 => Some(get(Field::ReleaseDate)).filter(|d| !d.is_empty()).unwrap_or_else(|| get(Field::Date)),
         TagTypeName::Id3v2 | TagTypeName::Other => get(Field::ReleaseDate),
     };
-    format!("{artist}\u{1f}{}\u{1f}{}\u{1f}{release_date}", get(Field::Album), get(Field::Version))
+    format!("{artist}\u{1f}{}\u{1f}{}\u{1f}{release_date}", get(Field::Album).to_lowercase(), get(Field::Version))
 }
 
 /// Write `target`'s album-level tags to `path`: every field the format holds is set to
