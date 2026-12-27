@@ -559,8 +559,9 @@ export type DownloadJob = {
    */
   finding_another: boolean
   /**
-   * The last line the outside downloader printed, as it printed it, when its fetch
-   * got nothing; `error` says what that means in plain words.
+   * The line the outside downloader said why in, when its fetch got nothing: the
+   * latest that reads like an error, never a timing or progress line, with anything
+   * secret hidden. `error` says what that means in plain words.
    */
   last_line: string | null
   /**

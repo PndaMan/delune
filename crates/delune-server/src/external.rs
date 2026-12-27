@@ -62,7 +62,8 @@ use crate::store::Database;
 /// How long a fetch may run before it's given up on. A webhook's callback address
 /// lapses then too.
 const TIMEOUT: Duration = Duration::from_secs(60 * 60);
-/// Lines of the program's output kept while it runs; the last is shown when it fails.
+/// Lines of the program's output kept while it runs; the latest that says why is
+/// shown when it fails ([`telling_line`]), and all of them are logged.
 const KEEP_OUTPUT: usize = 20;
 /// How long the Test button and the webhook's first answer may take.
 const ASK_TIMEOUT: Duration = Duration::from_secs(10);
@@ -572,7 +573,7 @@ fn parse_callback(body: &[u8]) -> Result<Result<(), String>, Refusal> {
         CallbackStatus::Ok if !error.is_empty() => Err(Refusal::BadBody),
         CallbackStatus::Ok => Ok(Ok(())),
         CallbackStatus::Failed if error.trim().is_empty() => Ok(Err("The downloader said it failed.".to_owned())),
-        CallbackStatus::Failed => Ok(Err(error.trim().to_owned())),
+        CallbackStatus::Failed => Ok(Err(redacted(error.trim()))),
     }
 }
 
@@ -1488,8 +1489,10 @@ pub(crate) fn find_program(program: &str) -> Option<PathBuf> {
 pub struct Ending {
     /// Such as `exit 0`; none for a webhook.
     pub exit: Option<String>,
-    /// The last line it printed, on either stream.
-    pub last_line: Option<String>,
+    /// The latest line it printed, on either stream, that says why it didn't work
+    /// (`telling_line`): never a timing, progress or summary line, and with
+    /// anything secret hidden.
+    pub said: Option<String>,
     /// It was one song, not an album.
     pub track: bool,
 }
@@ -1505,14 +1508,22 @@ pub struct Ending {
 pub fn missed_line(name: &str, error: Option<&str>, last_line: Option<&str>) -> String {
     let error = error.map(str::trim).filter(|e| !e.is_empty());
     let Some(error) = error else { return format!("Not found with {name}") };
-    if let Some((_, said)) = error.split_once(LAST_LINE) {
-        return format!("{name}: {said}");
-    }
-    if error.ends_with(LEFT_NOTHING) || error.ends_with(GOT_NOTHING) || error == NO_MUSIC {
-        return match last_line.map(str::trim).filter(|l| !l.is_empty()) {
-            Some(said) if error.ends_with(GOT_NOTHING) => format!("{name}: {said}"),
-            _ => format!("Not found with {name}"),
+    // Jobs saved before the line was chosen may hold any line, so it's checked again.
+    let telling = |line: Option<&str>| line.map(str::trim).filter(|l| says_why(l)).map(redacted);
+    if let Some((before, said)) = error.split_once(LAST_LINE) {
+        return match telling(Some(said)) {
+            Some(said) => format!("{name}: {said}"),
+            None => before.to_owned(),
         };
+    }
+    if error.ends_with(GOT_NOTHING) {
+        return match telling(last_line) {
+            Some(said) => format!("{name}: {said}"),
+            None => format!("{name} {GOT_NOTHING}"),
+        };
+    }
+    if error.ends_with(LEFT_NOTHING) || error == NO_MUSIC {
+        return format!("Not found with {name}");
     }
     error.to_owned()
 }
@@ -1521,19 +1532,19 @@ pub fn missed_line(name: &str, error: Option<&str>, last_line: Option<&str>) -> 
 const LAST_LINE: &str = " Last line: ";
 /// How fetches that left nothing were explained before (kept for jobs saved then).
 const LEFT_NOTHING: &str = "but left no files.";
-/// How [`left_nothing`] ends when the downloader's last line doesn't say it found nothing.
+/// How [`left_nothing`] ends when the downloader didn't say it found nothing.
 const GOT_NOTHING: &str = "didn't get anything.";
 /// A fetch that said nothing about how it ended and left nothing.
 pub const NO_MUSIC: &str = "The command didn't leave any music behind.";
 
 /// What to say when `name` finished but left no files, once and in plain words:
-/// "SpotiFLAC couldn't find this song." when its last line says it found nothing,
-/// else that it didn't get anything. The line itself goes on the job separately
-/// (`last_line`), never repeated in here.
+/// "SpotiFLAC couldn't find this song." when the line it said why in says it found
+/// nothing, else that it didn't get anything. The line itself goes on the job
+/// separately (`last_line`), never repeated in here.
 #[must_use]
 pub fn left_nothing(name: &str, ending: &Ending) -> String {
     let what = if ending.track { "song" } else { "album" };
-    if ending.last_line.as_deref().is_some_and(says_not_found) {
+    if ending.said.as_deref().is_some_and(says_not_found) {
         return format!("{name} couldn't find this {what}.");
     }
     format!("{name} {GOT_NOTHING}")
@@ -1557,11 +1568,181 @@ fn says_not_found(line: &str) -> bool {
     .any(|phrase| line.contains(phrase))
 }
 
-/// What to say when `name` failed (`status`, such as `exit 1`): its own last line
-/// says why, more often than not ("No results", "Track not available").
+/// What to say when `name` failed (`status`, such as `exit 1`): the line it said why
+/// in (`telling_line`), more often than not ("No results", "Track not available").
 #[must_use]
-pub fn stopped(name: &str, status: &str, last_line: Option<&str>) -> String {
-    with_last_line(format!("{name} stopped ({status})."), last_line)
+pub fn stopped(name: &str, status: &str, said: Option<&str>) -> String {
+    with_last_line(format!("{name} stopped ({status})."), said)
+}
+
+/// Words that say a line is about something that went wrong.
+const ERROR_WORDS: &[&str] = &[
+    "error",
+    "fail",
+    "not found",
+    "no results",
+    "no tracks",
+    "nothing found",
+    "no match",
+    "not available",
+    "unavailable",
+    "couldn't",
+    "could not",
+    "can't",
+    "cannot",
+    "unable",
+    "denied",
+    "invalid",
+    "unsupported",
+    "not supported",
+    "refused",
+    "rejected",
+    "forbidden",
+    "unauthori",
+    "not allowed",
+    "exception",
+    "panic",
+    "fatal",
+    "timed out",
+    "timeout",
+    "rate limit",
+    "too many requests",
+    "expired",
+    "missing",
+    "no such",
+    "blocked",
+    "quota",
+    "abort",
+];
+
+/// Words a timing or summary line starts with.
+const NOISE_STARTS: &[&str] = &[
+    "elapsed",
+    "time",
+    "took",
+    "total",
+    "done",
+    "finished",
+    "complete",
+    "completed",
+    "summary",
+    "progress",
+    "speed",
+    "eta",
+    "remaining",
+];
+/// Words a progress line starts with, when a count ("3/12") follows.
+const PROGRESS_STARTS: &[&str] = &["downloading", "downloaded", "processing", "fetching", "track", "tracks"];
+
+/// Whether `line` says why a downloader didn't work: it reads like an error and isn't
+/// a timing, progress or summary line ("Elapsed time for this download loop: 5s",
+/// "42%", "Downloading 3/12", "Done", "Total: 0 failed", "1.2 MB/s", "-----").
+fn says_why(line: &str) -> bool {
+    let lower = line.trim().to_lowercase();
+    if lower.is_empty() || is_noise(&lower) {
+        return false;
+    }
+    ERROR_WORDS.iter().any(|w| lower.contains(w)) || has_http_failure(&lower)
+}
+
+/// A timing, progress or summary line (`lower` is lowercased).
+fn is_noise(lower: &str) -> bool {
+    let first = lower.trim_start_matches(|c: char| !c.is_alphanumeric());
+    let first_word: String = first.chars().take_while(|c| c.is_alphabetic()).collect();
+    if NOISE_STARTS.contains(&first_word.as_str()) {
+        return true;
+    }
+    // Bare counters, fractions and separators.
+    if !lower.chars().any(char::is_alphabetic) {
+        return true;
+    }
+    let words: Vec<&str> =
+        lower.split(|c: char| !(c.is_alphanumeric() || "%/.".contains(c))).filter(|w| !w.is_empty()).collect();
+    let numeric = |w: &str| {
+        let w = w.trim_end_matches('%');
+        w.starts_with(|c: char| c.is_ascii_digit()) && w.chars().all(|c| c.is_ascii_digit() || c == '.')
+    };
+    // A percentage or a speed ("12.5%", "3.4 mb/s", "800kb/s").
+    let speed = |w: &str| {
+        let unit = w.trim_start_matches(|c: char| c.is_ascii_digit() || c == '.');
+        ["b/s", "kb/s", "mb/s", "gb/s", "kib/s", "mib/s", "gib/s"].contains(&unit)
+    };
+    if words.iter().any(|w| (w.len() > 1 && w.ends_with('%') && numeric(w)) || speed(w)) {
+        return true;
+    }
+    let count = |w: &str| w.split_once('/').is_some_and(|(a, b)| numeric(a) && numeric(b));
+    if PROGRESS_STARTS.contains(&first_word.as_str()) && words.iter().any(|w| count(w)) {
+        return true;
+    }
+    // A tally that counts no errors ("0 failed", "errors: 0").
+    let counted = |w: &str| w.starts_with("fail") || w.starts_with("error");
+    words.windows(2).any(|pair| (pair[0] == "0" && counted(pair[1])) || (counted(pair[0]) && pair[1] == "0"))
+}
+
+/// An HTTP status of 400 or more named as one ("HTTP 403", "status 429", "code: 500").
+fn has_http_failure(lower: &str) -> bool {
+    ["http", "status", "code", "response"].iter().any(|label| {
+        lower.match_indices(label).any(|(at, _)| {
+            let rest = lower[at + label.len()..].trim_start_matches(|c: char| !c.is_ascii_alphanumeric());
+            let rest = ["1.1 ", "1.0 ", "2 "].iter().find_map(|v| rest.strip_prefix(v)).map_or(rest, str::trim_start);
+            let digits: String = rest.chars().take_while(char::is_ascii_digit).collect();
+            digits.len() == 3 && matches!(digits.as_bytes()[0], b'4' | b'5')
+        })
+    })
+}
+
+/// The latest of `lines` (oldest first) that says why the downloader didn't work, with
+/// anything secret hidden; none when no line does. Only this one line ever reaches the
+/// apps.
+fn telling_line<'a>(lines: impl DoubleEndedIterator<Item = &'a String>) -> Option<String> {
+    lines.rev().find(|l| says_why(l)).map(|l| redacted(l))
+}
+
+/// Words after which the next word is a credential.
+const SECRET_BEFORE: &[&str] = &["bearer", "basic", "authorization"];
+
+/// `line` with anything that looks like a credential hidden: web addresses past their
+/// host (a path or query can hold a token), values named like a secret
+/// (`token=…`, `Bearer …`) and long random-looking words.
+fn redacted(line: &str) -> String {
+    let mut out: Vec<String> = Vec::new();
+    let mut hide_next = false;
+    for word in line.split_whitespace() {
+        if std::mem::take(&mut hide_next) {
+            out.push("<hidden>".to_owned());
+            continue;
+        }
+        let bare = word.trim_matches(|c: char| !c.is_alphanumeric());
+        let lower = bare.to_ascii_lowercase();
+        if let Some(scheme) = word.find("://") {
+            let start = word[..scheme].rfind(|c: char| !c.is_ascii_alphanumeric()).map_or(0, |i| i + 1);
+            let end = word.trim_end_matches(['.', ',', ';', ':', ')', '\'', '"']).len().max(scheme + 3);
+            out.push(format!("{}{}{}", &word[..start], loggable_url(&word[start..end]), &word[end..]));
+        } else if let Some((key, _)) = word.split_once(['=', ':']).filter(|(k, v)| {
+            let k = k.to_ascii_lowercase();
+            !v.is_empty() && SECRETISH.iter().any(|w| k.contains(w))
+        }) {
+            out.push(format!("{key}{}<hidden>", &word[key.len()..=key.len()]));
+        } else if SECRET_BEFORE.contains(&lower.as_str())
+            || (word.ends_with(':') && SECRETISH.iter().any(|w| lower.contains(w)))
+        {
+            out.push(word.to_owned());
+            hide_next = true;
+        } else if looks_random(bare) {
+            out.push("<hidden>".to_owned());
+        } else {
+            out.push(word.to_owned());
+        }
+    }
+    out.join(" ")
+}
+
+/// A long word of letters and digits mixed, like a token or a key.
+fn looks_random(word: &str) -> bool {
+    word.chars().count() >= 20
+        && word.chars().all(|c| c.is_ascii_alphanumeric() || "-_+/=.".contains(c))
+        && word.chars().any(|c| c.is_ascii_digit())
+        && word.chars().any(|c| c.is_ascii_alphabetic())
 }
 
 /// `note`, then the program's last line, kept to [`NOTE_LIMIT`].
@@ -1792,11 +1973,17 @@ async fn run_once(
         staging = %staging.display(),
         "fetch command finished"
     );
+    // Everything it printed last, for working out what happened; only one chosen line
+    // ever reaches the apps.
+    if !tail.0.is_empty() {
+        let printed: Vec<String> = tail.0.iter().map(|l| redacted(l)).collect();
+        tracing::info!(program = %settings.program, tail = ?printed, "fetch command output");
+    }
     match waited {
         Ok(Ok(exit)) if exit.success() => {
-            Ok(Some(Ending { exit: Some(status), last_line: tail.0.back().cloned(), track: meta.is_track() }))
+            Ok(Some(Ending { exit: Some(status), said: telling_line(tail.0.iter()), track: meta.is_track() }))
         }
-        Ok(Ok(_)) => Err(stopped(&name, &status, tail.0.back().map(String::as_str))),
+        Ok(Ok(_)) => Err(stopped(&name, &status, telling_line(tail.0.iter()).as_deref())),
         Ok(Err(e)) => Err(format!("Couldn't wait for {name}: {e}")),
         Err(_) => Err(format!("{name} took longer than an hour; gave up.")),
     }
@@ -1840,7 +2027,7 @@ mod tests {
         assert!(!Path::new("/tmp/delune-should-not-exist").exists());
 
         let failing = run(
-            &command("sh", &["-c", "echo nope >&2; exit 3", "delune", "{url}", "{output}"]),
+            &command("sh", &["-c", "echo 'error: nope' >&2; exit 3", "delune", "{url}", "{output}"]),
             "https://x/y",
             &dir,
             &none,
@@ -1917,20 +2104,27 @@ mod tests {
         let settings = command("sh", &["-c", "echo starting; echo 'No results for this album'", "delune", "{url}"]);
         let ending = run(&settings, "https://x/y", &dir, &Metadata::default()).await.unwrap().unwrap();
         assert_eq!(ending.exit.as_deref(), Some("exit 0"));
-        assert_eq!(ending.last_line.as_deref(), Some("No results for this album"));
+        assert_eq!(ending.said.as_deref(), Some("No results for this album"));
         // Said once, in plain words; the line itself is kept apart.
         assert_eq!(left_nothing("tool", &ending), "tool couldn't find this album.");
         let song = Ending { track: true, ..ending.clone() };
         assert_eq!(left_nothing("SpotiFLAC", &song), "SpotiFLAC couldn't find this song.");
-        let odd = Ending { exit: Some("exit 0".into()), last_line: Some("x".repeat(900)), track: false };
+        let odd = Ending { exit: Some("exit 0".into()), said: None, track: false };
         assert_eq!(left_nothing("tool", &odd), "tool didn't get anything.");
 
         // Lots of output on both streams, and a line that never ends, don't stall it.
-        let noisy = command("sh", &["-c", "head -c 2000000 /dev/zero | tr '\\0' a; seq 1 50000 >&2; echo done"]);
+        let noisy = command(
+            "sh",
+            &[
+                "-c",
+                "head -c 2000000 /dev/zero | tr '\\0' b; echo; seq 1 50000 >&2; \
+                 { printf 'error '; head -c 2000000 /dev/zero | tr '\\0' a; echo; } >&2; echo done",
+            ],
+        );
         let ending = run(&noisy, "https://x/y", &dir, &Metadata::default()).await.unwrap().unwrap();
-        assert!(ending.last_line.is_some_and(|l| l.chars().count() <= LINE_LIMIT));
+        assert!(ending.said.is_some_and(|l| l.starts_with("error a") && l.chars().count() <= LINE_LIMIT));
 
-        let failing = command("sh", &["-c", "echo 'only on stdout'; exit 2"]);
+        let failing = command("sh", &["-c", "echo 'error: only on stdout'; exit 2"]);
         let reason = run(&failing, "https://x/y", &dir, &Metadata::default()).await.unwrap_err();
         assert!(reason.contains("exit 2") && reason.contains("only on stdout"), "{reason}");
         std::fs::remove_dir_all(dir).unwrap();
@@ -2100,14 +2294,14 @@ mod tests {
         assert_eq!(error, "tool stopped (exit 1). Last line: Track not found on any service");
         assert_eq!(missed_line("tool", Some(&error), None), "tool: Track not found on any service");
 
-        let ending = Ending { exit: Some("exit 0".into()), last_line: Some("No results".into()), track: false };
+        let ending = Ending { exit: Some("exit 0".into()), said: Some("No results".into()), track: false };
         let said = left_nothing("tool", &ending);
         assert_eq!(missed_line("tool", Some(&said), Some("No results")), "tool couldn't find this album.");
-        let odd = Ending { last_line: Some("Rate limited".into()), ..ending };
+        let odd = Ending { said: Some("Rate limited".into()), ..ending };
         assert_eq!(missed_line("tool", Some(&left_nothing("tool", &odd)), Some("Rate limited")), "tool: Rate limited");
 
-        let silent = Ending { exit: Some("exit 0".into()), last_line: None, track: false };
-        assert_eq!(missed_line("tool", Some(&left_nothing("tool", &silent)), None), "Not found with tool");
+        let silent = Ending { exit: Some("exit 0".into()), said: None, track: false };
+        assert_eq!(missed_line("tool", Some(&left_nothing("tool", &silent)), None), "tool didn't get anything.");
         // Jobs saved before still read the same.
         let old = "tool finished (exit 0) but left no files.";
         assert_eq!(missed_line("tool", Some(old), None), "Not found with tool");
@@ -2119,6 +2313,113 @@ mod tests {
             missed_line("tool", Some("tool isn't installed where delune can see it."), None),
             "tool isn't installed where delune can see it."
         );
+        std::fs::remove_dir_all(dir).ok();
+    }
+
+    /// Timing, progress and summary lines are never the reason; the latest line that
+    /// reads like an error is, with anything secret hidden.
+    #[tokio::test]
+    async fn the_reason_is_the_line_that_says_why() {
+        let lines = |l: &[&str]| l.iter().map(|l| (*l).to_owned()).collect::<Vec<_>>();
+        let timing = lines(&["Elapsed time for this download loop: 5s"]);
+        assert_eq!(telling_line(timing.iter()), None);
+        let ending = Ending { exit: Some("exit 0".into()), said: telling_line(timing.iter()), track: true };
+        let error = left_nothing("SpotiFLAC", &ending);
+        assert_eq!(missed_line("SpotiFLAC", Some(&error), ending.said.as_deref()), "SpotiFLAC didn't get anything.");
+        // Hunts saved with the timing line still read plainly.
+        assert_eq!(
+            missed_line("SpotiFLAC", Some(&error), Some("Elapsed time for this download loop: 5s")),
+            "SpotiFLAC didn't get anything."
+        );
+        let old = "SpotiFLAC stopped (exit 1). Last line: Elapsed time for this download loop: 5s";
+        assert_eq!(missed_line("SpotiFLAC", Some(old), None), "SpotiFLAC stopped (exit 1).");
+
+        for noise in [
+            "Elapsed time for this download loop: 5s",
+            "42%",
+            " 37.5% of 9.81MiB at 1.2MiB/s ETA 00:04",
+            "Downloading 3/12",
+            "Done",
+            "Done.",
+            "Finished",
+            "Total: 0 failed",
+            "Total time: 12.3s",
+            "Errors: 0",
+            "3.4 MB/s",
+            "12",
+            "3/12",
+            "--------",
+            "=====",
+            "Searching Tidal",
+            "HTTP/1.1 200 OK",
+            "Traceback (most recent call last):",
+        ] {
+            assert!(!says_why(noise), "{noise}");
+        }
+        for error in [
+            "Error: track not found",
+            "Failed to download: HTTP 403",
+            "HTTP/1.1 404",
+            "Response 503 from the server",
+            "Status code: 429",
+            "Unable to log in",
+            "Access denied",
+            "Invalid URL",
+            "Unsupported link",
+            "Connection refused",
+            "403 Forbidden",
+            "requests.exceptions.HTTPError: 500 Server Error",
+            "KeyError: 'id'",
+            "Rate limited",
+            "Downloading failed: no stream",
+        ] {
+            assert!(says_why(error), "{error}");
+        }
+
+        // An earlier real error wins over a later timing line.
+        let tail =
+            lines(&["Searching", "Error: no stream for this track", "Done", "Elapsed time for this download loop: 5s"]);
+        assert_eq!(telling_line(tail.iter()).as_deref(), Some("Error: no stream for this track"));
+        let dir = scratch("telling");
+        let said = ExternalSource {
+            name: "Getter".into(),
+            ..command(
+                "sh",
+                &["-c", "echo 'Error: no stream for this track' >&2; echo 'Elapsed time for this download loop: 5s'"],
+            )
+        };
+        let ending = run(&said, "https://www.deezer.com/track/1", &dir, &Metadata::default()).await.unwrap().unwrap();
+        assert_eq!(ending.said.as_deref(), Some("Error: no stream for this track"));
+        let error = left_nothing("Getter", &ending);
+        assert_eq!(
+            missed_line("Getter", Some(&error), ending.said.as_deref()),
+            "Getter: Error: no stream for this track"
+        );
+
+        // Nothing secret reaches the apps.
+        let leaky = lines(&[
+            "Error 401 for https://api.example.com/v1/track/9?access_token=s3cretT0ken&sig=abc: Bearer eyJhbGciOi.payload token=hunter2 key: k3y9",
+            "Elapsed time: 1s",
+        ]);
+        let shown = telling_line(leaky.iter()).unwrap();
+        for secret in ["s3cretT0ken", "abc", "v1/track", "eyJhbGciOi", "hunter2", "k3y9"] {
+            assert!(!shown.contains(secret), "{shown}");
+        }
+        assert!(shown.starts_with("Error 401 for https://api.example.com/…"), "{shown}");
+        assert_eq!(redacted("Failed: ghp_0123456789abcdefABCDEF0123 rejected"), "Failed: <hidden> rejected");
+        assert_eq!(redacted("Spotify token expired"), "Spotify token expired");
+        let failed = run(
+            &ExternalSource {
+                name: "tool".into(),
+                ..command("sh", &["-c", "echo 'denied: https://h.example.com/a?token=zz9'; exit 3"])
+            },
+            "https://x/y",
+            &dir,
+            &Metadata::default(),
+        )
+        .await
+        .unwrap_err();
+        assert_eq!(failed, "tool stopped (exit 3). Last line: denied: https://h.example.com/…");
         std::fs::remove_dir_all(dir).ok();
     }
 
@@ -2340,7 +2641,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&root);
         let unknown = Metadata { spotify_url: None, ..song.clone() };
         let ending = run(&settings, &deezer, &dir, &unknown).await.unwrap().unwrap();
-        assert_eq!(ending.last_line.as_deref(), Some("No tracks found to download."));
+        assert_eq!(ending.said.as_deref(), Some("No tracks found to download."));
         assert_eq!(left_nothing("Getter", &ending), "Getter couldn't find this song.");
         assert_eq!(std::fs::read_to_string(root.join("tried.txt")).unwrap().lines().count(), 1);
 
