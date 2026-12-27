@@ -778,8 +778,7 @@ pub fn fix_in(root: &Path, finding: &Finding, batch: &str, describe: bool) -> Re
         Kind::SplitAlbum => {
             let stuck: Vec<String> = folders[1..].iter().flat_map(|dir| crate::tidy::homeless(root, dir)).collect();
             let moving: usize = folders[1..].iter().map(|dir| audio_files(dir).len()).sum();
-            // RED: as before, any stuck track stops the whole merge.
-            if !stuck.is_empty() || moving == usize::MAX {
+            if !stuck.is_empty() && stuck.len() >= moving {
                 return Err(FixError::Stuck(stuck));
             }
         }
