@@ -70,9 +70,13 @@ esac
 }
 
 async fn world_in(dir: &Path) -> World {
-    let mut w = world().await;
     // Deezer can't be reached: the barcode and ISRCs are just left out.
-    let endpoints = crate::explore::sources::Endpoints { deezer: "http://127.0.0.1:9".into(), ..Default::default() };
+    world_at(dir, "http://127.0.0.1:9").await
+}
+
+async fn world_at(dir: &Path, deezer: &str) -> World {
+    let mut w = world().await;
+    let endpoints = crate::explore::sources::Endpoints { deezer: deezer.into(), ..Default::default() };
     let explore = Arc::new(crate::explore::Explore::with(&w.app.db, endpoints, None));
     let integrations = Arc::new(crate::integrations::Integrations::open(&w.app.db, dir));
     w.app = AppState { data_dir: dir.to_path_buf(), explore, integrations, ..w.app.clone() };
@@ -87,7 +91,8 @@ fn calls(dir: &Path) -> Vec<String> {
 }
 
 async fn connect(w: &World, provider: &str, program: &Path, login: &str) -> Value {
-    let body = json!({ "enabled": true, "program": program.display().to_string(), "credential": login });
+    // Connecting alone switches it on.
+    let body = json!({ "program": program.display().to_string(), "credential": login });
     let (status, answer) = w.json("PUT", &format!("/api/v1/integrations/{provider}"), &w.ada, Some(body)).await;
     assert_eq!(status, StatusCode::OK, "{answer}");
     answer
@@ -248,9 +253,9 @@ async fn the_order_follows_the_saved_policy_with_soulseek_first() {
     let w = world_in(&dir).await;
     connect(&w, "deezer", &program, DEEZER_LOGIN).await;
     connect(&w, "qobuz", &program, QOBUZ_LOGIN).await;
-    // Enabled but never connected: not used.
+    // Never connected: it can't be switched on, and isn't used.
     let (status, _) = w.json("PUT", "/api/v1/integrations/tidal", &w.ada, Some(json!({ "enabled": true }))).await;
-    assert_eq!(status, StatusCode::OK);
+    assert_eq!(status, StatusCode::CONFLICT);
 
     let order = json!({ "order": ["qobuz", "tidal", "deezer", "youtube-music"] });
     assert_eq!(w.status("PUT", "/api/v1/integrations/order", &w.sam, order.clone()).await, StatusCode::FORBIDDEN);
@@ -381,8 +386,9 @@ async fn sign_in_with_tidal_shows_the_link_and_code_then_keeps_the_login() {
     let program = downloader(&dir);
     let (logs, _guard) = Logs::capture();
     let w = world_in(&dir).await;
-    let body = json!({ "enabled": true, "program": program.display().to_string() });
+    let body = json!({ "program": program.display().to_string() });
     assert_eq!(w.status("PUT", "/api/v1/integrations/tidal", &w.ada, body).await, StatusCode::OK);
+    assert!(!w.app.integrations.view(Provider::Tidal).enabled);
     // Deezer has no sign-in flow.
     assert_eq!(w.call("POST", "/api/v1/integrations/deezer/login", Some(&w.ada), None).await.0, StatusCode::CONFLICT);
     assert_eq!(w.call("POST", "/api/v1/integrations/tidal/login", Some(&w.sam), None).await.0, StatusCode::FORBIDDEN);
@@ -402,7 +408,9 @@ async fn sign_in_with_tidal_shows_the_link_and_code_then_keeps_the_login() {
     let (_, done) = w.json("GET", "/api/v1/integrations/tidal/login", &w.ada, None).await;
     assert_eq!(done["state"], "done", "{done}");
     assert_eq!(w.app.integrations.credential(Provider::Tidal).as_deref(), Some(TIDAL_LOGIN));
-    assert_eq!(w.app.integrations.view(Provider::Tidal).state, delune_core::api::IntegrationState::Connected);
+    let tidal = w.app.integrations.view(Provider::Tidal);
+    assert_eq!(tidal.state, delune_core::api::IntegrationState::Connected);
+    assert!(tidal.enabled && tidal.in_use, "signing in switched it on");
     assert!(!logs.text().contains(TIDAL_LOGIN));
     let _ = std::fs::remove_dir_all(dir);
 }
@@ -523,5 +531,121 @@ async fn the_daily_count_survives_a_restart() {
     assert_eq!(reopened.credential(Provider::Deezer).as_deref(), Some(DEEZER_LOGIN), "the key is kept too");
     // The copy waits in review like any other download; nothing imports it unseen.
     assert_ne!(w.app.downloads.get(&job_id).unwrap().status, JobStatus::Imported);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// A stand-in for Deezer's public catalogue that knows one album, "Fake Album" by
+/// "Fake Artist", as 42.
+async fn fake_deezer() -> String {
+    use axum::routing::get;
+    let album = json!({
+        "id": 42, "title": "Fake Album", "artist": { "name": "Fake Artist" }, "nb_tracks": 1,
+        "upc": "000000000042", "release_date": "2020-01-01",
+        "tracks": { "data": [{ "id": 1, "title": "Fake Song", "duration": 200, "track_position": 1, "disk_number": 1 }] },
+    });
+    let listed = album.clone();
+    let router = axum::Router::new()
+        .route(
+            "/search/album",
+            get(move || {
+                let listed = listed.clone();
+                async move { axum::Json(json!({ "data": [listed] })) }
+            }),
+        )
+        .route(
+            "/album/42",
+            get(move || {
+                let album = album.clone();
+                async move { axum::Json(album) }
+            }),
+        )
+        .route("/album/42/tracks", get(|| async { axum::Json(json!({ "data": [] })) }));
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+    url
+}
+
+/// A hunt delune hasn't matched to Deezer yet, though it has a tracklist from
+/// elsewhere: the automatic hand-over looks it up first, as fetching by hand does,
+/// so Deezer still gets it.
+#[tokio::test]
+async fn a_hunt_without_a_deezer_id_is_looked_up_before_the_integrations() {
+    let dir = temp_dir("integrations-lookup");
+    let program = downloader(&dir);
+    let w = world_at(&dir, &fake_deezer().await).await;
+    connect(&w, "deezer", &program, DEEZER_LOGIN).await;
+    let unmatched = Hunt {
+        artist: "Fake Artist".into(),
+        album: "Fake Album".into(),
+        tracks: vec![delune_core::api::HuntTrack {
+            disc: 1,
+            position: 1,
+            title: "Fake Song".into(),
+            duration_secs: Some(200),
+        }],
+        ..crate::quotas::tests::hunt("h1", "sam", 0, HuntStatus::Watching)
+    };
+    assert_eq!(unmatched.deezer_id, None);
+    w.app.hunts.insert(unmatched);
+    crate::hunts::fall_back(&w.app, "h1").await;
+    let hunt = w.app.hunts.get("h1").unwrap();
+    assert_eq!(hunt.deezer_id, Some(42), "looked up on Deezer");
+    let job_id = hunt.download_id.expect("handed to Deezer");
+    w.until(|w| w.app.downloads.get(&job_id).is_some_and(|j| j.status == JobStatus::Ready)).await;
+    assert!(calls(&dir).iter().any(|c| c.starts_with("fetch deezer deezer ")), "{:?}", calls(&dir));
+
+    // One Deezer doesn't know still skips Deezer quietly.
+    w.app
+        .hunts
+        .insert(Hunt { artist: "Nobody".into(), ..crate::quotas::tests::hunt("h2", "sam", 0, HuntStatus::Watching) });
+    crate::hunts::fall_back(&w.app, "h2").await;
+    w.until(|w| w.app.hunts.get("h2").is_some_and(|h| !h.attempts.is_empty() && h.status == HuntStatus::Watching))
+        .await;
+    assert_eq!(calls(&dir).iter().filter(|c| c.starts_with("fetch")).count(), 1);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// Connecting is the admin's opt-in: a login that checks out switches the service on,
+/// one that doesn't leaves it off, turning it off keeps the login, and disconnecting
+/// switches it off. Nothing is switched on without a login.
+#[tokio::test]
+async fn connecting_switches_a_service_on_and_disconnecting_off() {
+    let dir = temp_dir("integrations-opt-in");
+    let program = downloader(&dir);
+    let w = world_in(&dir).await;
+    let program_path = program.display().to_string();
+    assert!(!w.app.integrations.view(Provider::Deezer).enabled, "off by default");
+    let (status, refused) =
+        w.json("PUT", "/api/v1/integrations/deezer", &w.ada, Some(json!({ "enabled": true }))).await;
+    assert_eq!((status, refused["code"].as_str()), (StatusCode::CONFLICT, Some("not-connected")));
+
+    // A login that doesn't check out stays off, even when asked to switch on.
+    std::fs::write(dir.join("deezer.check"), "Logged in, probably\n").unwrap();
+    let body = json!({ "enabled": true, "program": program_path, "credential": DEEZER_LOGIN });
+    let (_, failed) = w.json("PUT", "/api/v1/integrations/deezer", &w.ada, Some(body)).await;
+    assert_eq!((failed["enabled"].as_bool(), failed["in_use"].as_bool()), (Some(false), Some(false)), "{failed}");
+
+    std::fs::remove_file(dir.join("deezer.check")).unwrap();
+    let connected = connect(&w, "deezer", &program, DEEZER_LOGIN).await;
+    assert_eq!(connected["state"], "connected");
+    assert_eq!((connected["enabled"].as_bool(), connected["in_use"].as_bool()), (Some(true), Some(true)));
+    assert_eq!(w.app.integrations.in_order(), [Provider::Deezer]);
+
+    // Off by hand: still connected, hunts skip it.
+    let (_, off) = w.json("PUT", "/api/v1/integrations/deezer", &w.ada, Some(json!({ "enabled": false }))).await;
+    assert_eq!((off["state"].as_str(), off["enabled"].as_bool()), (Some("connected"), Some(false)));
+    assert!(w.app.integrations.in_order().is_empty());
+    // A check doesn't switch it back on; only the admin does.
+    let (_, checked) = w.json("POST", "/api/v1/integrations/deezer/check", &w.ada, None).await;
+    assert_eq!(checked["enabled"], false);
+    let (_, on) = w.json("PUT", "/api/v1/integrations/deezer", &w.ada, Some(json!({ "enabled": true }))).await;
+    assert_eq!(on["in_use"], true);
+
+    let (_, gone) = w.json("DELETE", "/api/v1/integrations/deezer/credential", &w.ada, None).await;
+    assert_eq!((gone["enabled"].as_bool(), gone["credential_set"].as_bool()), (Some(false), Some(false)));
+    connect(&w, "qobuz", &program, QOBUZ_LOGIN).await;
+    let (_, emptied) = w.json("PUT", "/api/v1/integrations/qobuz", &w.ada, Some(json!({ "credential": "" }))).await;
+    assert_eq!(emptied["enabled"], false, "an empty login disconnects too");
     let _ = std::fs::remove_dir_all(dir);
 }

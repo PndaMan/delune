@@ -1090,7 +1090,8 @@ export type Integration = {
    */
   name: string
   /**
-   * Switched on by an admin. Off by default.
+   * Switched on when an admin connects it, or turns it back on. Off by default, and
+   * off again once disconnected.
    */
   enabled: boolean
   state: IntegrationState

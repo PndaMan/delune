@@ -2598,7 +2598,8 @@ pub struct Integration {
     pub provider: Provider,
     /// Such as "Deezer".
     pub name: String,
-    /// Switched on by an admin. Off by default.
+    /// Switched on when an admin connects it, or turns it back on. Off by default, and
+    /// off again once disconnected.
     pub enabled: bool,
     pub state: IntegrationState,
     /// A login is saved (and still opens).
@@ -2629,8 +2630,9 @@ pub const DEFAULT_INTEGRATION_PER_DAY: u32 = 20;
 pub const MAX_INTEGRATION_PER_DAY: u32 = 200;
 
 /// `PUT /api/v1/integrations/{provider}`: what to change; anything left out stays.
-/// `credential` is write-only: a new one is sealed and checked straight away; `""`
-/// removes it.
+/// `credential` is write-only: a new one is sealed and checked straight away, and
+/// switches the service on once it checks out (unless `enabled` is `false`); `""`
+/// removes it and switches the service off. `enabled: true` needs a login.
 #[derive(Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]

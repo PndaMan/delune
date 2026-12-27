@@ -783,6 +783,31 @@ pub async fn check(app: &AppState, provider: Provider) -> Integration {
     integrations.view(provider)
 }
 
+/// Keep `credential` for `provider` and check it. Connecting is the admin's opt-in, so
+/// a login that checks out switches the service on, unless `stay_off`. None when it
+/// couldn't be sealed.
+async fn connect(app: &AppState, provider: Provider, credential: &str, stay_off: bool) -> Option<Integration> {
+    if !app.integrations.set_credential(provider, Some(credential)) {
+        return None;
+    }
+    let checked = check(app, provider).await;
+    if checked.state != IntegrationState::Connected || stay_off || checked.enabled {
+        return Some(checked);
+    }
+    app.integrations.change(provider, |s| s.enabled = true);
+    tracing::info!(provider = slug(provider), "integration connected and switched on");
+    crate::events::changed(app, crate::events::Topic::Integrations);
+    crate::events::changed(app, crate::events::Topic::Session);
+    Some(app.integrations.view(provider))
+}
+
+/// Forget `provider`'s login and switch it off: nothing is used without a login an
+/// admin connected.
+fn forget(app: &AppState, provider: Provider) {
+    let _ = app.integrations.set_credential(provider, None);
+    app.integrations.change(provider, |s| s.enabled = false);
+}
+
 // ---- Fetching ----------------------------------------------------------------------
 
 /// How one service's fetch went.
@@ -1019,8 +1044,7 @@ fn start_login(app: &AppState, provider: Provider) {
         match (ran.not_started, ran.code, ran.credential) {
             (Some(reason), _, _) => failed(reason),
             (None, Some(0), Some(credential)) => {
-                if app.integrations.set_credential(provider, Some(&credential)) {
-                    let checked = check(&app, provider).await;
+                if let Some(checked) = connect(&app, provider, &credential, false).await {
                     let mut logins = lock(logins);
                     let login = logins.entry(provider).or_insert_with(|| login_state(LoginState::Done, None));
                     if checked.state == IntegrationState::Connected {
@@ -1045,6 +1069,11 @@ fn start_login(app: &AppState, provider: Provider) {
 }
 
 // ---- Routes ----------------------------------------------------------------------------
+
+/// Whether `update` brings a new login (an empty one forgets it).
+fn credential_given(update: &IntegrationUpdate) -> bool {
+    update.credential.as_deref().is_some_and(|c| !c.trim().is_empty())
+}
 
 fn error(status: StatusCode, code: &str, message: &str) -> Response {
     (status, Json(ApiError::new(code, message))).into_response()
@@ -1174,6 +1203,14 @@ pub async fn update(
         }
     };
     let enabled = update.enabled.unwrap_or(current.enabled);
+    let connecting = credential_given(&update);
+    if update.enabled == Some(true) && !connecting && current.credential.is_none() {
+        return error(
+            StatusCode::CONFLICT,
+            "not-connected",
+            "Connect it first: it switches on once its login checks out.",
+        );
+    }
     if enabled && program.is_empty() {
         return error(StatusCode::BAD_REQUEST, "no-program", "Name the downloader program delune should run.");
     }
@@ -1196,8 +1233,10 @@ pub async fn update(
         }
         Some(c) => Some(c.to_owned()),
     };
+    // A new login switches it on once it checks out ([`connect`]), not before.
+    let enabled_now = if connecting && update.enabled == Some(true) { current.enabled } else { enabled };
     app.integrations.change(provider, |s| {
-        s.enabled = enabled;
+        s.enabled = enabled_now;
         s.program = program;
         s.args = args;
         s.per_day = per_day;
@@ -1212,15 +1251,13 @@ pub async fn update(
     );
     let shown = match credential {
         Some(c) if c.is_empty() => {
-            let _ = app.integrations.set_credential(provider, None);
+            forget(&app, provider);
             app.integrations.view(provider)
         }
-        Some(c) => {
-            if !app.integrations.set_credential(provider, Some(&c)) {
-                return error(StatusCode::INTERNAL_SERVER_ERROR, "not-saved", "Couldn't keep the login safely.");
-            }
-            check(&app, provider).await
-        }
+        Some(c) => match connect(&app, provider, &c, update.enabled == Some(false)).await {
+            Some(shown) => shown,
+            None => return error(StatusCode::INTERNAL_SERVER_ERROR, "not-saved", "Couldn't keep the login safely."),
+        },
         None => app.integrations.view(provider),
     };
     crate::events::changed(&app, crate::events::Topic::Integrations);
@@ -1250,8 +1287,8 @@ pub async fn disconnect(
     if let Some(denied) = refuse_unless_admin(&user) {
         return denied;
     }
-    let _ = app.integrations.set_credential(provider, None);
-    tracing::info!(by = %user.username, provider = slug(provider), "integration disconnected");
+    forget(&app, provider);
+    tracing::info!(by = %user.username, provider = slug(provider), "integration disconnected and switched off");
     crate::events::changed(&app, crate::events::Topic::Integrations);
     crate::events::changed(&app, crate::events::Topic::Session);
     Json(app.integrations.view(provider)).into_response()
@@ -1546,5 +1583,27 @@ mod tests {
         assert_eq!(login_prompt(r#"{"open":"http://link.example.com/x","code":"AB"}"#), None);
         assert_eq!(login_prompt(r#"{"open":"https://link.example.com/x","code":"<script>"}"#), None);
         assert_eq!(either(&["Deezer", "Qobuz", "Tidal"]), "Deezer, Qobuz or Tidal");
+    }
+
+    /// As with the outside downloader (#225): the reason is the latest line that says
+    /// why, never a timing or progress line, with anything secret hidden.
+    #[tokio::test]
+    async fn a_failed_run_names_the_line_that_says_why() {
+        let script = "echo 'error: track not available token=fake-secret-value'; echo 'Downloading 3/12'; \
+                      echo 'Elapsed time for this download loop: 5s' >&2; exit 1";
+        let args = ["-c".to_owned(), script.to_owned()];
+        let ran = run("sh", &args, Provider::Deezer, None, None, Duration::from_secs(10), &|_| {}).await;
+        assert_eq!(ran.said.as_deref(), Some("error: track not available token=<hidden>"));
+        let reason = stopped(Provider::Deezer, &ran.status, ran.said.as_deref());
+        assert_eq!(reason, "Deezer stopped (exit 1). Last line: error: track not available token=<hidden>");
+        assert_eq!(
+            crate::external::missed_line("Deezer", Some(&reason), None),
+            "Deezer: error: track not available token=<hidden>"
+        );
+
+        let quiet = ["-c".to_owned(), "echo 'Elapsed time: 5s'; exit 1".to_owned()];
+        let ran = run("sh", &quiet, Provider::Deezer, None, None, Duration::from_secs(10), &|_| {}).await;
+        assert_eq!(ran.said, None);
+        assert_eq!(stopped(Provider::Deezer, &ran.status, None), "Deezer stopped (exit 1).");
     }
 }

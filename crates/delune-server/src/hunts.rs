@@ -535,6 +535,28 @@ async fn fill_tracklist(app: &AppState, hunt: &Hunt) -> Hunt {
         .unwrap_or_else(|| hunt.clone())
 }
 
+/// `hunt` matched to its album on Deezer, looking it up when it isn't yet (filling the
+/// tracklist too when it has none), so the integrations get the links and codes they
+/// fetch by. Unchanged when Deezer doesn't know it.
+async fn identified(app: &AppState, hunt: &Hunt) -> Hunt {
+    if hunt.deezer_id.is_some() {
+        return hunt.clone();
+    }
+    let filled = fill_tracklist(app, hunt).await;
+    if filled.deezer_id.is_some() {
+        return filled;
+    }
+    // It had a tracklist already, so fill_tracklist didn't ask.
+    let Some((id, year, cover)) = deezer_album(app, &hunt.artist, &hunt.album).await else { return filled };
+    app.hunts
+        .update(&hunt.id, |h| {
+            h.deezer_id = Some(id);
+            h.year = h.year.or(year);
+            h.cover = h.cover.clone().or_else(|| crate::artwork::safe_cover(cover.as_deref()));
+        })
+        .unwrap_or(filled)
+}
+
 /// The searches a hunt makes, best first ([`album_queries`]). A search holding a
 /// phrase Soulseek won't search for is made without it, when enough is left.
 fn hunt_queries(hunt: &Hunt, excluded: impl Fn(&str) -> Option<String>) -> Vec<String> {
@@ -873,6 +895,8 @@ async fn to_integrations(app: &AppState, id: &str, pickable: bool, open_mode: bo
     if !claimed {
         return false;
     }
+    // As by hand: an album delune can identify still reaches them.
+    let hunt = identified(app, &hunt).await;
     let meta = fetch_metadata(app, &hunt).await;
     start_integrations(app, id, providers, meta).is_some()
 }
@@ -2095,7 +2119,7 @@ pub async fn integration(
     };
     // By hand it may go again; the integrations won't go by themselves afterwards.
     app.hunts.update(&id, |h| h.integrations_tried = true);
-    let hunt = if hunt.deezer_id.is_none() { fill_tracklist(&app, &hunt).await } else { hunt };
+    let hunt = identified(&app, &hunt).await;
     let meta = fetch_metadata(&app, &hunt).await;
     tracing::info!(%id, by = %user.username, provider = crate::integrations::slug(provider), "fetching with an integration by hand");
     match start_integrations(&app, &id, vec![provider], meta) {
