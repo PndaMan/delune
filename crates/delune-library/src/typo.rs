@@ -79,7 +79,6 @@ const NUMERALS: &[&str] = &[
 
 /// Compatibility forms folded as NFKC folds them, for the ones album names use for
 /// numbers: full-width letters and digits ("３"), and the Roman numeral signs ("Ⅲ", "ⅻ").
-#[allow(dead_code)] // Used by the fix that follows.
 fn compatible(album: &str) -> String {
     const ROMAN: [&str; 12] = ["i", "ii", "iii", "iv", "v", "vi", "vii", "viii", "ix", "x", "xi", "xii"];
     let mut out = String::new();
@@ -105,7 +104,7 @@ fn compatible(album: &str) -> String {
 
 /// The edition words and numbers in an album name.
 fn markers(album: &str) -> BTreeSet<String> {
-    album
+    compatible(album)
         .to_lowercase()
         .split(|c: char| !c.is_alphanumeric())
         .filter(|w| !w.is_empty() && (MARKERS.contains(w) || NUMERALS.contains(w) || w.chars().any(char::is_numeric)))
@@ -114,14 +113,12 @@ fn markers(album: &str) -> BTreeSet<String> {
 }
 
 /// The words of an album name, folded as its key is.
-#[allow(dead_code)] // Used by the fix that follows.
 fn words(album: &str) -> Vec<String> {
     compatible(album).split_whitespace().map(album_key).filter(|w| !w.is_empty()).collect()
 }
 
 /// Whether `a` and `b` are one word's singular and plural: "song"/"songs",
 /// "box"/"boxes", "city"/"cities", "man"/"men".
-#[allow(dead_code)] // Used by the fix that follows.
 fn plural(a: &str, b: &str) -> bool {
     let (one, many) = if a.len() <= b.len() { (a, b) } else { (b, a) };
     let swaps = [("man", "men"), ("oo", "ee"), ("ouse", "ice")];
@@ -138,7 +135,6 @@ fn plural(a: &str, b: &str) -> bool {
 }
 
 /// Whether the two names differ only in one word being the other's plural.
-#[allow(dead_code)] // Used by the fix that follows.
 pub(crate) fn only_plural(album: &str, odd: &str) -> bool {
     let (a, b) = (words(album), words(odd));
     let differ: Vec<(&String, &String)> = a.iter().zip(&b).filter(|(x, y)| x != y).collect();
@@ -178,7 +174,8 @@ pub fn misspelt(album: &str, odd: &str) -> bool {
         return false;
     }
     // A plural is another word, not a slip: "Hollow Man" and "Hollow Men" are two albums.
-    a == b || (a.chars().count().min(b.chars().count()) >= SHORTEST && distance(&a, &b) <= 1)
+    a == b
+        || (a.chars().count().min(b.chars().count()) >= SHORTEST && distance(&a, &b) <= 1 && !only_plural(album, odd))
 }
 
 fn first(read: &Read, field: Field) -> Option<&str> {
@@ -311,7 +308,7 @@ impl Album {
 /// album itself isn't taken, unless the folder is named for the album (`named`); one
 /// held by a track that doesn't fit the album's numbering never is.
 #[must_use]
-pub fn misspellings(members: &[(PathBuf, Read)], others: &[&(PathBuf, Identity)]) -> BTreeSet<PathBuf> {
+pub fn misspellings(members: &[(PathBuf, Read)], others: &[&(PathBuf, Identity)], named: bool) -> BTreeSet<PathBuf> {
     let mut out = BTreeSet::new();
     let Some(album) = Album::of(members) else { return out };
     if album.size < 2 {
@@ -325,7 +322,7 @@ pub fn misspellings(members: &[(PathBuf, Read)], others: &[&(PathBuf, Identity)]
     }
     let mut taken = album.taken.clone();
     for (name, paths) in groups {
-        if paths.len() >= album.size || !misspelt(&album.name, &name) {
+        if (paths.len() >= album.size && !named) || !misspelt(&album.name, &name) {
             continue;
         }
         let mut trial = taken.clone();
