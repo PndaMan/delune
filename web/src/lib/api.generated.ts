@@ -386,6 +386,8 @@ export type ConversationSummary = { username: string; last: ChatMessage | null; 
 
 export type CoverProblem = "missing" | "small"
 
+export type CredentialKind = "line" | "lines" | "sign-in"
+
 export type DiagnosticCheck = {
   id: string
   /**
@@ -570,6 +572,16 @@ export type DownloadJob = {
    * The library album its tracks join, when it was started to fill one in.
    */
   target_album: TargetAlbum | null
+  /**
+   * Someone asked to import it while a library fix held the library: it goes in as
+   * soon as the fix is done. Still `ready` until then.
+   */
+  import_queued: boolean
+  /**
+   * Why the last import that waited for a library fix didn't go in, until someone
+   * taps Import again.
+   */
+  import_error: string | null
 }
 
 export type DownloadJobRequest = {
@@ -978,6 +990,17 @@ export type Hunt = {
    */
   fallback_tried: boolean
   /**
+   * The integrations were handed this hunt by themselves (or by hand): each service
+   * only once.
+   */
+  integrations_tried: boolean
+  /**
+   * Services that haven't really had this hunt yet: over today's limit when it was
+   * handed over, skipped or refused by their turn, or cut off by a restart. The hunt
+   * keeps waiting and goes to them once they're usable again.
+   */
+  integrations_waiting: Array<Provider>
+  /**
    * The copies that were on offer when the outside downloader took over. They go
    * back to `options` (and the hunt back to `needs-pick`) if its fetch fails.
    */
@@ -1079,7 +1102,125 @@ export type HuntTrack = { disc: number; position: number; title: string; duratio
 
 export type HuntVia = "soulseek" | "external"
 
-export type ImportResult = { imported: number; folder: string; scan_started: boolean }
+export type ImportResult = {
+  imported: number
+  folder: string
+  scan_started: boolean
+  /**
+   * Answered `202`: nothing is in yet. A library fix holds the library, and the
+   * download goes in once it's done (the job's `import_queued`).
+   */
+  queued: boolean
+}
+
+export type Integration = {
+  provider: Provider
+  /**
+   * Such as "Deezer".
+   */
+  name: string
+  /**
+   * Switched on when an admin connects it, or turns it back on. Off by default, and
+   * off again once disconnected.
+   */
+  enabled: boolean
+  state: IntegrationState
+  /**
+   * A login is saved (and still opens).
+   */
+  credential_set: boolean
+  /**
+   * Who the last check found.
+   */
+  account: IntegrationAccount | null
+  /**
+   * Unix seconds of the last check.
+   */
+  checked_at: number | null
+  /**
+   * What went wrong last, in a line: a failed check, a refused login.
+   */
+  last_error: string | null
+  credential_kind: CredentialKind
+  /**
+   * The downloader program.
+   */
+  program: string
+  args: IntegrationArgs
+  /**
+   * Fetches allowed a day for this service, across everyone.
+   */
+  per_day: number
+  /**
+   * Fetches started today.
+   */
+  used_today: number
+  /**
+   * Its place among the integrations, from 1. Soulseek always comes before them all.
+   */
+  position: number
+  /**
+   * Enabled and connected: hunts use it, in `position` order.
+   */
+  in_use: boolean
+}
+
+export type IntegrationAccount = {
+  /**
+   * What the service calls the account.
+   */
+  account: string
+  /**
+   * Such as "Premium"; none when the downloader didn't say.
+   */
+  plan: string | null
+  /**
+   * Whether the plan streams lossless; none when the downloader didn't say.
+   */
+  lossless: boolean | null
+}
+
+export type IntegrationArgs = {
+  check: Array<string>
+  fetch: Array<string>
+  /**
+   * Empty for services without a "Sign in with" flow.
+   */
+  login: Array<string>
+}
+
+export type IntegrationDownloader = {
+  provider: Provider
+  /**
+   * As in "Fetch with {name}".
+   */
+  name: string
+}
+
+export type IntegrationLogin = {
+  state: LoginState
+  /**
+   * The page to open, from the service.
+   */
+  open: string | null
+  /**
+   * The code to enter there.
+   */
+  code: string | null
+  error: string | null
+}
+
+export type IntegrationOrder = { order: Array<Provider> }
+
+export type IntegrationState = "not-connected" | "connected" | "needs-reconnect"
+
+export type IntegrationUpdate = {
+  enabled: boolean | null
+  program: string | null
+  args: IntegrationArgs | null
+  per_day: number | null
+  credential: string | null
+}
 
 export type Invite = {
   username: string
@@ -1430,6 +1571,8 @@ export type LoginRequest = {
   token: boolean
 }
 
+export type LoginState = "idle" | "waiting" | "done" | "failed"
+
 export type MatchedBy = "barcode" | "isrc" | "name"
 
 export type Me = {
@@ -1472,6 +1615,11 @@ export type Me = {
    * (`POST /api/v1/hunts/{id}/external`); none for everyone else or when none is set up.
    */
   external: ExternalDownloader | null
+  /**
+   * Integrations switched on and connected, in the order hunts try them, for people
+   * who may fetch with them (`POST /api/v1/hunts/{id}/integrations/{provider}`).
+   */
+  integrations: Array<IntegrationDownloader>
 }
 
 export type MemberDefaults = {

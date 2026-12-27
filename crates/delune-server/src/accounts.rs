@@ -382,6 +382,12 @@ impl Accounts {
         }
     }
 
+    /// Forget someone, as when Navidrome no longer has them, for tests.
+    #[cfg(test)]
+    pub(crate) fn forget_person(&self, username: &str) -> bool {
+        self.forget(username)
+    }
+
     /// Everything delune would save about accounts, for tests.
     #[cfg(test)]
     pub(crate) fn stored_json(&self) -> String {
@@ -854,6 +860,7 @@ fn me(app: &AppState, user: &CurrentUser, token: Option<String>) -> Me {
         avatar: profile.avatar.map(|(_, version)| version),
         token,
         external: crate::external::shown_to(app, user),
+        integrations: crate::integrations::shown_to(app, user),
     }
 }
 

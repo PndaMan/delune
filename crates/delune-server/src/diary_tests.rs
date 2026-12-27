@@ -638,3 +638,33 @@ fn the_first_import_into_a_folder_is_remembered_for_good() {
             .into()
     );
 }
+
+/// An upgrade gave a song a new file name, so Navidrome knows it as a new song with no
+/// rating. The better copy took the old one's rating, which makes it the library's own
+/// (`ours`): it reaches Navidrome under the new name, though the folder is one delune
+/// imported into. A sharer's rating on the file beside it still doesn't, and once
+/// Navidrome has a rating of its own, Navidrome's wins, as everywhere else.
+#[tokio::test]
+async fn an_upgraded_songs_rating_reaches_navidrome_under_its_new_name() {
+    let w = world().await;
+    let (_, album, artist, year, _) = ALBUMS[0];
+    let folder = format!("{artist}/{album} ({year})");
+    let (upgraded, beside) = (SONGS[0], SONGS[1]);
+    let file = |s: (&str, &str, u32, &str)| format!("{folder}/{:02} - {}.flac", s.2, s.1);
+    // The old copy, under its old name, went to the trash; the new one has its 4 stars.
+    flac(&w.library.join(file(upgraded)), upgraded.1, upgraded.2, Some("4"));
+    flac(&w.library.join(file(beside)), beside.1, beside.2, Some("1"));
+    w.app.diaries.imported_into([folder.clone()]);
+    w.app.diaries.rated_by_us([file(upgraded)]);
+
+    sync_files(&w.app).await.unwrap();
+    sync_files(&w.app).await.unwrap();
+    assert_eq!(w.sent(), [("ada".into(), upgraded.0.into(), 4)], "the library's own rating, once, as Ada");
+    assert_eq!(delune_library::rating::read(&w.library.join(file(beside))).unwrap(), Some(1));
+
+    // Rated again in Navidrome: the file follows, and nothing goes back.
+    w.rate("ada", upgraded.0, 2);
+    sync_files(&w.app).await.unwrap();
+    assert_eq!(delune_library::rating::read(&w.library.join(file(upgraded))).unwrap(), Some(2));
+    assert_eq!(w.sent().len(), 1);
+}

@@ -1,4 +1,4 @@
-import type { AttemptOutcome, HuntAttempt } from "@/lib/api.generated"
+import type { AttemptOutcome, HuntAttempt, IntegrationDownloader, Provider } from "@/lib/api.generated"
 import {
   type Hunt,
   type HuntViewer,
@@ -37,6 +37,8 @@ export type MenuItem =
   | { kind: "fetch"; name: string }
   /** The downloader, once it has missed. */
   | { kind: "fetch-again"; name: string }
+  /** One integration by hand: "Fetch with Deezer". */
+  | { kind: "fetch-with"; provider: Provider; name: string }
   | { kind: "find-on-soulseek" }
   | { kind: "get-lossy" }
   /** Turn down a free copy. */
@@ -69,7 +71,13 @@ export const failedAttempts = (hunt: Hunt) =>
  * reason line, and the copies it tried, grouped by why. `fetchWith` is the downloader this person
  * may use (`fetchWithName`); `refused` is why a tap here didn't go.
  */
-export function huntPlan(hunt: Hunt, me: PlanViewer, fetchWith: string | null, refused?: string | null): HuntPlan {
+export function huntPlan(
+  hunt: Hunt,
+  me: PlanViewer,
+  fetchWith: string | null,
+  refused?: string | null,
+  integrations: readonly IntegrationDownloader[] = [],
+): HuntPlan {
   const controls = huntControls(me, hunt)
   const placeholder = hunt.id.startsWith("starting:")
   const offer = mayGetFree(me, hunt) ? hunt.free_offer : null
@@ -90,6 +98,8 @@ export function huntPlan(hunt: Hunt, me: PlanViewer, fetchWith: string | null, r
   if (controls.retry && primary.kind !== "search-again" && !placeholder) menu.push({ kind: "search-again" })
   if (downloader && primary.kind !== "fetch" && !placeholder)
     menu.push(missed ? { kind: "fetch-again", name: downloader } : { kind: "fetch", name: downloader })
+  if (canFetch(hunt) && !placeholder && !hunt.only_missing)
+    for (const i of integrations) menu.push({ kind: "fetch-with", provider: i.provider, name: i.name })
   if (controls.findByHand) menu.push({ kind: "find-on-soulseek" })
   if (controls.anyway && primary.kind !== "get-lossy") menu.push({ kind: "get-lossy" })
   if (offer) menu.push({ kind: "not-now" })

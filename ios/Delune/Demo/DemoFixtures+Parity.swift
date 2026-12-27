@@ -40,7 +40,43 @@ extension DemoFixtures {
             },
             parityRoute("POST", "/external/test") { _ in .ok(ExternalTest(ok: true, line: "2026.11.02")) },
             parityRoute("POST", "/external/fetch") { _ in .ok(downloads[0]) },
+            parityRoute("GET", "/integrations") { _ in .ok(demoIntegrations) },
+            parityRoute("PUT", "/integrations/order") { _ in .ok(demoIntegrations) },
+            parityRoute("PUT", "/integrations/:provider") { request in demoIntegration(request) },
+            parityRoute("POST", "/integrations/:provider/check") { request in demoIntegration(request) },
+            parityRoute("DELETE", "/integrations/:provider/credential") { request in demoIntegration(request) },
+            parityRoute("POST", "/integrations/:provider/login") { _ in .ok(demoTidalLogin) },
+            parityRoute("GET", "/integrations/:provider/login") { _ in .ok(demoTidalLogin) },
         ]
+    }
+
+    /// Settings → Integrations in the demo: Deezer connected (a made-up account), the rest not yet.
+    static let demoIntegrations: [Integration] = {
+        func service(_ provider: String, _ name: String, _ position: Int, kind: String = "line") -> Integration {
+            Integration(provider: provider, name: name, enabled: false, state: "not-connected", credentialSet: false,
+                        credentialKind: kind, program: "/opt/delune-rip/delune-rip",
+                        args: IntegrationArgs(check: ["check", "{provider}"], fetch: ["fetch", provider, "--out", "{output}"]),
+                        perDay: 20, usedToday: 0, position: position, inUse: false)
+        }
+        var deezer = service("deezer", "Deezer", 1)
+        deezer.enabled = true
+        deezer.state = "connected"
+        deezer.credentialSet = true
+        deezer.account = IntegrationAccount(account: "demo-listener", plan: "Premium", lossless: true)
+        deezer.usedToday = 3
+        deezer.inUse = true
+        return [deezer, service("qobuz", "Qobuz", 2), service("tidal", "Tidal", 3, kind: "sign-in"),
+                service("youtube-music", "YouTube Music", 4, kind: "lines")]
+    }()
+
+    static let demoTidalLogin = IntegrationLogin(state: "waiting", open: "https://link.tidal.com/DEMO1", code: "DEMO1")
+
+    private static func demoIntegration(_ request: DemoRequest) -> Response {
+        let provider = request.segments.dropFirst().first
+        guard let found = demoIntegrations.first(where: { $0.provider == provider }) else {
+            return .failure(404, "not-an-integration", "That isn't an integration.")
+        }
+        return .ok(found)
     }
 
     /// Words written for the demo.

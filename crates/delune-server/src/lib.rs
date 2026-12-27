@@ -35,6 +35,9 @@ pub mod gaps;
 #[cfg(test)]
 mod gaps_tests;
 pub mod hunts;
+pub mod integrations;
+#[cfg(test)]
+mod integrations_tests;
 pub mod lastfm;
 pub mod library;
 pub mod library_checks;
@@ -107,7 +110,7 @@ use axum::{
     routing::{delete, get, patch, post, put},
 };
 use delune_core::{
-    Provider, ProviderRole, SourcePolicy,
+    Provider, ProviderRole,
     api::{Health, HealthStatus, SoulseekState, SoulseekStatus},
 };
 use delune_resolve::{EntityKind, Parsed, classify};
@@ -196,6 +199,8 @@ pub struct AppState {
     pub db: Arc<store::Database>,
     /// A program people who manage delune may point it at for other sources.
     pub external: Arc<external::External>,
+    /// Deezer, Qobuz, Tidal and YouTube Music through the downloader program, with sealed logins.
+    pub integrations: Arc<integrations::Integrations>,
     /// For looking things up about artists, albums and songs.
     pub music_http: reqwest::Client,
     /// What changed, for clients watching `/api/v1/events`.
@@ -272,6 +277,7 @@ impl Default for AppState {
             requests: Arc::default(),
             db: Arc::default(),
             external: Arc::default(),
+            integrations: Arc::default(),
             changes: Arc::default(),
             music_http: music::http_client(),
             nat: Arc::default(),
@@ -323,6 +329,7 @@ impl AppState {
         let digests = Arc::new(digest::Digests::open(&db));
         let requests = Arc::new(requests::Requests::open(&db));
         let external = Arc::new(external::External::open(&db, &config.data_dir));
+        let integrations = Arc::new(integrations::Integrations::open(&db, &config.data_dir));
         let favourites = Arc::new(favourites::Favourites::open(&db));
         let bandcamp = Arc::new(bandcamp::Bandcamp::open(&db));
         let soundcloud = Arc::new(soundcloud::SoundCloud::open(&db));
@@ -375,6 +382,7 @@ impl AppState {
             speeds: Arc::default(),
             requests,
             external,
+            integrations,
             favourites,
             bandcamp,
             soundcloud,
@@ -504,6 +512,7 @@ pub fn router(state: AppState) -> Router {
         .route("/api/v1/hunts/{id}/pick", post(hunts::pick))
         .route("/api/v1/hunts/{id}/retry", post(hunts::retry))
         .route("/api/v1/hunts/{id}/external", post(hunts::external))
+        .route("/api/v1/hunts/{id}/integrations/{provider}", post(hunts::integration))
         .route("/api/v1/hunts/{id}/free", post(hunts::get_free).delete(hunts::decline_free))
         .route("/api/v1/explore", get(explore::explore))
         .route("/api/v1/explore/refresh", post(explore::refresh))
@@ -628,6 +637,12 @@ pub fn router(state: AppState) -> Router {
         .route("/api/v1/external", get(external::settings).put(external::update))
         .route("/api/v1/external/fetch", post(external::fetch))
         .route("/api/v1/external/test", post(external::test))
+        .route("/api/v1/integrations", get(integrations::list))
+        .route("/api/v1/integrations/order", put(integrations::order))
+        .route("/api/v1/integrations/{provider}", put(integrations::update))
+        .route("/api/v1/integrations/{provider}/credential", delete(integrations::disconnect))
+        .route("/api/v1/integrations/{provider}/check", post(integrations::check_route))
+        .route("/api/v1/integrations/{provider}/login", get(integrations::login_poll).post(integrations::login))
         .route("/api/v1/diagnostics", get(diagnostics::diagnostics))
         .route(
             "/api/v1/reports",
@@ -743,9 +758,9 @@ pub struct SourceInfo {
         (status = 401, description = "Signed out", body = delune_core::api::ApiError),
     ),
 )]
-async fn sources() -> Json<Vec<SourceInfo>> {
-    // Settings persistence lands with the database; until then, the default policy.
-    let order = SourcePolicy::default().search_order();
+async fn sources(State(app): State<AppState>) -> Json<Vec<SourceInfo>> {
+    // The saved policy: Soulseek, then the integrations switched on and connected.
+    let order = app.integrations.policy().search_order();
     Json(
         Provider::ALL
             .into_iter()
@@ -1191,6 +1206,8 @@ mod tests {
             finding_another: false,
             last_line: None,
             target_album: None,
+            import_queued: false,
+            import_error: None,
         };
         requests::job_changed(&state, &job);
         let (_, body) = call("GET", "/api/v1/requests", &sam, None).await;

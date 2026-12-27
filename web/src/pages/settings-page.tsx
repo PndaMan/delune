@@ -5,6 +5,7 @@ import {
   ArrowDown,
   ArrowDownToLine,
   ArrowUp,
+  AudioLines,
   Bell,
   Camera,
   ChevronLeft,
@@ -50,6 +51,7 @@ import { UnplayedPanel } from "@/components/unplayed-panel"
 import { BandcampGroup } from "@/components/bandcamp"
 import { ConnectionsForm } from "@/components/connections-form"
 import { ExternalSourcePanel } from "@/components/external-source"
+import { IntegrationsPanel } from "@/components/integrations"
 import { NamingEditor } from "@/components/naming-editor"
 import { ConcertCityRow, UpgradesPanel } from "@/components/watch-rows"
 import { InviteDialog, ResetPasswordDialog } from "@/components/password-dialog"
@@ -134,6 +136,7 @@ const PANELS: Record<SettingsGroupId, { icon: typeof UserRound; panel: () => Rea
   notifications: { icon: Bell, panel: () => <AlertsPanel /> },
   appearance: { icon: Palette, panel: () => <AppearancePicker /> },
   unplayed: { icon: MoonStar, panel: () => <UnplayedPanel /> },
+  integrations: { icon: AudioLines, panel: () => <IntegrationsGroup /> },
   sources: { icon: Globe, panel: () => <OtherSourcesGroup /> },
   automation: { icon: Cog, panel: () => <AutomationSettingsPanel /> },
   library: { icon: Library, panel: () => <LibraryGroup /> },
@@ -388,11 +391,33 @@ function ConnectionsGroup() {
   )
 }
 
+/** Deezer, Qobuz, Tidal and YouTube Music with your own account, after Soulseek. */
+function IntegrationsGroup() {
+  return (
+    <div className="space-y-section">
+      <Part
+        title="Where delune looks"
+        hint="In order. Soulseek is always searched first; a service is used once it's connected and switched on. Albums Soulseek doesn't have are fetched through your downloader program and wait in Review."
+      >
+        <IntegrationsPanel />
+      </Part>
+    </div>
+  )
+}
+
 function OtherSourcesGroup() {
   return (
     <div className="space-y-section">
-      <Part title="Where delune looks" hint="In order. Soulseek always comes first.">
-        <Sources />
+      <Part title="Where delune looks" hint="Soulseek is always searched first, then the services you connect.">
+        <Link
+          to="/settings/$section"
+          params={{ section: "integrations" }}
+          className="flex min-h-hit items-center gap-4 border-y px-1 py-3 type-body outline-none hover:bg-muted/40 focus-visible:ring-2 focus-visible:ring-ring"
+        >
+          <AudioLines className="size-4 text-muted-foreground" />
+          <span className="flex-1">Integrations</span>
+          <ChevronRight className="size-4 text-muted-foreground" />
+        </Link>
       </Part>
       <Part title="Fetch with your own downloader" hint="For links delune can't fetch itself. Off by default.">
         <ExternalSourcePanel />
@@ -408,33 +433,6 @@ function Part({ title, hint, children }: { title: string; hint?: string; childre
       {hint && <p className="mt-0.5 mb-4 max-w-[62ch] type-footnote text-muted-foreground">{hint}</p>}
       {children}
     </section>
-  )
-}
-
-function Sources() {
-  const sources = useQuery({ queryKey: ["sources"], queryFn: ({ signal }) => api.sources(signal) })
-  if (sources.isError) return <LoadFailed error={sources.error} retry={() => void sources.refetch()} />
-  if (!sources.data) return <SkeletonRows count={3} art="none" className="border-y" />
-  const ordered = [...sources.data].sort((a, b) => (a.order ?? 99) - (b.order ?? 99))
-
-  return (
-    <ol className="divide-y border-y">
-      {ordered.map((s) => (
-        <li key={s.provider} className="flex min-h-hit items-center gap-4 py-3">
-          <span className={cn("w-5 type-body tabular-nums", s.enabled ? "text-foreground" : "text-tertiary-foreground")}>
-            {s.order ?? ""}
-          </span>
-          <span className={cn("flex-1 type-body", !s.enabled && "text-muted-foreground")}>{s.name}</span>
-          {s.role === "peer-to-peer" ? (
-            <span className="flex items-center gap-2 type-footnote text-q-lossless">
-              <Lock className="size-3.5" /> Always searched first
-            </span>
-          ) : (
-            <span className="type-footnote text-muted-foreground">Off, not available yet</span>
-          )}
-        </li>
-      ))}
-    </ol>
   )
 }
 

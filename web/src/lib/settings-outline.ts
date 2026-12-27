@@ -28,6 +28,7 @@ export const SETTINGS_GROUPS = [
   { id: "appearance", section: "you", title: "Appearance", needs: anyone },
   // Everyone else has it in Library.
   { id: "unplayed", section: "you", title: "Never played", needs: (p: Permissions) => !managesLibrary(p) },
+  { id: "integrations", section: "music", title: "Integrations", needs: (p: Permissions) => p.settings },
   { id: "sources", section: "music", title: "Other sources", needs: (p: Permissions) => p.settings },
   { id: "automation", section: "music", title: "Automation", needs: (p: Permissions) => p.settings },
   { id: "library", section: "library", title: "Library", needs: managesLibrary },

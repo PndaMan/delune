@@ -11,7 +11,8 @@ extension SettingsRoute {
         switch self {
         case .people, .person, .memberDefaults:
             return can.people
-        case .sharing, .transfers, .automation, .library, .connections, .sources, .services, .health, .naming:
+        case .sharing, .transfers, .automation, .library, .connections, .sources, .integrations, .services, .health,
+             .naming:
             return can.settings
         case .soulseek:
             return can.soulseek

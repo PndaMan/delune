@@ -90,6 +90,17 @@ impl Jobs {
         self.list.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
+    /// Wait for the library to be free of fixes (and imports, which take the same turn),
+    /// and hold it until this is dropped.
+    pub(crate) async fn turn(&self) -> tokio::sync::MutexGuard<'_, ()> {
+        self.writes.lock().await
+    }
+
+    /// The library's turn if nothing holds it now.
+    pub(crate) fn try_turn(&self) -> Option<tokio::sync::MutexGuard<'_, ()>> {
+        self.writes.try_lock().ok()
+    }
+
     fn update(&self, id: &str, change: impl FnOnce(&mut LibraryJob)) {
         if let Some(entry) = self.lock().iter_mut().find(|e| e.job.id == id) {
             change(&mut entry.job);

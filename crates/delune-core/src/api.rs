@@ -477,6 +477,10 @@ pub struct ImportResult {
     pub imported: u32,
     pub folder: String,
     pub scan_started: bool,
+    /// Answered `202`: nothing is in yet. A library fix holds the library, and the
+    /// download goes in once it's done (the job's `import_queued`).
+    #[serde(default)]
+    pub queued: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -562,6 +566,14 @@ pub struct DownloadJob {
     /// The library album its tracks join, when it was started to fill one in.
     #[serde(default)]
     pub target_album: Option<TargetAlbum>,
+    /// Someone asked to import it while a library fix held the library: it goes in as
+    /// soon as the fix is done. Still `ready` until then.
+    #[serde(default)]
+    pub import_queued: bool,
+    /// Why the last import that waited for a library fix didn't go in, until someone
+    /// taps Import again.
+    #[serde(default)]
+    pub import_error: Option<String>,
 }
 
 impl DownloadJob {
@@ -1301,6 +1313,10 @@ pub struct Me {
     /// (`POST /api/v1/hunts/{id}/external`); none for everyone else or when none is set up.
     #[serde(default)]
     pub external: Option<ExternalDownloader>,
+    /// Integrations switched on and connected, in the order hunts try them, for people
+    /// who may fetch with them (`POST /api/v1/hunts/{id}/integrations/{provider}`).
+    #[serde(default)]
+    pub integrations: Vec<IntegrationDownloader>,
 }
 
 /// The outside downloader as `/session` shows it to people who may use it.
@@ -2534,6 +2550,184 @@ pub struct ExternalTest {
     pub line: String,
 }
 
+/// Where an integration's login stands.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "kebab-case")]
+pub enum IntegrationState {
+    /// No login saved, or one saved that hasn't passed a check yet.
+    #[default]
+    NotConnected,
+    /// The last check passed: hunts may use it.
+    Connected,
+    /// The service refused the saved login (the downloader exited 77).
+    NeedsReconnect,
+}
+
+/// How the login is given in the apps.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "kebab-case")]
+pub enum CredentialKind {
+    /// One line, such as Deezer's `arl` cookie or Qobuz's `user_id:token`.
+    Line,
+    /// Many lines, such as a cookies.txt export.
+    Lines,
+    /// "Sign in with …" through the downloader's `login` (a link and a code), or a pasted line.
+    SignIn,
+}
+
+/// The account the downloader's last check found, as it said it.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct IntegrationAccount {
+    /// What the service calls the account.
+    pub account: String,
+    /// Such as "Premium"; none when the downloader didn't say.
+    #[serde(default)]
+    pub plan: Option<String>,
+    /// Whether the plan streams lossless; none when the downloader didn't say.
+    #[serde(default)]
+    pub lossless: Option<bool>,
+}
+
+/// An integration's downloader arguments per action. Each may hold the placeholders
+/// of the outside downloader plus `{provider}`; the login itself never goes in one.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct IntegrationArgs {
+    pub check: Vec<String>,
+    pub fetch: Vec<String>,
+    /// Empty for services without a "Sign in with" flow.
+    #[serde(default)]
+    pub login: Vec<String>,
+}
+
+/// One streaming service delune fetches from through the downloader program, with
+/// the admin's own account. The login is never sent back; `connected` and `state`
+/// say what's known about it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct Integration {
+    pub provider: Provider,
+    /// Such as "Deezer".
+    pub name: String,
+    /// Switched on when an admin connects it, or turns it back on. Off by default, and
+    /// off again once disconnected.
+    pub enabled: bool,
+    pub state: IntegrationState,
+    /// A login is saved (and still opens).
+    pub credential_set: bool,
+    /// Who the last check found.
+    pub account: Option<IntegrationAccount>,
+    /// Unix seconds of the last check.
+    pub checked_at: Option<u64>,
+    /// What went wrong last, in a line: a failed check, a refused login.
+    pub last_error: Option<String>,
+    pub credential_kind: CredentialKind,
+    /// The downloader program.
+    pub program: String,
+    pub args: IntegrationArgs,
+    /// Fetches allowed a day for this service, across everyone.
+    pub per_day: u32,
+    /// Fetches started today.
+    pub used_today: u32,
+    /// Its place among the integrations, from 1. Soulseek always comes before them all.
+    pub position: usize,
+    /// Enabled and connected: hunts use it, in `position` order.
+    pub in_use: bool,
+}
+
+/// Fetches a day for one integration, unless set otherwise.
+pub const DEFAULT_INTEGRATION_PER_DAY: u32 = 20;
+/// The most fetches a day an integration can be set to.
+pub const MAX_INTEGRATION_PER_DAY: u32 = 200;
+
+/// `PUT /api/v1/integrations/{provider}`: what to change; anything left out stays.
+/// `credential` is write-only: a new one is sealed and checked straight away, and
+/// switches the service on once it checks out (unless `enabled` is `false`); `""`
+/// removes it and switches the service off. `enabled: true` needs a login.
+#[derive(Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct IntegrationUpdate {
+    #[serde(default)]
+    pub enabled: Option<bool>,
+    #[serde(default)]
+    pub program: Option<String>,
+    #[serde(default)]
+    pub args: Option<IntegrationArgs>,
+    #[serde(default)]
+    pub per_day: Option<u32>,
+    #[serde(default)]
+    pub credential: Option<String>,
+}
+
+impl std::fmt::Debug for IntegrationUpdate {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        // Never the login itself.
+        f.debug_struct("IntegrationUpdate")
+            .field("enabled", &self.enabled)
+            .field("program", &self.program)
+            .field("args", &self.args)
+            .field("per_day", &self.per_day)
+            .field("credential", &self.credential.as_ref().map(|_| "<hidden>"))
+            .finish()
+    }
+}
+
+/// `PUT /api/v1/integrations/order`: the integrations in the order hunts try them.
+/// Soulseek is always first and isn't listed.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct IntegrationOrder {
+    pub order: Vec<Provider>,
+}
+
+/// Where a "Sign in with …" stands.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "kebab-case")]
+pub enum LoginState {
+    /// Nothing started.
+    Idle,
+    /// Waiting for the person to open the link and enter the code.
+    Waiting,
+    /// Signed in; the login is saved and was checked.
+    Done,
+    Failed,
+}
+
+/// `POST`/`GET /api/v1/integrations/{provider}/login`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct IntegrationLogin {
+    pub state: LoginState,
+    /// The page to open, from the service.
+    pub open: Option<String>,
+    /// The code to enter there.
+    pub code: Option<String>,
+    pub error: Option<String>,
+}
+
+/// An integration as `/session` shows it to people who may fetch with it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct IntegrationDownloader {
+    pub provider: Provider,
+    /// As in "Fetch with {name}".
+    pub name: String,
+}
+
 /// `GET /api/v1/automation`: what delune does on its own.
 ///
 /// Following an artist is its own switch — new releases from anyone followed always
@@ -2750,6 +2944,15 @@ pub struct Hunt {
     /// tried once.
     #[serde(default)]
     pub fallback_tried: bool,
+    /// The integrations were handed this hunt by themselves (or by hand): each service
+    /// only once.
+    #[serde(default)]
+    pub integrations_tried: bool,
+    /// Services that haven't really had this hunt yet: over today's limit when it was
+    /// handed over, skipped or refused by their turn, or cut off by a restart. The hunt
+    /// keeps waiting and goes to them once they're usable again.
+    #[serde(default)]
+    pub integrations_waiting: Vec<Provider>,
     /// The copies that were on offer when the outside downloader took over. They go
     /// back to `options` (and the hunt back to `needs-pick`) if its fetch fails.
     #[serde(default)]
@@ -4900,6 +5103,8 @@ mod tests {
             finding_another: false,
             last_line: None,
             target_album: None,
+            import_queued: false,
+            import_error: None,
         };
         job.refresh();
         assert_eq!((job.status, job.total_bytes), (JobStatus::Queued, 20));

@@ -190,6 +190,21 @@ who can't download. Subsonic only gives the signed-in user their own play counts
 delune keeps no passwords, so for now only the Navidrome account in the config has
 plays (`explore::PlaySource`); everyone else sees `needs-plays`.
 
+## Integrations
+
+Settings → Integrations connects Deezer, Qobuz, Tidal and YouTube Music with the
+admin's own account (`delune_server::integrations`). delune has no service-specific
+download code: it runs a downloader program the admin installs (by default
+`/opt/delune-rip/delune-rip`) with `check`, `fetch` and `login` argument templates, the
+login only in its environment (`DELUNE_CREDENTIAL`, `DELUNE_PROVIDER`), never in an
+argument or a log. Logins are sealed (AES-256-GCM, key in `integrations.secret`). The
+integrations switched on and connected make up the saved `SourcePolicy` (key
+`source-policy`), so `GET /api/v1/sources` and hunts both follow `search_order()`:
+Soulseek first, then the admin's order. A hunt that finds nothing usable hands its
+album to them once, one service at a time and one fetch at a time server-wide; exit 3
+moves on quietly, exit 77 marks the login for reconnecting and tells admins. The outside
+downloader goes after them, and whatever arrives waits in Review.
+
 Beside the main flow: the **wishlist** repeats searches on Soulseek's wishlist
 interval; **automation** follows artists and looks for quality upgrades; **sharing**
 indexes the library, answers searches (including from the distributed network) and

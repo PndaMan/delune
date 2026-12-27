@@ -180,7 +180,8 @@ struct HuntDetailView: View {
     /// Only what the server would take from this person: someone who may only ask sees where it is.
     private var controls: HuntControls { hunt.controls(for: app.me) }
     private var plan: HuntSheetPlan {
-        HuntSheetPlan(hunt: hunt, me: app.me, fetchWith: app.getting.fetchWith, canOpenAlbum: openAlbum != nil, job: job)
+        HuntSheetPlan(hunt: hunt, me: app.me, fetchWith: app.getting.fetchWith, integrations: app.getting.integrations,
+                      canOpenAlbum: openAlbum != nil, job: job)
     }
 
     var body: some View {
@@ -341,6 +342,7 @@ struct HuntDetailView: View {
         switch item {
         case .searchAgain: retry()
         case .fetch, .fetchAgain: fetch()
+        case .fetchWithIntegration(let service): fetch(with: service.provider)
         case .findOnSoulseek: findByHand()
         case .getLossy: showLossy()
         case .openAlbum: openTheAlbum()
@@ -371,6 +373,13 @@ struct HuntDetailView: View {
         lastTap = { fetch() }
         let hunt = hunt
         app.hunts.fetchWith(artist: hunt.artist, album: hunt.album, year: hunt.year, cover: hunt.cover)
+    }
+
+    /// "Fetch with Deezer": on its way at once; a refusal puts it back with the reason.
+    private func fetch(with provider: String) {
+        Haptics.impact()
+        lastTap = { fetch(with: provider) }
+        act { try await app.hunts.fetchWithIntegration($0, provider: provider) }
     }
 
     /// Looking again at once; a refusal puts it back with the reason.

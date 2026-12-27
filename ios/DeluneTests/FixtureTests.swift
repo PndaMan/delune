@@ -14,6 +14,17 @@ import Testing
         return try APIClient.decoder.decode(T.self, from: data)
     }
 
+    /// Settings → Integrations: the login never comes back, only that one is saved.
+    @Test func integrationsRead() throws {
+        let list = try decode([Integration].self, "integrations.json")
+        #expect(list.map(\.provider) == ["deezer", "qobuz", "tidal", "youtube-music"])
+        let deezer = try #require(list.first)
+        #expect(deezer.credentialSet && deezer.inUse && deezer.position == 1)
+        #expect(IntegrationText.state(deezer).hasPrefix("Connected as "))
+        #expect(list.first { $0.provider == "tidal" }?.credentialKind == "sign-in")
+        #expect(list.first { $0.provider == "youtube-music" }?.credentialKind == "lines")
+    }
+
     @Test func duplicatesRead() throws {
         let health = try decode(LibraryHealthReport.self, "library-health.json")
         #expect(health.checkedAt != nil)

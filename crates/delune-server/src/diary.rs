@@ -107,6 +107,10 @@ struct FileSync {
     /// came from elsewhere, so they never fill Navidrome's.
     #[serde(default)]
     imported: BTreeSet<String>,
+    /// Files (relative) in those folders whose rating is the library's own after all:
+    /// better copies that took the rating of the one they replaced.
+    #[serde(default)]
+    ours: BTreeSet<String>,
     #[serde(default)]
     last_run: u64,
 }
@@ -178,6 +182,19 @@ impl Diaries {
     #[allow(clippy::unused_self)]
     pub fn import_times(&self) -> BTreeMap<String, u64> {
         BTreeMap::new()
+    }
+
+    /// Files (relative) that took the library's own rating when they replaced a copy:
+    /// theirs may fill Navidrome's, wherever they came from.
+    pub fn rated_by_us(&self, files: impl IntoIterator<Item = String>) {
+        let files: Vec<String> = files.into_iter().filter(|f| !f.is_empty()).collect();
+        if !files.is_empty() {
+            self.with_files(|sync| sync.ours.extend(files));
+        }
+    }
+
+    pub(crate) fn ours(&self) -> BTreeSet<String> {
+        self.files.lock().unwrap_or_else(PoisonError::into_inner).ours.clone()
     }
 
     fn imported_folders(&self) -> BTreeSet<String> {
@@ -789,6 +806,7 @@ async fn sync_files_with(app: &AppState, root: &Path, client: &Client) -> Result
     let mut imported = app.diaries.imported_folders();
     imported.extend(app.downloads.list().into_iter().filter_map(|job| job.imported_to));
     imported.retain(|f| !f.is_empty());
+    let ours = app.diaries.ours();
 
     let mut paths = BTreeMap::new();
     let (mut to_navidrome, mut to_files) = (0u32, 0u32);
@@ -798,7 +816,7 @@ async fn sync_files_with(app: &AppState, root: &Path, client: &Client) -> Result
         let file = &files[*index];
         paths.insert(song.id.clone(), file.relative.clone());
         match step(rating(song.user_rating), file.rating) {
-            Step::FillNavidrome(_) if in_folders(&file.relative, &imported) => {}
+            Step::FillNavidrome(_) if in_folders(&file.relative, &imported) && !ours.contains(&file.relative) => {}
             Step::FillNavidrome(stars) => match client.set_rating(&song.id, stars).await {
                 Ok(()) => to_navidrome += 1,
                 Err(error) => tracing::debug!(%error, song = %song.id, "couldn't give Navidrome a file's rating"),

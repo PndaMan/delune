@@ -1,0 +1,151 @@
+[
+  {
+    "account": {
+      "account": "fake-deezer-user",
+      "lossless": true,
+      "plan": "Premium"
+    },
+    "args": {
+      "check": [
+        "check",
+        "{provider}"
+      ],
+      "fetch": [
+        "fetch",
+        "deezer",
+        "--url",
+        "{deezer_url}",
+        "--out",
+        "{output}"
+      ],
+      "login": []
+    },
+    "checked_at": 1798329600,
+    "credential_kind": "line",
+    "credential_set": true,
+    "enabled": true,
+    "in_use": true,
+    "last_error": null,
+    "name": "Deezer",
+    "per_day": 20,
+    "position": 1,
+    "program": "/opt/delune-rip/delune-rip",
+    "provider": "deezer",
+    "state": "connected",
+    "used_today": 0
+  },
+  {
+    "account": null,
+    "args": {
+      "check": [
+        "check",
+        "{provider}"
+      ],
+      "fetch": [
+        "fetch",
+        "{provider}",
+        "--artist",
+        "{artist}",
+        "--album",
+        "{album}",
+        "--upc",
+        "{upc}",
+        "--tracks",
+        "{track_count}",
+        "--out",
+        "{output}"
+      ],
+      "login": []
+    },
+    "checked_at": null,
+    "credential_kind": "line",
+    "credential_set": false,
+    "enabled": false,
+    "in_use": false,
+    "last_error": null,
+    "name": "Qobuz",
+    "per_day": 20,
+    "position": 2,
+    "program": "/opt/delune-rip/delune-rip",
+    "provider": "qobuz",
+    "state": "not-connected",
+    "used_today": 0
+  },
+  {
+    "account": null,
+    "args": {
+      "check": [
+        "check",
+        "{provider}"
+      ],
+      "fetch": [
+        "fetch",
+        "{provider}",
+        "--artist",
+        "{artist}",
+        "--album",
+        "{album}",
+        "--upc",
+        "{upc}",
+        "--tracks",
+        "{track_count}",
+        "--out",
+        "{output}"
+      ],
+      "login": [
+        "login",
+        "{provider}"
+      ]
+    },
+    "checked_at": null,
+    "credential_kind": "sign-in",
+    "credential_set": false,
+    "enabled": false,
+    "in_use": false,
+    "last_error": null,
+    "name": "Tidal",
+    "per_day": 20,
+    "position": 3,
+    "program": "/opt/delune-rip/delune-rip",
+    "provider": "tidal",
+    "state": "not-connected",
+    "used_today": 0
+  },
+  {
+    "account": null,
+    "args": {
+      "check": [
+        "check",
+        "{provider}"
+      ],
+      "fetch": [
+        "fetch",
+        "{provider}",
+        "--artist",
+        "{artist}",
+        "--album",
+        "{album}",
+        "--upc",
+        "{upc}",
+        "--tracks",
+        "{track_count}",
+        "--out",
+        "{output}"
+      ],
+      "login": []
+    },
+    "checked_at": null,
+    "credential_kind": "lines",
+    "credential_set": false,
+    "enabled": false,
+    "in_use": false,
+    "last_error": null,
+    "name": "YouTube Music",
+    "per_day": 20,
+    "position": 4,
+    "program": "/opt/delune-rip/delune-rip",
+    "provider": "youtube-music",
+    "state": "not-connected",
+    "used_today": 0
+  }
+]

@@ -178,6 +178,7 @@ enum Destination: Equatable, Sendable {
         case "server": .server
         case "connections": .connections
         case "sources": .sources
+        case "integrations": .integrations
         case "services": .services
         case "health": .health
         // The library check is the Library page now.
@@ -586,6 +587,9 @@ final class Router {
         case .services:
             go(.settings)
             SettingsNavigation.shared.path = NavigationPath([SettingsRoute.services])
+        case .integrations:
+            go(.settings)
+            SettingsNavigation.shared.path = NavigationPath([SettingsRoute.integrations])
         case .accountLinked, .otherSources, .healthOffline:
             go(.settings)
             let route: SettingsRoute = switch screen {

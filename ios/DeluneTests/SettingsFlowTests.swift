@@ -84,7 +84,7 @@ private func me(_ permissions: Permissions, admin: Bool = false, mode: AuthMode 
         let rows = SettingsOutline.groups(for: admin).map { "\($0.title): " + $0.rows.map(\.title).joined(separator: ", ") }
         #expect(rows == [
             "You: Account, Linked accounts, Notifications, Appearance, Devices",
-            "Getting music: Other sources, Automation",
+            "Getting music: Integrations, Other sources, Automation",
             "Library: Library, Imports",
             "Soulseek: Sharing, Downloads",
             "Server: People, Connections, Services, Health",

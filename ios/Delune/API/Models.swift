@@ -113,6 +113,8 @@ struct Me: Codable, Sendable, Equatable {
     var token: String?
     /// The outside downloader, for people who may fetch with it. Older servers leave it out.
     var external: ExternalDownloader? = nil
+    /// Integrations switched on and connected, in order ("Fetch with Deezer"). Older servers leave it out.
+    var integrations: [IntegrationDownloader]? = nil
 }
 
 /// The server's outside downloader, as `/session` shows it (`Fetch with <name>`).
@@ -424,6 +426,10 @@ struct DownloadJob: Codable, Sendable, Identifiable, Equatable, Hashable {
     var error: String?
     /// The album hunt that started it, if one did (its cover is the album's).
     var huntId: String? = nil
+    /// Import was asked for while a library fix held the library; it goes in after. Still ready.
+    var importQueued: Bool? = nil
+    /// Why the last import that waited for a library fix didn't go in.
+    var importError: String? = nil
 
     var progress: Double { totalBytes > 0 ? min(1, Double(bytes) / Double(totalBytes)) : 0 }
     var isRunning: Bool { status == .queued || status == .downloading }
@@ -719,6 +725,9 @@ struct Hunt: Codable, Sendable, Identifiable, Equatable, Hashable {
     var fallbackTried: Bool? = nil
     /// The copies on offer while the outside downloader fetches it; back on offer if that fails.
     var keptOptions: [HuntOption]? = nil
+    /// It fills in only what `targetAlbum` lacks: the integrations don't fetch for it. Older
+    /// servers leave it out.
+    var onlyMissing: Bool? = nil
 
     /// Only on this phone: shown the moment Get is tapped, until the server's own hunt replaces it.
     var isPlaceholder: Bool { StartKey.isPlaceholder(id) }

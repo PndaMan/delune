@@ -26,6 +26,7 @@
     "services": ["@settings-all"],
     "account-linked": ["@settings-all"],
     "other-sources": ["@settings-all"],
+    "integrations": ["@settings-all"],
     "health-offline": ["@settings-all"],
     "account-sources": ["@settings-all"],
     "devices": ["@settings-all"],

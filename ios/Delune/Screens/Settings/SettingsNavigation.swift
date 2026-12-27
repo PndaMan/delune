@@ -7,6 +7,8 @@ import Observation
 enum SettingsRoute: Hashable, Sendable {
     case account, devices, notifications, appearance, server
     case health, people, person(String), memberDefaults, transfers, sharing, automation, library, connections, sources
+    /// Deezer, Qobuz, Tidal and YouTube Music with the admin's own account.
+    case integrations
     case soulseek
     case libraryHub, duplicates, mixedQuality, tags, storage, splitAlbums, splitAlbum(String), unplayed, upgrades
     case concerts
