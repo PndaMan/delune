@@ -158,8 +158,9 @@ export const ResultRow = memo(function ResultRow({ candidate: c, selected, onOpe
   )
 })
 
-/** Tracks, or for a pasted link, how well this folder matches it. */
-function MatchSummary({ match, fallback }: { match: LinkMatch | null; fallback: string }) {
+/** Tracks, or for a pasted link, how well this folder matches it: nothing until it's compared. */
+function MatchSummary({ match, fallback }: { match: LinkMatch | null | undefined; fallback: string }) {
+  if (match === undefined) return null
   if (!match) return <>{fallback}</>
   if (match.kind === "track") {
     return match.file ? <span className="whitespace-nowrap text-q-lossless">Has track</span> : <span className="text-tertiary-foreground">{fallback}</span>

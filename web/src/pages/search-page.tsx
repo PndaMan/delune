@@ -40,7 +40,7 @@ import { artistOfAlbums, namedArtist, narrowTo, trackHits } from "@/lib/search-k
 import { fullRelease, SORTS, type SortKey, tierOf } from "@/lib/quality"
 import { recentLabel, rememberLabel, useRecentSearches } from "@/lib/recent"
 import { useAddToWishlist, useOpenWishlist, useWishlist } from "@/lib/wishlist"
-import { peekLink, pendingRelevance, ResolvedContext, scheduleLinks, useLinkVersion } from "@/lib/tracklist"
+import { rankByLink, ResolvedContext, scheduleLinks, useRankVersion } from "@/lib/tracklist"
 import { type SearchState, searchAgain, useSearch } from "@/lib/use-search"
 import { useRemembered } from "@/lib/remembered"
 import { cn } from "@/lib/utils"
@@ -226,7 +226,7 @@ function Results({
   const [text, setText] = useRemembered(scope, "text", "")
   const [formats, setFormats] = useRemembered<Set<Codec>>(scope, "formats", new Set())
   const { hidden, unhide } = useHiddenUsers()
-  const [selected, setSelected] = useRemembered(scope, "selected", 0)
+  const [selected, setSelected] = useRemembered<string | null>(scope, "selected", null)
   const [keyboard, setKeyboard] = useState(false)
   const [kind, setKind] = useRemembered<SearchKind>(scope, "kind", "all")
   // A copy opens as its own page (`?copy=`), so back comes here with everything as it was.
@@ -278,18 +278,15 @@ function Results({
 
   // Folders are compared with the pasted link between frames, as they arrive, never in a render.
   useEffect(() => scheduleLinks(pool, search.resolved), [pool, search.resolved])
-  const linkVersion = useLinkVersion()
+  const linkVersion = useRankVersion()
   const visible = useMemo(() => {
     const filtered = pool.filter((c) => (tier === "all" || tierOf(c.quality) === tier) && (!readyOnly || c.free_slot))
     const compare = SORTS[sort].compare(fullRelease(search.candidates, search.resolved))
     // Folders that match the pasted link come first, whatever the sort; those still to compare
-    // last, re-ranked as each turn of comparisons finishes (linkVersion).
+    // after them as they arrived, re-ranked once comparing settles (linkVersion).
     const link = linkVersion >= 0 ? search.resolved : null
-    const rank = new Map(filtered.map((c) => [c, pendingRelevance(peekLink(c, link))]))
-    return filtered.sort((a, b) => (rank.get(a) ?? 0) - (rank.get(b) ?? 0) || compare(a, b))
+    return rankByLink(filtered, link, compare)
   }, [pool, search.candidates, search.resolved, tier, readyOnly, sort, linkVersion])
-
-  useEffect(() => setSelected((s) => Math.min(s, Math.max(0, visible.length - 1))), [visible.length, setSelected])
 
   const tracks = useMemo(
     () =>
@@ -383,7 +380,7 @@ function Results({
                 if (!visible.length) return
                 ;(document.activeElement as HTMLElement | null)?.blur()
                 setKeyboard(true)
-                setSelected(0)
+                setSelected(visible[0].id)
               }}
             />
           </div>

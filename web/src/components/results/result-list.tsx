@@ -16,10 +16,16 @@ function useIsDesktop() {
   )
 }
 
+/** Where the selected folder is now; the top row when it's gone or nothing is selected yet. */
+export function selectedIndex(candidates: readonly Candidate[], id: string | null) {
+  return Math.max(0, id === null ? 0 : candidates.findIndex((c) => c.id === id))
+}
+
 type Props = {
   candidates: Candidate[]
-  selected: number
-  onSelect: (index: number) => void
+  /** The selected folder's id, so the selection stays on it while the list re-sorts. */
+  selected: string | null
+  onSelect: (id: string) => void
   onOpen: (candidate: Candidate) => void
   /** The copy itself, from a row whose tap opens the library's album. */
   onOpenCopy: (candidate: Candidate) => void
@@ -32,7 +38,8 @@ type Props = {
 }
 
 /** A virtualised list: 800 results scroll as smoothly as 8. */
-export function ResultList({ candidates, selected, onSelect, onOpen, onOpenCopy, keyboard, onKeyboard, onLeaveTop, paused }: Props) {
+export function ResultList({ candidates, selected: selectedId, onSelect, onOpen, onOpenCopy, keyboard, onKeyboard, onLeaveTop, paused }: Props) {
+  const selected = selectedIndex(candidates, selectedId)
   const listRef = useRef<HTMLDivElement>(null)
   const rowHeight = useIsDesktop() ? ROW_HEIGHT.desktop : ROW_HEIGHT.mobile
   const [scrollMargin, setScrollMargin] = useState(0)
@@ -62,7 +69,9 @@ export function ResultList({ candidates, selected, onSelect, onOpen, onOpenCopy,
     const onKey = (e: KeyboardEvent) => {
       if (e.target instanceof HTMLElement && e.target.closest("input, textarea, [role=dialog]")) return
       const move = (index: number) => {
-        onSelect(index)
+        const to = candidates[index]
+        if (!to) return
+        onSelect(to.id)
         virtualizer.scrollToIndex(index, { align: "auto" })
       }
       if (e.key === "ArrowDown" || e.key === "j") {
@@ -102,7 +111,7 @@ export function ResultList({ candidates, selected, onSelect, onOpen, onOpenCopy,
               selected={keyboard && item.index === selected}
               onOpen={() => onOpen(candidate)}
               onOpenCopy={() => onOpenCopy(candidate)}
-              onHover={() => keyboard && item.index !== selected && onSelect(item.index)}
+              onHover={() => keyboard && item.index !== selected && onSelect(candidate.id)}
             />
           </div>
         )
