@@ -1635,8 +1635,8 @@ async fn check_job(app: &AppState, id: &str, staging: PathBuf, mut context: Rele
     let library = LibrarySettings { library_dir: app.library.library_dir.clone(), template, options };
     downloads.set_review(id, ReviewState::Checking, None);
     let target = target_of(app, id);
-    let note = match &target {
-        Some(target) => joining_target(app, &mut context, &library, target).await,
+    let (note, unsure) = match &target {
+        Some(target) => (joining_target(app, &mut context, &library, target).await, None),
         None => joining_existing(app, &mut context, &library, &staging).await,
     };
     let joining = context.existing.is_some();
@@ -1682,6 +1682,11 @@ async fn check_job(app: &AppState, id: &str, staging: PathBuf, mut context: Rele
             if let Some(note) = note {
                 checked.report.warnings.push(note);
             }
+            // Maybe the rest of an album the library has part of, maybe another album
+            // of that name: someone looks before it goes in, as an album of its own.
+            if let Some(folder) = unsure {
+                review::apply_unsure_rest(&mut checked, &folder, accepted);
+            }
             tracing::info!(%id, tracks = checked.report.tracks.len(), blocked = ?checked.report.blocked_reason, "review ready");
             downloads.set_review(id, ReviewState::Ready, Some(checked));
         }
@@ -1712,11 +1717,7 @@ async fn joining_target(
     let (template, options) = (library.template.clone(), library.options.clone());
     let (artist, album) = (target.artist.clone(), target.album.clone());
     let existing = tokio::task::spawn_blocking(move || {
-        let found = delune_library::merge::find_existing(&root, &template, &options, &artist, &album, None, None)?;
-        // Its own year, so new tracks are named as the album's are.
-        let dir = root.join(&found.folder);
-        let year = delune_library::merge::Edition::of_folder(&dir).and_then(|e| e.year).and_then(|y| y.parse().ok());
-        Some(delune_library::merge::ExistingAlbum { year: year.or(found.year), ..found })
+        delune_library::merge::target_album(&root, &template, &options, &artist, &album)
     })
     .await
     .ok()
@@ -1748,61 +1749,50 @@ fn staged_reads(staging: &std::path::Path) -> Vec<(PathBuf, delune_library::albu
 
 /// When the library already has this album, find its folder and current tracklist so
 /// the new tracks join it instead of starting a second copy: the very same edition, or a
-/// copy of another edition these fill in (half an album and the rest of it). When the
-/// library's album is another, whole edition, what to tell the person.
+/// copy of another edition these fill in (half an album and the rest of it). Returns
+/// what to tell the person when the library's album is another, whole edition, and the
+/// folder of a part of an album by this name these may be the rest of, from another year:
+/// that one waits in Review rather than joining or importing by itself.
 async fn joining_existing(
     app: &AppState,
     context: &mut ReleaseContext,
     library: &LibrarySettings,
     staging: &std::path::Path,
-) -> Option<String> {
-    use delune_library::album_tags::Field;
-    let root = library.library_dir.clone()?;
+) -> (Option<String>, Option<String>) {
+    let Some(root) = library.library_dir.clone() else { return (None, None) };
     // Navidrome gives the album's own spelling when it knows it; the folders on disk
     // are checked either way, since Navidrome may not have scanned a recent import.
     let found = crate::library::lookup(app, context.artist.as_deref(), &context.album, None).await;
     let known = found.state == delune_core::api::LibraryState::InLibrary;
     let year = found.year.filter(|_| known);
     let (template, options) = (library.template.clone(), library.options.clone());
-    let (staging, context_names) = (staging.to_path_buf(), (context.artist.clone(), context.album.clone()));
+    let (staging, called) = (staging.to_path_buf(), (context.artist.clone(), context.album.clone()));
     let navidrome = found.artist.clone().zip(found.album.clone()).filter(|_| known);
     let joining = tokio::task::spawn_blocking(move || {
         let staged = staged_reads(&staging);
-        let reference =
-            delune_library::album_tags::reference(&staged.iter().map(|(_, r)| r.clone()).collect::<Vec<_>>());
-        let tag = |f: Field| reference.get(&f).and_then(|v| v.first()).cloned();
-        let tagged_artist = tag(Field::AlbumArtist).or_else(|| staged.iter().find_map(|(_, r)| r.artist.clone()));
-        // Navidrome's names first, then what the download was called, then its tags.
-        let mut names: Vec<(String, String)> = Vec::new();
-        names.extend(navidrome);
-        if let Some(artist) = context_names.0.clone() {
-            names.push((artist, context_names.1.clone()));
-        }
-        if let (Some(artist), Some(album)) = (tagged_artist, tag(Field::Album)) {
-            names.push((artist, album));
-        }
-        names.dedup();
+        let names = delune_library::merge::join_names(navidrome, called, &staged);
         delune_library::merge::joining(&root, &template, &options, &names, year, &staged)
     })
     .await
     .unwrap_or_default();
     let Some(existing) = joining.existing else {
         if joining.other_edition {
-            tracing::info!(album = %context.album, "not joining the library's copy of this album");
+            tracing::info!(album = %context.album, unsure = ?joining.unsure, "not joining the library's copy of this album");
         }
         // Said once, in the review, when the library has the album but these don't join it.
-        return joining.other_edition.then(|| {
+        let note = (joining.other_edition && joining.unsure.is_none()).then(|| {
             format!(
                 "Your library has {}, but these songs name another edition of it, so they'll be an album of their own.",
                 found.album.clone().filter(|_| known).unwrap_or_else(|| context.album.clone())
             )
         });
+        return (note, joining.unsure);
     };
     context.tracklist = crate::music::tracklist(app, Some(&existing.album_artist), &existing.album).await;
     // Half an album and the rest of it: the rest takes the album's tags, as when aimed at it.
     context.target = joining.fills_in;
     context.existing = Some(existing);
-    None
+    (None, None)
 }
 
 async fn run_job(

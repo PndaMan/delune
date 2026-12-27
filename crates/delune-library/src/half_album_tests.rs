@@ -37,8 +37,27 @@ const SONGS: [&str; 12] = [
 /// Songs only a deluxe edition has.
 const BONUS: [&str; 2] = ["Static Bloom", "Harbor Lights (Demo)"];
 
+/// Another album's songs, from index 100.
+const OTHER: [&str; 11] = [
+    "Tin Crown",
+    "Wire Garden",
+    "Slow Comet",
+    "Marble Hands",
+    "Lantern Fish",
+    "Open Water",
+    "Rust Belt Choir",
+    "Velvet Static",
+    "Paper Moon Motel",
+    "Undertow",
+    "Second Sun",
+];
+
 fn song(i: usize) -> &'static str {
-    if i < SONGS.len() { SONGS[i] } else { BONUS[i - SONGS.len()] }
+    match i {
+        100.. => OTHER[i - 100],
+        12.. => BONUS[i - SONGS.len()],
+        _ => SONGS[i],
+    }
 }
 
 fn template() -> Template {
@@ -88,6 +107,8 @@ struct Copy {
     release: Option<String>,
     version: Option<String>,
     numbers: Numbers,
+    /// The track total its tracks name.
+    total: Option<u32>,
     disc: Option<u32>,
     titles: Titles,
     bits: u64,
@@ -107,6 +128,7 @@ impl Copy {
             release: None,
             version: None,
             numbers: Numbers::Tagged,
+            total: Some(12),
             disc: None,
             titles: Titles::Tagged,
             bits: 16,
@@ -151,6 +173,9 @@ impl Copy {
         };
         if let Some(n) = number {
             out.push(("TRACKNUMBER", n.to_string()));
+        }
+        if let Some(t) = self.total {
+            out.push(("TRACKTOTAL", t.to_string()));
         }
         if let Some(d) = self.disc {
             out.push(("DISCNUMBER", d.to_string()));
@@ -390,49 +415,68 @@ const PATHS: [Way; 8] = [
     },
 ];
 
-/// The context the server builds for `path`: what the staged tracks join.
-fn context_for(root: &Path, path: &Way, staged: &[StagedTrack], half: &Copy) -> ReleaseContext {
+/// The context the server builds for `path`, through the same library calls: what the
+/// staged tracks join. Only Navidrome's answer is made up: it knows the first half's
+/// names when `path.known`. Also the folder of a part these may be the rest of, which
+/// the server holds in Review.
+fn context_for(root: &Path, path: &Way, staged: &[StagedTrack], half: &Copy) -> (ReleaseContext, Option<String>) {
     let options = NamingOptions::default();
     let library_artist = half.album_artist.clone().unwrap_or_else(|| half.artist.clone());
-    let (existing, fills_in) = if path.target {
-        let found = merge::find_existing(root, &template(), &options, &library_artist, &half.album, None, None);
-        let found = found.map(|f| {
-            let year =
-                merge::Edition::of_folder(&root.join(&f.folder)).and_then(|e| e.year).and_then(|y| y.parse().ok());
-            merge::ExistingAlbum { year: year.or(f.year), ..f }
-        });
-        (found, true)
+    let (existing, fills_in, unsure) = if path.target {
+        (merge::target_album(root, &template(), &options, &library_artist, &half.album), true, None)
     } else {
         let reads: Vec<(PathBuf, album_tags::Read)> =
             staged.iter().map(|t| (t.path.clone(), album_tags::read(&t.path).unwrap())).collect();
-        let reference = album_tags::reference(&reads.iter().map(|(_, r)| r.clone()).collect::<Vec<_>>());
-        let tag = |f: Field| reference.get(&f).and_then(|v| v.first()).cloned();
-        let mut names = Vec::new();
-        if path.known {
-            names.push((library_artist.clone(), half.album.clone()));
-        }
-        if let Some(artist) = path.called.0 {
-            names.push((artist.to_owned(), path.called.1.to_owned()));
-        }
-        if let (Some(artist), Some(album)) =
-            (tag(Field::AlbumArtist).or_else(|| reads.iter().find_map(|(_, r)| r.artist.clone())), tag(Field::Album))
-        {
-            names.push((artist, album));
-        }
-        names.dedup();
+        let navidrome = path.known.then(|| (library_artist.clone(), half.album.clone()));
+        let called = (path.called.0.map(str::to_owned), path.called.1.to_owned());
+        let names = merge::join_names(navidrome, called, &reads);
         let year = path.known.then(|| half.year.as_deref().and_then(|y| y.parse().ok())).flatten();
         let joining = merge::joining(root, &template(), &options, &names, year, &reads);
-        (joining.existing, joining.fills_in)
+        (joining.existing, joining.fills_in, joining.unsure)
     };
     let tracklist = if existing.is_some() && path.tracklist { tracklist() } else { Vec::new() };
-    ReleaseContext {
+    let context = ReleaseContext {
         artist: path.called.0.map(str::to_owned),
         album: path.called.1.to_owned(),
         source: path.name.to_owned(),
         target: fills_in && existing.is_some(),
         existing,
         tracklist,
-    }
+    };
+    (context, unsure)
+}
+
+/// Whether a rest nobody aimed at the album can't be told from another album of its
+/// name: no song in common, another year or release, and nothing showing one tracklist
+/// (every track numbered, no number taken twice, the same track total). Those stay
+/// apart, held in Review, rather than join. Worked out from the tracks as they are, the
+/// library's half as delune numbered it on import.
+fn stays_apart(path: &Way, half: &[PathBuf], rest: &[PathBuf]) -> bool {
+    let reads = |files: &[PathBuf]| files.iter().map(|f| (f.clone(), album_tags::read(f).unwrap())).collect::<Vec<_>>();
+    let (half, rest) = (reads(half), reads(rest));
+    let titles = |side: &[(PathBuf, album_tags::Read)]| {
+        side.iter().map(|(p, r)| merge::song_key(r.title.as_deref(), p)).collect::<BTreeSet<_>>()
+    };
+    let values = |side: &[(PathBuf, album_tags::Read)], field: Field| {
+        side.iter().filter_map(|(_, r)| r.values.get(&field).and_then(|v| v.first()).cloned()).collect::<BTreeSet<_>>()
+    };
+    let years = |side: &[(PathBuf, album_tags::Read)]| {
+        side.iter()
+            .filter_map(|(_, r)| {
+                r.values.get(&Field::Year).or_else(|| r.values.get(&Field::Date)).and_then(|v| v.first())
+            })
+            .map(|y| y[..4].to_owned())
+            .collect::<BTreeSet<_>>()
+    };
+    let differ = |a: BTreeSet<String>, b: BTreeSet<String>| !a.is_empty() && !b.is_empty() && a.is_disjoint(&b);
+    let other_release =
+        differ(years(&half), years(&rest)) || differ(values(&half, Field::ReleaseId), values(&rest, Field::ReleaseId));
+    let mut places = BTreeSet::new();
+    let numbered =
+        half.iter().chain(&rest).all(|(_, r)| r.track.is_some_and(|n| places.insert((r.disc.unwrap_or(1), n))));
+    let totals: BTreeSet<Option<u32>> = half.iter().chain(&rest).map(|(_, r)| r.track_total).collect();
+    let one_tracklist = numbered && totals.len() == 1 && totals.iter().next().copied().flatten().is_some();
+    !path.target && titles(&half).is_disjoint(&titles(&rest)) && other_release && !one_tracklist
 }
 
 /// Where the first half is.
@@ -457,9 +501,26 @@ fn run(path: &Way, place: Place, half: &Copy, rest: &Copy, first: &[usize], late
         }
     }
     let staged = rest.stage(&staging.path().join("rest"), later);
-    let context = context_for(root, path, &staged, half);
-    if let Err(e) = import(root, &staged, &context) {
-        return Some(format!("the import failed: {e}"));
+    let (context, unsure) = context_for(root, path, &staged, half);
+    let apart = stays_apart(path, &library(root), &staged.iter().map(|t| t.path.clone()).collect::<Vec<_>>());
+    if apart && (context.existing.is_some() || unsure.is_none()) {
+        return Some(format!(
+            "should stay apart and wait in Review: joined {:?}, held {unsure:?}",
+            context.existing.map(|e| e.folder)
+        ));
+    }
+    if !apart && unsure.is_some() {
+        return Some(format!("held in Review for nothing: {unsure:?}"));
+    }
+    let before = library(root).len();
+    match import(root, &staged, &context) {
+        // Apart, and the naming template puts it in the half's folder: refused, and the
+        // library is left as it was.
+        Err(e) if apart && e.contains("already holds another album") => {
+            return (library(root).len() != before).then(|| "refused, but the library changed".to_owned());
+        }
+        Err(e) => return Some(format!("the import failed: {e}")),
+        Ok(_) => {}
     }
     if let Err(e) = fix_all(root) {
         return Some(format!("the fix failed: {e}"));
@@ -467,7 +528,7 @@ fn run(path: &Way, place: Place, half: &Copy, rest: &Copy, first: &[usize], late
     let after = outcome(root);
     let all: BTreeSet<usize> = first.iter().chain(later).copied().collect();
     let wanted = keys(&all.into_iter().collect::<Vec<_>>());
-    if after.albums.len() != 1 {
+    if after.albums.len() != if apart { 2 } else { 1 } {
         return Some(format!("{} albums: {:?}", after.albums.len(), after.albums));
     }
     if after.songs != wanted {
@@ -535,6 +596,20 @@ fn variants() -> Vec<(&'static str, Copy)> {
         ("titles in capitals", with(&|c| c.titles = Titles::Upper)),
         ("titles punctuated", with(&|c| c.titles = Titles::Punctuated)),
         ("hi-res", with(&|c| (c.bits, c.rate) = (24, 96_000))),
+        (
+            "another year, no track totals",
+            with(&|c| {
+                c.year = Some("2008".into());
+                c.total = None;
+            }),
+        ),
+        (
+            "another year, another track total",
+            with(&|c| {
+                c.year = Some("2008".into());
+                c.total = Some(14);
+            }),
+        ),
         (
             "another year, no numbers, no album artist",
             with(&|c| {
@@ -615,7 +690,7 @@ fn half_and_the_rest_by_every_path_and_tag_difference() {
             }
         }
     }
-    assert!(cases.len() > 900);
+    assert!(cases.len() > 950);
     run_all(&cases);
 }
 
@@ -703,19 +778,41 @@ fn half_a_compilation_and_the_rest() {
 }
 
 /// Two whole, different editions of one album stay two albums, by every way in that
-/// isn't aimed at the library's: nothing moves, nothing goes, nothing is listed.
-#[test]
-fn two_whole_editions_stay_two() {
+/// isn't aimed at the library's, and so do two different albums of one name (an artist's
+/// self-titled albums, a name used again years later): nothing moves, nothing goes,
+/// nothing is listed. One with no song in common waits in Review.
+/// One album in the library and another download of its name: the case, the library's
+/// copy and its songs, the download and its songs, and whether the download shares no
+/// song and so waits in Review.
+type Other = (&'static str, Copy, Vec<usize>, Copy, Vec<usize>, bool);
+
+/// Whole other editions, and other albums of the same name.
+fn other_albums() -> Vec<Other> {
     let first = Copy::first();
     let whole: Vec<usize> = (0..12).collect();
-    let editions = [
+    let other: Vec<usize> = (100..111).collect();
+    let year = |y: &str| (Some(y.to_owned()), Some(y.to_owned()));
+    let self_titled = |y: &str, total| {
+        let (year, date) = year(y);
+        Copy { album: ARTIST.into(), year, date, total: Some(total), ..first.clone() }
+    };
+    let named = |y: &str, release: Option<&str>| {
+        let (year, date) = year(y);
+        Copy { year, date, release: release.map(str::to_owned), total: Some(11), ..first.clone() }
+    };
+    vec![
         (
             "a 2008 reissue",
-            Copy { year: Some("2008".into()), date: Some("2008".into()), ..first.clone() },
+            first.clone(),
             whole.clone(),
+            Copy { year: year("2008").0, date: year("2008").1, ..first.clone() },
+            whole.clone(),
+            false,
         ),
         (
             "a deluxe edition with bonus songs",
+            first.clone(),
+            whole.clone(),
             Copy {
                 album: "Glass Orchard (Deluxe Edition)".into(),
                 year: Some("2010".into()),
@@ -723,9 +820,12 @@ fn two_whole_editions_stay_two() {
                 ..first.clone()
             },
             (0..14).collect(),
+            false,
         ),
         (
             "a remaster with its own release id",
+            first.clone(),
+            whole.clone(),
             Copy {
                 titles: Titles::Punctuated,
                 release: Some("44444444-dddd-4ddd-8ddd-444444444444".into()),
@@ -734,9 +834,12 @@ fn two_whole_editions_stay_two() {
                 ..first.clone()
             },
             whole.clone(),
+            false,
         ),
         (
             "an edition tagged as one",
+            first.clone(),
+            whole.clone(),
             Copy {
                 version: Some("2011 Remaster".into()),
                 year: Some("2011".into()),
@@ -744,30 +847,82 @@ fn two_whole_editions_stay_two() {
                 ..first.clone()
             },
             whole.clone(),
+            false,
         ),
-    ];
+        (
+            "self-titled albums from 1994 and 2008",
+            self_titled("1994", 12),
+            whole.clone(),
+            self_titled("2008", 11),
+            other.clone(),
+            true,
+        ),
+        (
+            "half the 1994 self-titled album, the whole 2008 one",
+            self_titled("1994", 12),
+            (0..6).collect(),
+            self_titled("2008", 11),
+            other.clone(),
+            true,
+        ),
+        (
+            "the same name used again in 2015",
+            named("1998", None),
+            (100..111).collect(),
+            Copy { total: Some(12), ..named("2015", None) },
+            whole.clone(),
+            true,
+        ),
+        (
+            "two albums of one name, each its own release",
+            named("2001", Some("55555555-eeee-4eee-8eee-555555555555")),
+            whole.clone(),
+            named("2001", Some("66666666-ffff-4fff-8fff-666666666666")),
+            other.clone(),
+            true,
+        ),
+    ]
+}
+
+#[test]
+fn two_whole_editions_stay_two() {
+    let cases = other_albums();
     let mut failures = Vec::new();
-    let mut cases = 0;
+    let mut count = 0;
     for path in PATHS.iter().filter(|p| !p.target) {
-        for (name, edition, songs) in &editions {
-            cases += 1;
+        for (name, library_copy, held, download, songs, review) in &cases {
+            count += 1;
             let root = tempfile::tempdir().unwrap();
             let staging = tempfile::tempdir().unwrap();
-            first_half(root.path(), staging.path(), &first, &whole);
-            let staged = edition.stage(&staging.path().join("rest"), songs);
-            let context = context_for(root.path(), path, &staged, &first);
+            first_half(root.path(), staging.path(), library_copy, held);
+            let staged = download.stage(&staging.path().join("rest"), songs);
+            let (context, unsure) = context_for(root.path(), path, &staged, library_copy);
             if context.existing.is_some() {
-                failures.push(format!("{} / {name}: joined the library's edition", path.name));
+                failures.push(format!("{} / {name}: joined the library's album", path.name));
                 continue;
             }
-            if let Err(e) = import(root.path(), &staged, &context) {
-                failures.push(format!("{} / {name}: the import failed: {e}", path.name));
-                continue;
+            if unsure.is_some() != *review {
+                failures.push(format!("{} / {name}: held in Review {unsure:?}, expected {review}", path.name));
+            }
+            match import(root.path(), &staged, &context) {
+                // Two albums the naming template puts in one folder: the second is
+                // refused, and the library's is left as it was.
+                Err(e) if e.contains("already holds another album") => {
+                    if library(root.path()).len() != held.len() {
+                        failures.push(format!("{} / {name}: refused, but the library changed", path.name));
+                    }
+                    continue;
+                }
+                Err(e) => {
+                    failures.push(format!("{} / {name}: the import failed: {e}", path.name));
+                    continue;
+                }
+                Ok(_) => {}
             }
             fix_all(root.path()).unwrap();
             let after = outcome(root.path());
             let files = library(root.path()).len();
-            if after.albums.len() != 2 || files != 12 + songs.len() || !after.listed.is_empty() {
+            if after.albums.len() != 2 || files != held.len() + songs.len() || !after.listed.is_empty() {
                 failures.push(format!(
                     "{} / {name}: {} albums, {files} files, {:?}",
                     path.name,
@@ -777,5 +932,5 @@ fn two_whole_editions_stay_two() {
             }
         }
     }
-    report(&failures, cases);
+    report(&failures, count);
 }

@@ -345,34 +345,157 @@ pub fn is_various(name: &str) -> bool {
     matches!(loose(name).as_str(), "variousartists" | "various" | "va" | "compilation" | "compilations")
 }
 
-/// Whether songs `arriving` fill in a copy of an album holding `have` (both title keys,
-/// see [`title_key`]), so they're pieces of one album rather than two editions:
-///
-/// - no song in common: the rest of it;
-/// - a few in common, each with songs of its own: halves that overlap;
-/// - one holds all of the other's songs and at least twice as many, under the same
-///   name (`same_name`): half a copy and a whole one.
-///
-/// Two whole editions share most of their songs, so they stay two.
-#[must_use]
-pub fn fills_in(
-    have: &std::collections::BTreeSet<String>,
-    arriving: &std::collections::BTreeSet<String>,
-    same_name: bool,
-) -> bool {
-    if have.is_empty() || arriving.is_empty() {
-        return false;
+/// What one piece of an album holds, for telling whether two pieces are one album.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Songs {
+    /// Title keys (see [`song_key`]).
+    pub titles: std::collections::BTreeSet<String>,
+    /// Disc and track number of each track that has one.
+    pub places: std::collections::BTreeSet<(u32, u32)>,
+    /// Tracks without a number.
+    pub unnumbered: usize,
+    /// Tracks whose number another of its tracks has too.
+    pub doubled: usize,
+    /// The track totals its tracks name, per disc.
+    pub totals: std::collections::BTreeSet<(u32, u32)>,
+    /// The years its tracks name.
+    pub years: std::collections::BTreeSet<String>,
+    /// The MusicBrainz releases its tracks name, lowercased.
+    pub releases: std::collections::BTreeSet<String>,
+    /// Its album's whole names (see [`edition_key`]).
+    pub names: std::collections::BTreeSet<String>,
+}
+
+impl Songs {
+    /// What these tracks hold.
+    #[must_use]
+    pub fn of<'a>(tracks: impl IntoIterator<Item = &'a (PathBuf, crate::album_tags::Read)>) -> Self {
+        let mut songs = Self::default();
+        for (path, read) in tracks {
+            songs.add(path, read);
+        }
+        songs.titles.remove("");
+        songs
     }
-    let shared = have.intersection(arriving).count();
-    let (small, big) =
-        if have.len() <= arriving.len() { (have.len(), arriving.len()) } else { (arriving.len(), have.len()) };
-    if shared == 0 {
-        return true;
+
+    /// Add one track.
+    pub fn add(&mut self, path: &Path, read: &crate::album_tags::Read) {
+        use crate::album_tags::Field;
+        let first = |f: Field| read.values.get(&f).and_then(|v| v.first()).map(String::as_str);
+        self.titles.insert(song_key(read.title.as_deref(), path));
+        let disc = read.disc.unwrap_or(1).max(1);
+        match read.track {
+            Some(n) if n > 0 => {
+                if !self.places.insert((disc, n)) {
+                    self.doubled += 1;
+                }
+            }
+            _ => self.unnumbered += 1,
+        }
+        if let Some(total) = read.track_total.filter(|t| *t > 0) {
+            self.totals.insert((disc, total));
+        }
+        if let Some(year) = first(Field::Year).or_else(|| first(Field::Date)).and_then(|y| y.get(..4)) {
+            self.years.insert(year.to_owned());
+        }
+        if let Some(release) = first(Field::ReleaseId) {
+            self.releases.insert(release.trim().to_lowercase());
+        }
+        if let Some(album) = first(Field::Album) {
+            self.names.insert(edition_key(album));
+        }
     }
-    if shared == small {
-        return same_name && small * 2 <= big;
+
+    /// Both together.
+    #[must_use]
+    pub fn with(mut self, other: &Self) -> Self {
+        self.doubled += other.doubled + self.places.intersection(&other.places).count();
+        self.titles.extend(other.titles.iter().cloned());
+        self.places.extend(other.places.iter().copied());
+        self.unnumbered += other.unnumbered;
+        self.totals.extend(other.totals.iter().copied());
+        self.years.extend(other.years.iter().cloned());
+        self.releases.extend(other.releases.iter().cloned());
+        self.names.extend(other.names.iter().cloned());
+        self
     }
-    shared * 2 < small
+
+    /// Whether the two name the same release, as far as they say: the same year and
+    /// release id, or one of them doesn't say.
+    fn same_release(&self, other: &Self) -> bool {
+        let agree = |a: &std::collections::BTreeSet<String>, b: &std::collections::BTreeSet<String>| {
+            a.is_empty() || b.is_empty() || !a.is_disjoint(b)
+        };
+        agree(&self.years, &other.years) && agree(&self.releases, &other.releases)
+    }
+
+    /// Whether the two fit one tracklist: every track numbered, no place taken twice,
+    /// both name the same track total for each disc and every place is within it.
+    fn one_tracklist(&self, other: &Self) -> bool {
+        let gaps = self.unnumbered + other.unnumbered + self.doubled + other.doubled;
+        if gaps > 0 || self.places.is_empty() || other.places.is_empty() {
+            return false;
+        }
+        if !self.places.is_disjoint(&other.places) {
+            return false;
+        }
+        let total = |s: &Self, disc: u32| {
+            let named: Vec<u32> = s.totals.iter().filter(|(d, _)| *d == disc).map(|(_, t)| *t).collect();
+            if named.len() == 1 { Some(named[0]) } else { None }
+        };
+        self.places
+            .iter()
+            .chain(&other.places)
+            .map(|(d, _)| *d)
+            .collect::<std::collections::BTreeSet<_>>()
+            .into_iter()
+            .all(|disc| match (total(self, disc), total(other, disc)) {
+                (Some(a), Some(b)) if a == b => {
+                    self.places.iter().chain(&other.places).filter(|(d, _)| *d == disc).all(|(_, n)| *n <= a)
+                }
+                _ => false,
+            })
+    }
+
+    /// Whether `other` fills in the album this holds, so they're pieces of one album:
+    ///
+    /// - no song in common, and the same release as far as both say, or both fit one
+    ///   tracklist: the rest of it;
+    /// - a few songs in common, each with songs of its own: halves that overlap;
+    /// - one holds all of the other's songs and at least twice as many, under the same
+    ///   name: half a copy and a whole one.
+    ///
+    /// Two whole editions share most of their songs, and two albums of one name from
+    /// different years share none and don't fit one tracklist, so those stay two.
+    #[must_use]
+    pub fn fills_in(&self, other: &Self) -> Fill {
+        let (have, arriving) = (&self.titles, &other.titles);
+        if have.is_empty() || arriving.is_empty() {
+            return Fill::No;
+        }
+        let shared = have.intersection(arriving).count();
+        let (small, big) =
+            if have.len() <= arriving.len() { (have.len(), arriving.len()) } else { (arriving.len(), have.len()) };
+        if shared == 0 {
+            return if self.same_release(other) || self.one_tracklist(other) { Fill::Yes } else { Fill::Unsure };
+        }
+        let yes = if shared == small {
+            !self.names.is_disjoint(&other.names) && small * 2 <= big
+        } else {
+            shared * 2 < small
+        };
+        if yes { Fill::Yes } else { Fill::No }
+    }
+}
+
+/// Whether one piece of an album fills another in (see [`Songs::fills_in`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Fill {
+    Yes,
+    No,
+    /// No song in common but another year or release, and nothing to show they're one
+    /// tracklist: the rest of it, or another album of the same name. Left apart.
+    Unsure,
 }
 
 /// Every folder of the album under any spelling of the artist's folder, whatever edition
@@ -606,6 +729,9 @@ pub struct Joining {
     pub fills_in: bool,
     /// The library has the album, but as another edition these don't fill in.
     pub other_edition: bool,
+    /// The library has part of an album by this name from another year or release, and
+    /// these hold none of its songs: the rest of it, or another album. Its folder.
+    pub unsure: Option<String>,
 }
 
 /// A song's key, from its title tag or else its file name.
@@ -615,10 +741,50 @@ pub fn song_key(title: Option<&str>, path: &Path) -> String {
     named.unwrap_or_else(|| title_key(&file_title(path.file_name().and_then(|n| n.to_str()).unwrap_or_default())))
 }
 
+/// The names to look for the library's copy of staged tracks under, best first: what
+/// Navidrome calls the album (`navidrome`, when it knows it), what the download was
+/// called (`called`: its artist, when it has one, and album), and the tracks' own tags.
+#[must_use]
+pub fn join_names(
+    navidrome: Option<(String, String)>,
+    called: (Option<String>, String),
+    staged: &[(PathBuf, crate::album_tags::Read)],
+) -> Vec<(String, String)> {
+    use crate::album_tags::{self, Field};
+    let reference = album_tags::reference(&staged.iter().map(|(_, r)| r.clone()).collect::<Vec<_>>());
+    let tag = |f: Field| reference.get(&f).and_then(|v| v.first()).cloned();
+    let tagged_artist = tag(Field::AlbumArtist).or_else(|| staged.iter().find_map(|(_, r)| r.artist.clone()));
+    let mut names: Vec<(String, String)> = Vec::new();
+    names.extend(navidrome);
+    if let Some(artist) = called.0 {
+        names.push((artist, called.1));
+    }
+    if let (Some(artist), Some(album)) = (tagged_artist, tag(Field::Album)) {
+        names.push((artist, album));
+    }
+    names.dedup();
+    names
+}
+
+/// The library album a download was aimed at, by its library names: its folder, and its
+/// own year so new tracks are named as the album's are.
+#[must_use]
+pub fn target_album(
+    root: &Path,
+    template: &Template,
+    options: &NamingOptions,
+    artist: &str,
+    album: &str,
+) -> Option<ExistingAlbum> {
+    let found = find_existing(root, template, options, artist, album, None, None)?;
+    let year = Edition::of_folder(&root.join(&found.folder)).and_then(|e| e.year).and_then(|y| y.parse().ok());
+    Some(ExistingAlbum { year: year.or(found.year), ..found })
+}
+
 /// Find what tracks staged without a target join: the very same edition when the
-/// library has it (under any of `names`, each an album artist and album), otherwise a
-/// copy of the album, of whatever edition, that they fill in (see [`fills_in`]): half an
-/// album and the rest of it are one album.
+/// library has it (under any of `names`, each an album artist and album; see
+/// [`join_names`]), otherwise a copy of the album, of whatever edition, that they fill
+/// in (see [`Songs::fills_in`]): half an album and the rest of it are one album.
 #[must_use]
 pub fn joining(
     root: &Path,
@@ -639,40 +805,42 @@ pub fn joining(
             return Joining { existing: Some(existing), ..Joining::default() };
         }
     }
-    let arriving: std::collections::BTreeSet<String> =
-        staged.iter().map(|(p, r)| song_key(r.title.as_deref(), p)).filter(|k| !k.is_empty()).collect();
-    let arriving_name = reference.get(&Field::Album).and_then(|v| v.first()).map(|a| edition_key(a));
+    let arriving = Songs::of(staged);
     let mut seen = Vec::new();
-    let mut other_edition = false;
+    let mut found = Joining::default();
     for (artist, album) in names {
         for dir in piece_folders(root, artist, album) {
             if seen.contains(&dir) {
                 continue;
             }
             seen.push(dir.clone());
-            other_edition = true;
+            found.other_edition = true;
             let have: Vec<(PathBuf, album_tags::Read)> = album_tags::audio_in(&dir)
                 .into_iter()
                 .filter_map(|p| album_tags::read(&p).ok().map(|r| (p, r)))
                 .collect();
-            let titles = have.iter().map(|(p, r)| song_key(r.title.as_deref(), p)).filter(|k| !k.is_empty()).collect();
+            match Songs::of(&have).fills_in(&arriving) {
+                Fill::Yes => {}
+                Fill::Unsure => {
+                    let folder = dir.strip_prefix(root).unwrap_or(&dir).to_string_lossy().replace('\\', "/");
+                    found.unsure.get_or_insert(folder);
+                    continue;
+                }
+                Fill::No => continue,
+            }
             let theirs = album_tags::reference(&have.iter().map(|(_, r)| r.clone()).collect::<Vec<_>>());
             let first = |f: Field| theirs.get(&f).and_then(|v| v.first()).cloned();
-            let same_name = first(Field::Album).map(|a| edition_key(&a)) == arriving_name;
-            if !fills_in(&titles, &arriving, same_name) {
-                continue;
-            }
             let its_artist = first(Field::AlbumArtist)
                 .or_else(|| have.iter().find_map(|(_, r)| r.artist.as_deref().map(|a| main_artist(a).to_owned())))
                 .unwrap_or_else(|| artist.clone());
             let its_album = first(Field::Album).unwrap_or_else(|| album.clone());
             let its_year = Edition::of_folder(&dir).and_then(|e| e.year).and_then(|y| y.parse().ok());
             if let Some(existing) = existing_at(root, &dir, &its_artist, &its_album, its_year) {
-                return Joining { existing: Some(existing), fills_in: true, other_edition: false };
+                return Joining { existing: Some(existing), fills_in: true, other_edition: false, unsure: None };
             }
         }
     }
-    Joining { existing: None, fills_in: false, other_edition }
+    found
 }
 
 #[cfg(test)]
@@ -776,18 +944,40 @@ mod tests {
         assert!(is_various("Various Artists") && is_various("VA") && !is_various("Velvet Harbor"));
     }
 
+    /// Songs numbered `places` on disc 1 of a `total`-track album, from `year`.
+    fn songs(places: std::ops::Range<u32>, total: Option<u32>, year: Option<&str>, name: &str) -> Songs {
+        Songs {
+            titles: places.clone().map(|n| format!("song{n}")).collect(),
+            places: places.clone().map(|n| (1, n)).collect(),
+            totals: total.map(|t| (1, t)).into_iter().collect(),
+            years: year.map(str::to_owned).into_iter().collect(),
+            names: [edition_key(name)].into(),
+            ..Songs::default()
+        }
+    }
+
     #[test]
-    fn halves_fill_in_but_editions_dont() {
-        let set = |r: std::ops::Range<u32>| r.map(|n| format!("song{n}")).collect::<std::collections::BTreeSet<_>>();
-        assert!(fills_in(&set(0..6), &set(6..12), false), "the rest");
-        assert!(fills_in(&set(0..6), &set(5..12), false), "one song again");
-        assert!(fills_in(&set(0..6), &set(4..12), false), "two songs again");
-        assert!(fills_in(&set(0..6), &set(0..12), true), "half a copy and a whole one");
-        assert!(!fills_in(&set(0..6), &set(0..12), false), "under another name, it's another edition");
-        assert!(!fills_in(&set(0..12), &set(0..12), true), "two whole copies");
-        assert!(!fills_in(&set(0..12), &set(0..14), true), "a deluxe edition");
-        assert!(!fills_in(&set(0..8), &set(2..12), false), "mostly the same songs");
-        assert!(!fills_in(&set(0..0), &set(0..12), true));
+    fn halves_fill_in_but_editions_and_other_albums_dont() {
+        let half = |r, total, year| songs(r, total, year, "Glass Orchard");
+        let y98 = Some("1998");
+        let y08 = Some("2008");
+        assert_eq!(half(1..7, None, y98).fills_in(&half(7..13, None, y98)), Fill::Yes, "the rest");
+        assert_eq!(half(1..7, None, y98).fills_in(&half(7..13, None, None)), Fill::Yes, "the rest, no year");
+        assert_eq!(half(1..7, Some(12), y98).fills_in(&half(7..13, Some(12), y08)), Fill::Yes, "one tracklist");
+        assert_eq!(half(1..7, None, y98).fills_in(&half(7..13, None, y08)), Fill::Unsure, "another year, no proof");
+        assert_eq!(half(1..7, Some(12), y98).fills_in(&half(7..13, Some(14), y08)), Fill::Unsure, "totals differ");
+        let mut other = half(1..11, Some(10), y08);
+        other.titles = (1..11).map(|n| format!("other{n}")).collect();
+        assert_eq!(half(1..11, Some(10), y98).fills_in(&other), Fill::Unsure, "an album of that name");
+        assert_eq!(half(1..7, None, y98).fills_in(&half(6..13, None, y08)), Fill::Yes, "one song again");
+        assert_eq!(half(1..7, None, y98).fills_in(&half(5..13, None, y98)), Fill::Yes, "two songs again");
+        assert_eq!(half(1..7, None, y98).fills_in(&half(1..13, None, y08)), Fill::Yes, "half a copy and a whole one");
+        let deluxe = songs(1..13, None, y08, "Glass Orchard (Deluxe)");
+        assert_eq!(half(1..7, None, y98).fills_in(&deluxe), Fill::No, "under another name, another edition");
+        assert_eq!(half(1..13, None, y98).fills_in(&half(1..13, None, y08)), Fill::No, "two whole copies");
+        assert_eq!(half(1..13, None, y98).fills_in(&half(1..15, None, y08)), Fill::No, "a deluxe edition");
+        assert_eq!(half(1..9, None, y98).fills_in(&half(3..13, None, y98)), Fill::No, "mostly the same songs");
+        assert_eq!(Songs::default().fills_in(&half(1..13, None, y98)), Fill::No);
     }
 
     #[test]

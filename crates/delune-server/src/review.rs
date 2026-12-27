@@ -211,6 +211,17 @@ pub fn apply_track_count(checked: &mut Checked, expected: usize, accepted: bool)
     }
 }
 
+/// The library has part of an album by this name, in `folder`, from another year or
+/// release, and these share none of its songs: the rest of it, or another album. A fault,
+/// so it waits for someone to look; accepted, it goes in as an album of its own.
+pub fn apply_unsure_rest(checked: &mut Checked, folder: &str, accepted: bool) {
+    let report = &mut checked.report;
+    report.faults.push(format!("Maybe the rest of {folder}, maybe another album"));
+    if !accepted && report.blocked_reason.is_none() {
+        report.blocked_reason = Some(format!("{FAULTS_BLOCK}. Accept what's wrong to import it anyway."));
+    }
+}
+
 /// Lossy files are a fault: delune keeps and shares lossless music only. Unless
 /// someone accepted them, they block importing like any other fault.
 pub fn apply_lossless_only(checked: &mut Checked, accepted: bool) {
@@ -821,6 +832,20 @@ pub(crate) mod tests {
         assert!(right.report.faults.is_empty() && right.report.blocked_reason.is_none());
         apply_track_count(&mut right, 0, false);
         assert!(right.report.faults.is_empty(), "an unknown count isn't a fault");
+    }
+
+    /// Maybe the rest of an album the library has part of, maybe another album of its
+    /// name: it waits in Review, even for someone trusted, until accepted.
+    #[test]
+    fn a_maybe_rest_waits_in_review() {
+        let mut maybe = checked_with(&["A", "B"]);
+        apply_unsure_rest(&mut maybe, "Velvet Harbor/1994 - Velvet Harbor", false);
+        assert_eq!(maybe.report.faults, ["Maybe the rest of Velvet Harbor/1994 - Velvet Harbor, maybe another album"]);
+        assert!(maybe.report.blocked_reason.as_deref().is_some_and(|r| r.starts_with(FAULTS_BLOCK)));
+        assert!(!imports_itself(&maybe.report));
+        let mut accepted = checked_with(&["A", "B"]);
+        apply_unsure_rest(&mut accepted, "Velvet Harbor/1994 - Velvet Harbor", true);
+        assert!(accepted.report.blocked_reason.is_none());
     }
 
     #[test]

@@ -132,6 +132,9 @@ pub struct Read {
     pub disc: Option<u32>,
     #[serde(default)]
     pub track: Option<u32>,
+    /// How many tracks its disc has, as the track says.
+    #[serde(default)]
+    pub track_total: Option<u32>,
     #[serde(default)]
     pub title: Option<String>,
 }
@@ -300,6 +303,7 @@ pub fn read(path: &Path) -> Result<Read, String> {
         artist: text(ItemKey::TrackArtist).map(str::to_owned),
         disc: tag.and_then(Accessor::disk),
         track: tag.and_then(Accessor::track),
+        track_total: tag.and_then(Accessor::track_total),
         title: text(ItemKey::TrackTitle).map(str::to_owned),
     })
 }

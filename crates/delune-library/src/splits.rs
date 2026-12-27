@@ -364,7 +364,7 @@ fn releases(tracks: &[(PathBuf, Read)]) -> Vec<Vec<usize>> {
 /// What a piece of an album holds: its songs, who it's by, and its name.
 #[derive(Debug, Clone, Default)]
 struct Piece {
-    songs: BTreeSet<String>,
+    songs: crate::merge::Songs,
     /// Album artists, and track artists without their guests.
     artists: BTreeSet<String>,
     /// Track artists without their guests, for telling a compilation.
@@ -373,8 +373,6 @@ struct Piece {
     various: bool,
     /// The album's name without edition notes.
     base: String,
-    /// The album's whole names.
-    names: BTreeSet<String>,
 }
 
 impl Piece {
@@ -383,10 +381,7 @@ impl Piece {
         let mut bases: BTreeMap<String, usize> = BTreeMap::new();
         for i in members {
             let (path, read) = &tracks[i];
-            let song = crate::merge::song_key(read.title.as_deref(), path);
-            if !song.is_empty() {
-                piece.songs.insert(song);
-            }
+            piece.songs.add(path, read);
             if let Some(album_artist) = first(&read.values, Field::AlbumArtist) {
                 piece.various |= crate::merge::is_various(album_artist);
                 piece.artists.insert(artist_key(crate::merge::main_artist(album_artist)));
@@ -398,9 +393,9 @@ impl Piece {
             }
             if let Some(album) = first(&read.values, Field::Album) {
                 *bases.entry(crate::merge::base_album_key(album)).or_default() += 1;
-                piece.names.insert(crate::merge::edition_key(album));
             }
         }
+        piece.songs.titles.remove("");
         piece.artists.remove("");
         piece.base = bases.into_iter().max_by_key(|(_, n)| *n).map(|(b, _)| b).unwrap_or_default();
         piece
@@ -416,15 +411,13 @@ impl Piece {
     }
 
     fn fills_in(&self, other: &Self) -> bool {
-        let same_name = !self.names.is_disjoint(&other.names);
-        crate::merge::fills_in(&self.songs, &other.songs, same_name)
+        self.songs.fills_in(&other.songs) == crate::merge::Fill::Yes
     }
 
     fn with(mut self, other: &Self) -> Self {
-        self.songs.extend(other.songs.iter().cloned());
+        self.songs = self.songs.with(&other.songs);
         self.artists.extend(other.artists.iter().cloned());
         self.track_artists.extend(other.track_artists.iter().cloned());
-        self.names.extend(other.names.iter().cloned());
         self.various |= other.various;
         if self.base.is_empty() {
             self.base.clone_from(&other.base);
@@ -778,6 +771,7 @@ mod tests {
             ("ARTIST", album_artist),
             ("TITLE", title),
             ("TRACKNUMBER", n.as_str()),
+            ("TRACKTOTAL", "13"),
             ("DATE", date),
         ];
         if let Some(release) = release {
@@ -787,8 +781,9 @@ mod tests {
     }
 
     /// Songs added later from another copy, in a folder of their own: "The" in the
-    /// artist, another year and another release id. They fill the album in, so it's a
-    /// split, and the fix makes them one album.
+    /// artist, another year and another release id, but one tracklist (numbers that
+    /// don't clash, the same total). They fill the album in, so it's a split, and the
+    /// fix makes them one album.
     #[test]
     fn songs_added_from_another_copy_are_found_as_a_split() {
         let tmp = tempfile::tempdir().unwrap();
