@@ -1375,15 +1375,42 @@ mod tests {
         assert!(!same_song("?!", "..."));
     }
 
+    /// The eleventh review: more tags, single quotes, and "Pt." as "Part".
+    #[test]
+    fn duets_quotes_and_parts() {
+        let c = ["Velvet Harbor", "Glass Hours"];
+        let owns = |file: &str, library: &str| file_match(file, library, &c) > 0;
+        for tag in [
+            "(Music Video)",
+            "(With Lyrics)",
+            "(From 'Paper Ships')",
+            "(From \u{2018}Paper Ships\u{2019})",
+            "(Expanded Edition)",
+        ] {
+            assert!(owns(&format!("01 Sundial {tag}.flac"), "Sundial"), "{tag}");
+            assert!(owns("01 Sundial.flac", &format!("Sundial {tag}")), "{tag}");
+        }
+        for version in ["(Single Version)", "(Original Version)", "(From the Tour)"] {
+            assert!(!owns(&format!("01 Sundial {version}.flac"), "Sundial"), "{version}");
+        }
+        assert!(owns("01 Tide, Pt. 2.flac", "Tide, Part 2"));
+        assert!(owns("01 Tide, Part 2.flac", "Tide, Pt. 2"));
+        assert!(!owns("01 Tide, Pt. 2.flac", "Tide, Part 1"));
+        assert!(!owns("01 Tide.flac", "Tide, Part 2"));
+    }
+
     /// The tenth review: who a credit names, where a title is from, work numbers, significant
     /// numbers, and tags after a dash.
     #[test]
     fn credits_sources_and_numbers_name_recordings() {
         let c = ["Velvet Harbor", "Glass Hours"];
         let owns = |file: &str, library: &str| file_match(file, library, &c) > 0;
-        // "With" someone else is another recording; with the album's artist it isn't.
-        assert!(!owns("01 Sundial (with Bo Rix).flac", "Sundial"));
-        assert!(!owns("01 Sundial.flac", "Sundial (with Bo Rix)"));
+        // "With" is a credit like "feat.": a duet is the song (the eleventh review).
+        for duet in ["(with Bo Rix)", "(with Bo Rix & Mira Okonkwo)", "[with Bo Rix]", "(feat. Bo Rix)"] {
+            assert!(owns(&format!("01 Sundial {duet}.flac"), "Sundial"), "{duet}");
+            assert!(owns("01 Sundial.flac", &format!("Sundial {duet}")), "{duet}");
+            assert!(owns(&format!("01 Sundial {duet}.flac"), "Sundial (with Bo Rix)"), "{duet}");
+        }
         assert!(owns("01 Sundial.flac", "Sundial (with Velvet Harbor)"));
         assert!(owns("01 Sundial (with Velvet Harbor).flac", "Sundial"));
         for group in
@@ -1571,7 +1598,6 @@ mod tests {
             "Unreleased",
             "Duet",
             "Snippet",
-            "Music Video",
             "Monologue",
             "Stereophonic",
             "Mono Single Version",
@@ -1862,7 +1888,17 @@ mod tests {
 
     #[test]
     fn notes_in_brackets() {
-        for note in ["feat. bo", "featuring bo", "ft. bo", "ft", "prod. bo", "produced by bo", "2011 remaster"] {
+        for note in [
+            "feat. bo",
+            "featuring bo",
+            "ft. bo",
+            "ft",
+            "with bo",
+            " with bo",
+            "prod. bo",
+            "produced by bo",
+            "2011 remaster",
+        ] {
             assert!(is_note(note), "{note:?}");
         }
         for words in [
@@ -1874,13 +1910,11 @@ mod tests {
             "bo rix remix",
             "",
             "featherless",
-            "with bo",
-            " with bo",
+            "with the bo rix trio",
         ] {
             assert!(!is_note(words), "{words:?}");
         }
-        for words in ["monologue", "stereophonic", "mono single version", "bonus version", "reimagined", "music video"]
-        {
+        for words in ["monologue", "stereophonic", "mono single version", "bonus version", "reimagined"] {
             assert!(!is_note(words), "{words:?}");
         }
         for tag in ["original mix", "remastered 2011 version", "mastered for itunes", "official audio", "e", "cat-0123"]
@@ -1960,7 +1994,7 @@ mod tests {
         assert_eq!(song_key("Glass [Hours (Live)"), "glasshourslive");
         assert_eq!(song_key("Glass Hours [Explicit] (Live)"), "glasshourslive");
         assert_eq!(song_key("(Intro)"), "intro");
-        assert_eq!(song_key("Glass Hours (with Bo Rix) [Remix]"), "glasshourswithborixremix");
+        assert_eq!(song_key("Glass Hours (with Bo Rix) [Remix]"), "glasshoursremix");
         assert_eq!(song_key("Glass Hours featuring Bo"), "glasshours");
         assert_eq!(song_key("Glass Hours ft. Bo"), "glasshours");
         assert_eq!(song_key("Glass Hours ft Bo"), "glasshoursftbo", "\"ft\" without a dot is a word");

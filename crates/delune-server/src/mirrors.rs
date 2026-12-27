@@ -772,6 +772,29 @@ mod tests {
         assert!(fits(&mine, &wanted("Glass Hours", "Velvet Harbor", None)), "a decoration only");
     }
 
+    /// A credit is a whole artist: "Queen" isn't "Queen Latifah", either way round. Any artist
+    /// the playlist credits is enough: a duet is each one's.
+    #[test]
+    fn an_artist_is_a_whole_credit() {
+        for (wanted_artist, theirs) in [("Queen", "Queen Latifah"), ("Queen Latifah", "Queen"), ("Ann", "Joanna Vale")]
+        {
+            let mine = song("1", "Glass Hours", theirs, "Glass Hours");
+            assert!(!fits(&mine, &wanted("Glass Hours", wanted_artist, None)), "{wanted_artist:?} against {theirs:?}");
+        }
+        for (wanted_artist, theirs) in [
+            ("Queen", "Queen"),
+            ("Queen", "Queen & Bo Rix"),
+            ("Ann Vale, Bo Rix", "Bo Rix"),
+            ("Ann Vale with Bo Rix", "Bo Rix"),
+            ("Ann Vale feat. Bo Rix", "Bo Rix & Mira Okonkwo"),
+            ("AC/DC", "AC/DC"),
+            ("The Velvet Harbor", "Velvet Harbor"),
+        ] {
+            let mine = song("1", "Glass Hours", theirs, "Glass Hours");
+            assert!(fits(&mine, &wanted("Glass Hours", wanted_artist, None)), "{wanted_artist:?} against {theirs:?}");
+        }
+    }
+
     #[test]
     fn every_credit_separator() {
         let credits = [
@@ -838,8 +861,10 @@ mod tests {
             ("VELVET HARBOR", true),
             ("Velvét Harbor", true),
             ("Quiet Orbit", false),
-            // main's floor: the credit holds the name.
-            ("Velvet", true),
+            // Only a whole credit: "Velvet" isn't "Velvet Harbor" (main's floor took any name it held).
+            ("Velvet", false),
+            ("Mira Okonkwo, Velvet Harbor", true),
+            ("Mira Okonkwo with Velvet Harbor", true),
         ];
         let mut wrong = Vec::new();
         for c in table.cases.iter().filter(|c| c.id.contains("-plain-") || !c.id.starts_with(char::is_numeric)) {

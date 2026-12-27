@@ -214,6 +214,8 @@ const SAME_SONG: [string, (t: string) => string][] = [
   ["ft-square", (t) => `${t} [ft. Bo Rix]`],
   ["feat-bare", (t) => `${t} feat. Bo Rix`],
   ["with-artist", (t) => `${t} (with Velvet Harbor)`],
+  ["with", (t) => `${t} (with Bo Rix)`],
+  ["with-two", (t) => `${t} (with Bo Rix & Mira Okonkwo)`],
   ["remastered", (t) => `${t} (Remastered)`],
   ["remaster-year", (t) => `${t} (2011 Remaster)`],
   ["dash-remaster", (t) => `${t} - 2011 Remaster`],
@@ -239,7 +241,7 @@ const OTHER_SONG: [string, (t: string) => string][] = [
   ["radio-edit", (t) => `${t} (Radio Edit)`],
   ["longer", (t) => `${t} Again`],
   ["reprise", (t) => `${t} (Reprise)`],
-  ["with", (t) => `${t} (with Bo Rix)`],
+  ["with-group", (t) => `${t} (with the Bo Rix Trio)`],
 ]
 
 const tracks: TrackCase[] = []
@@ -581,6 +583,7 @@ const SAME_DECOR = [
   " (feat. Bo Rix)",
   " [ft. Bo Rix]",
   " feat. Bo Rix",
+  " (with Bo Rix)",
   " (feat. Bo Rix) [FLAC]",
   " [Explicit]",
   " (Explicit) [24-96]",
@@ -830,7 +833,7 @@ for (const base of BASES.filter(latin)) {
 // review). Its own list, then made-up words, both ways, beside a tag or not.
 const UNKNOWN = [
   "Reimagined", "Redux", "Medley", "Freestyle", "Commentary", "Interview", "Track by Track",
-  "Chopped and Screwed", "En Español", "In Concert", "Unreleased", "Duet", "Snippet", "Music Video",
+  "Chopped and Screwed", "En Español", "In Concert", "Unreleased", "Duet", "Snippet",
   "Monologue", "Stereophonic", "Mono Single Version", "Bonus Version", "Single Version",
 ]
 let seed = 7
@@ -865,7 +868,7 @@ const MORE_TAGS = [
   " (LP Version)", " (Remastered Edition)", " (Remastered In 2011)", " (Dirty)", " (Remasterizado)",
   " (Remasterizada)", " (Remasterisé)", " (Remastert)", " (Rimasterizzato)", " [ABC-1234]", " [SRCS1234]",
 ]
-// The tenth review: "with" anyone but the album's artist, a credit naming a group, a source that
+// The tenth review: a credit naming a group, a source that
 // isn't a release, and work or version numbers are other recordings; more tags drop out.
 const GROUP = [
   "trio", "quartet", "quintet", "sextet", "septet", "octet", "combo", "orchestra", "orchestre", "orquesta", "orkest",
@@ -879,7 +882,7 @@ const VERSION_LETTERS = [
   "skit", "alt", "sped", "cover", "piano", "reprise", "session",
 ]
 VERSION_TAGS.push(
-  " (with Bo Rix)", " (with Mira Okonkwo)", " (feat. Orquesta Rix)", " ft. Bo Rix Trio",
+  " (Single Version)", " (feat. Orquesta Rix)", " ft. Bo Rix Trio",
   ...GROUP.flatMap((g) => [` (feat. Bo Rix ${cap(g)})`, ` (with the Rix ${cap(g)})`, ` [ft. Harbor ${cap(g)}]`]),
   " (From the Concert)", " (From the Tour)", " (From the Hall)", " (From the Session)", " - From the Concert",
   ...Array.from({ length: 6 }, () => [` (From Live at the ${madeUp()} Hall)`, ` - From the ${madeUp()} Tour`, ` (From ${madeUp()})`]).flat(),
@@ -892,6 +895,10 @@ MORE_TAGS.push(
   " (Produced by Bo Rix)", " (with Velvet Harbor)", " (From the Film Paper Ships)", " (From the Motion Picture Soundtrack)",
   " (From the Series Night Market)", " (From the Musical Paper Ships)", " (From the Game Paper Ships)",
   " (From the Album Paper Ships)", " - From the Film Paper Ships", " (Prod. by Bo Rix)",
+  // The eleventh review: "with" is a credit like "feat."; more tags.
+  " (with Bo Rix)", " (with Mira Okonkwo)", " (with Bo Rix & Mira Okonkwo)", " (with Bo Rix, Mira Okonkwo)",
+  " [with Bo Rix]", " (With Lyrics)", " (Music Video)", " (From 'Paper Ships')", " (From \u2018Paper Ships\u2019)",
+  " (Expanded Edition)",
 )
 let v = 0
 for (const base of BASES.filter(latin)) {
@@ -902,6 +909,16 @@ for (const base of BASES.filter(latin)) {
   for (const tag of MORE_TAGS) {
     pair(FORMS, v++, base + tag, base, true, "")
     pair(FORMS, v++, base, base + tag, true, "")
+  }
+}
+
+// A duet credited "with" on one side and "feat." on the other, and "Pt." beside "Part".
+for (const base of BASES.filter(latin)) {
+  for (let form = 0; form < FORMS.length; form++) {
+    pair(FORMS, form, `${base} (with Bo Rix)`, `${base} (feat. Bo Rix)`, true, "")
+    pair(FORMS, form, `${base} (feat. Bo Rix)`, `${base} (with Bo Rix)`, true, "")
+    pair(FORMS, form, `${base}, Pt. 2`, `${base}, Part 2`, true, "")
+    pair(FORMS, form, `${base}, Part 2`, `${base}, Pt. 2`, true, "")
   }
 }
 
