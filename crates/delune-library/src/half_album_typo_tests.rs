@@ -1,0 +1,458 @@
+//! One track in an album's folder whose album tag is misspelled: "Glass Orchrd" among
+//! tracks that say "Glass Orchard". The library check's fix must retag it to the
+//! folder's album and leave it where it is, so a fresh check and Split albums both
+//! see one album, and Undo puts the misspelling back. A track of a really different
+//! album (another volume, edition, artist or year, a clashing number, another disc set)
+//! keeps today's fix: it moves out to its own album's folder, its tags as they were.
+//!
+//! Every name here is made up.
+
+use std::collections::BTreeSet;
+use std::path::{Path, PathBuf};
+
+use crate::{album_tags, health, splits, trash};
+use tempfile::TempDir;
+
+const ARTIST: &str = "Velvet Harbor";
+const YEAR: &str = "1998";
+const TRACKS: u32 = 8;
+const SONGS: [&str; 8] = [
+    "Paper Lanterns",
+    "Salt Road",
+    "Night Ferry",
+    "Copper Sky",
+    "Hollow Bells",
+    "Quiet Engines",
+    "Northbound",
+    "Last Light",
+];
+
+/// The odd track, as its tags say.
+#[derive(Debug, Clone)]
+struct Odd {
+    album: String,
+    album_artist: Option<String>,
+    year: Option<String>,
+    /// `None`: no track number at all.
+    track: Option<u32>,
+    disc: Option<(u32, u32)>,
+    release: Option<String>,
+}
+
+#[derive(Debug, Clone)]
+struct Case {
+    name: String,
+    /// The album the folder's other tracks name.
+    album: String,
+    /// The odd track's place in the folder (1-based).
+    slot: u32,
+    odd: Odd,
+    /// Members carry this disc number and total.
+    member_disc: Option<(u32, u32)>,
+    /// Members carry this release id.
+    member_release: Option<String>,
+    typo: bool,
+    /// Not a misspelling, but Split albums makes the folder one album by its own rule
+    /// (an edition note on half an album, #230): today's fix, untouched here.
+    split_merges: bool,
+}
+
+fn odd(album: &str, slot: u32) -> Odd {
+    Odd {
+        album: album.to_owned(),
+        album_artist: Some(ARTIST.into()),
+        year: Some(YEAR.into()),
+        track: Some(slot),
+        disc: None,
+        release: None,
+    }
+}
+
+fn case(name: impl Into<String>, album: &str, slot: u32, odd: Odd, typo: bool) -> Case {
+    Case {
+        name: name.into(),
+        album: album.to_owned(),
+        slot,
+        odd,
+        member_disc: None,
+        member_release: None,
+        typo,
+        split_merges: false,
+    }
+}
+
+fn folder(root: &Path, album: &str) -> PathBuf {
+    root.join(ARTIST).join(format!("{YEAR} - {album}"))
+}
+
+fn write_track(path: &Path, title: &str, number: Option<u32>, album: &str, odd: Option<&Odd>, case: &Case) {
+    let mut tags: Vec<(String, String)> = vec![("ALBUM".into(), album.to_owned())];
+    let (artist, year, disc, release) = match odd {
+        Some(o) => (o.album_artist.clone(), o.year.clone(), o.disc, o.release.clone()),
+        None => (Some(ARTIST.into()), Some(YEAR.into()), case.member_disc, case.member_release.clone()),
+    };
+    if let Some(a) = artist {
+        tags.push(("ALBUMARTIST".into(), a.clone()));
+        tags.push(("ARTIST".into(), a));
+    } else {
+        tags.push(("ARTIST".into(), ARTIST.into()));
+    }
+    tags.push(("TITLE".into(), title.to_owned()));
+    if let Some(n) = number {
+        tags.push(("TRACKNUMBER".into(), n.to_string()));
+    }
+    tags.push(("TRACKTOTAL".into(), TRACKS.to_string()));
+    if let Some(y) = year {
+        tags.push(("DATE".into(), y.clone()));
+        tags.push(("YEAR".into(), y));
+    }
+    if let Some((n, t)) = disc {
+        tags.push(("DISCNUMBER".into(), n.to_string()));
+        tags.push(("DISCTOTAL".into(), t.to_string()));
+    }
+    if let Some(r) = release {
+        tags.push(("MUSICBRAINZ_ALBUMID".into(), r));
+    }
+    let pairs: Vec<(&str, &str)> = tags.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
+    crate::testing::flac(path, &pairs);
+}
+
+/// The folder as the library holds it, and the odd track's path.
+fn set_up(root: &Path, case: &Case) -> PathBuf {
+    let dir = folder(root, &case.album);
+    let mut odd_path = PathBuf::new();
+    for n in 1..=TRACKS {
+        let title = SONGS[n as usize - 1];
+        let path = dir.join(format!("{n:02} - {title}.flac"));
+        if n == case.slot {
+            write_track(&path, title, case.odd.track, &case.odd.album, Some(&case.odd), case);
+            odd_path = path;
+        } else {
+            write_track(&path, title, Some(n), &case.album, None, case);
+        }
+    }
+    odd_path
+}
+
+/// The library check's fixes, as Fix all runs them, in one batch.
+fn fix(root: &Path) -> Result<String, String> {
+    let batch = trash::batch_name();
+    for finding in splits::scan(root).findings.iter().filter(|f| f.blocked.is_none() && !f.asks) {
+        splits::apply_in(root, finding, &batch, false).map_err(|e| e.to_string())?;
+    }
+    let found = health::scan(root);
+    for finding in
+        found.findings.iter().filter(|f| matches!(f.kind, health::Kind::SplitAlbum | health::Kind::MixedAlbum))
+    {
+        if health::still(root, finding) {
+            health::fix_in(root, finding, &batch, false).map_err(|e| e.to_string())?;
+        }
+    }
+    Ok(batch)
+}
+
+fn audio(dir: &Path) -> Vec<PathBuf> {
+    let mut out = Vec::new();
+    let mut dirs = vec![dir.to_path_buf()];
+    while let Some(d) = dirs.pop() {
+        let Ok(entries) = std::fs::read_dir(&d) else { continue };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if entry.file_name().to_string_lossy().starts_with('.') {
+                continue;
+            }
+            if path.is_dir() {
+                dirs.push(path);
+            } else if health::is_audio(&path) {
+                out.push(path);
+            }
+        }
+    }
+    out.sort();
+    out
+}
+
+fn album_of(path: &Path) -> Option<String> {
+    album_tags::read(path).ok()?.values.get(&album_tags::Field::Album)?.first().cloned()
+}
+
+fn check(case: &Case) -> Result<(), String> {
+    let tmp = TempDir::new().unwrap();
+    let root = tmp.path();
+    let odd_path = set_up(root, case);
+    let dir = folder(root, &case.album);
+    let before: Vec<PathBuf> = audio(root);
+    let odd_relative = odd_path.strip_prefix(root).unwrap().to_string_lossy().into_owned();
+    let look = crate::tidy::look(root, &dir).ok_or("no look")?;
+    if !case.typo && !look.strays.contains(&odd_relative) {
+        return Err("the check takes it for the folder's album".into());
+    }
+    let merges = splits::scan(root).findings.iter().any(|f| f.blocked.is_none() && !f.asks);
+    if !case.typo && merges != case.split_merges {
+        return Err(format!("Split albums merges it: {merges}"));
+    }
+    let batch = fix(root)?;
+    let after = audio(root);
+    let odd_album = album_of(&odd_path);
+    let members_fine = after
+        .iter()
+        .filter(|p| p.parent() == Some(dir.as_path()) && **p != odd_path)
+        .all(|p| album_of(p).as_deref() == Some(case.album.as_str()));
+    if !members_fine {
+        return Err("the folder's other tracks were changed".into());
+    }
+    if case.typo {
+        if after != before {
+            return Err(format!("files moved: {:?}", after.iter().filter(|p| !before.contains(p)).collect::<Vec<_>>()));
+        }
+        if odd_album.as_deref() != Some(case.album.as_str()) {
+            return Err(format!("odd track still says {odd_album:?}"));
+        }
+        let albums: BTreeSet<String> =
+            after.iter().map(|p| album_tags::navidrome_key(&album_tags::read(p).unwrap())).collect();
+        if albums.len() != 1 {
+            return Err(format!("Navidrome shows {} albums", albums.len()));
+        }
+        let split = splits::scan(root).findings;
+        if !split.is_empty() {
+            return Err(format!("Split albums still lists {:?}", split.iter().map(|f| &f.folders).collect::<Vec<_>>()));
+        }
+        let left: Vec<_> = health::scan(root)
+            .findings
+            .into_iter()
+            .filter(|f| f.kind != health::Kind::MixedQuality)
+            .map(|f| (f.kind, f.folders))
+            .collect();
+        if !left.is_empty() {
+            return Err(format!("the library check still lists {left:?}"));
+        }
+        crate::tidy::undo(root, &batch).map_err(|e| e.to_string())?;
+        if album_of(&odd_path).as_deref() != Some(case.odd.album.as_str()) {
+            return Err(format!("Undo left the odd track saying {:?}", album_of(&odd_path)));
+        }
+        if audio(root) != before {
+            return Err("Undo moved files".into());
+        }
+    } else if !case.split_merges {
+        if after.contains(&odd_path) && odd_album.as_deref() == Some(case.album.as_str()) {
+            return Err("retagged to the folder's album".into());
+        }
+        let moved = after.iter().find(|p| p.file_name() == odd_path.file_name() && p.parent() != Some(dir.as_path()));
+        let Some(moved) = moved else { return Err("not moved out of the folder".into()) };
+        if album_of(moved).as_deref() != Some(case.odd.album.as_str()) {
+            return Err(format!("moved, but now says {:?}", album_of(moved)));
+        }
+    }
+    Ok(())
+}
+
+/// Misspellings a person or tagger makes, each of `album`.
+fn typos(album: &str) -> Vec<(String, String)> {
+    let chars: Vec<char> = album.chars().collect();
+    let letters: Vec<usize> = (0..chars.len()).filter(|&i| chars[i].is_alphabetic()).collect();
+    let mut out = Vec::new();
+    // Swapped neighbours, missing and doubled letters, at the start, middle and end.
+    let spots = [letters[1], letters[letters.len() / 2], letters[letters.len() - 2]];
+    for &i in &spots {
+        if i + 1 < chars.len() && chars[i + 1].is_alphabetic() && chars[i] != chars[i + 1] {
+            let mut c = chars.clone();
+            c.swap(i, i + 1);
+            out.push((format!("swap@{i}"), c.into_iter().collect()));
+        }
+        let mut c = chars.clone();
+        c.remove(i);
+        out.push((format!("missing@{i}"), c.into_iter().collect()));
+        let mut c = chars.clone();
+        c.insert(i, chars[i]);
+        out.push((format!("doubled@{i}"), c.into_iter().collect()));
+    }
+    out.push(("lower".into(), album.to_lowercase()));
+    out.push(("upper".into(), album.to_uppercase()));
+    out.push(("hyphens".into(), album.replace(' ', "-")));
+    out.push(("full stop".into(), format!("{album}.")));
+    out.push(("curly".into(), album.replace('\'', "\u{2019}")));
+    out.push(("no apostrophe".into(), album.replace('\'', "")));
+    let accented: String = album.replacen('e', "é", 1).replacen('a', "á", 1);
+    out.push(("accents".into(), accented));
+    let plain: String = album
+        .chars()
+        .map(|c| match c {
+            'é' => 'e',
+            'ö' => 'o',
+            'å' => 'a',
+            other => other,
+        })
+        .collect();
+    out.push(("no accents".into(), plain));
+    out.push(("and".into(), album.replace('&', "and")));
+    out.push(("ampersand".into(), album.replace(" and ", " & ")));
+    // A missing letter and a case slip together.
+    let mut c: Vec<char> = album.to_lowercase().chars().collect();
+    c.remove(letters[letters.len() / 2]);
+    out.push(("missing+lower".into(), c.into_iter().collect()));
+    out.retain(|(_, t)| t != album);
+    out.sort_by(|a, b| a.1.cmp(&b.1));
+    out.dedup_by(|a, b| a.1 == b.1);
+    out
+}
+
+const ALBUMS: [&str; 6] =
+    ["Glass Orchard", "Rumours of Tin", "Salt & Ember", "Ember and Ash", "Café Meridian", "Harbor's Söngbook"];
+
+fn typo_cases() -> Vec<Case> {
+    let mut out = Vec::new();
+    for album in ALBUMS {
+        for (how, typo) in typos(album) {
+            for slot in [1, 5, TRACKS] {
+                out.push(case(format!("{album} as {typo:?} ({how}) at {slot}"), album, slot, odd(&typo, slot), true));
+            }
+        }
+    }
+    // Missing album artist or year on the odd track: still the folder's album.
+    let mut o = odd("Glass Orchrd", 3);
+    o.album_artist = None;
+    out.push(case("no album artist", "Glass Orchard", 3, o, true));
+    let mut o = odd("Glass Orchrd", 3);
+    o.year = None;
+    out.push(case("no year", "Glass Orchard", 3, o, true));
+    // Same disc as the rest.
+    let mut c = case("same disc", "Glass Orchard", 4, odd("Glass Orcahrd", 4), true);
+    c.odd.disc = Some((1, 1));
+    c.member_disc = Some((1, 1));
+    out.push(c);
+    out
+}
+
+fn other_cases() -> Vec<Case> {
+    let mut out = Vec::new();
+    let editions = [
+        ("Glass Orchard Vol. 1", "Glass Orchard Vol. 2"),
+        ("Glass Orchard", "Glass Orchard Vol. 2"),
+        ("Glass Orchard Volume 1", "Glass Orchard Volume 2"),
+        ("Glass Orchard", "Glass Orchard (Deluxe)"),
+        ("Glass Orchard", "Glass Orchard Deluxe"),
+        ("Glass Orchard", "Glass Orchard (Deluxe Edition)"),
+        ("Glass Orchard (Deluxe)", "Glass Orchard"),
+        ("Glass Orchard", "Glass Orchard (Live)"),
+        ("Glass Orchard", "Glass Orchard Live"),
+        ("Glass Orchard", "Glass Orchard: Live"),
+        ("Glass Orchard Part I", "Glass Orchard Part II"),
+        ("Glass Orchard Part 1", "Glass Orchard Part 2"),
+        ("Glass Orchard", "Glass Orchard Part II"),
+        ("Glass Orchard II", "Glass Orchard III"),
+        ("Glass Orchard 2", "Glass Orchard 3"),
+        ("Glass Orchard", "Glass Orchard EP"),
+        ("Glass Orchard", "Glass Orchard Demos"),
+        ("Glass Orchard", "Glass Orchard Acoustic"),
+        ("Glass Orchard", "Glass Orchard Remixes"),
+        ("Glass Orchard", "Glass Arcade"),
+        ("Glass Orchard", "Brass Orchard"),
+        // Short titles: one letter is another word.
+        ("Ivy", "Icy"),
+        ("Blue", "Glue"),
+        ("Halo", "Hale"),
+        ("Kids", "Kiss"),
+        ("Gold", "Goldy"),
+        ("Moth", "Mother"),
+    ];
+    for (album, other) in editions {
+        for slot in [1, 5] {
+            let mut c = case(format!("{album} beside {other} at {slot}"), album, slot, odd(other, slot), false);
+            c.split_merges = other.contains("(Deluxe") || album.contains("(Deluxe");
+            out.push(c);
+        }
+    }
+    for slot in [1, 5] {
+        let mut o = odd("Glass Orchrd", slot);
+        o.album_artist = Some("Kite Union".into());
+        out.push(case(format!("another album artist at {slot}"), "Glass Orchard", slot, o, false));
+        let mut o = odd("Glass Orchrd", slot);
+        o.year = Some("2003".into());
+        out.push(case(format!("another year at {slot}"), "Glass Orchard", slot, o, false));
+        let mut o = odd("Glass Orchrd", slot);
+        o.track = Some(if slot == 1 { 2 } else { 6 });
+        out.push(case(format!("a clashing track number at {slot}"), "Glass Orchard", slot, o, false));
+        let mut o = odd("Glass Orchrd", slot);
+        o.track = Some(TRACKS + 5);
+        out.push(case(format!("a number past the end at {slot}"), "Glass Orchard", slot, o, false));
+        let mut o = odd("Glass Orchrd", slot);
+        o.track = None;
+        out.push(case(format!("no track number at {slot}"), "Glass Orchard", slot, o, false));
+        let mut c =
+            case(format!("another disc set at {slot}"), "Glass Orchard", slot, odd("Glass Orchrd", slot), false);
+        c.odd.disc = Some((2, 2));
+        c.member_disc = Some((1, 1));
+        out.push(c);
+        let mut c = case(
+            format!("disc 2 of an album on one disc at {slot}"),
+            "Glass Orchard",
+            slot,
+            odd("Glass Orchrd", slot),
+            false,
+        );
+        c.odd.disc = Some((2, 2));
+        out.push(c);
+        let mut c = case(format!("another release at {slot}"), "Glass Orchard", slot, odd("Glass Orchrd", slot), false);
+        c.odd.release = Some("0e5c2a5e-0000-4000-8000-000000000002".into());
+        c.member_release = Some("0e5c2a5e-0000-4000-8000-000000000001".into());
+        out.push(c);
+    }
+    out
+}
+
+fn run(cases: &[Case]) -> Vec<String> {
+    cases.iter().filter_map(|c| check(c).err().map(|e| format!("{}: {e}", c.name))).collect()
+}
+
+fn report(failures: &[String], cases: usize) {
+    assert!(failures.is_empty(), "{} of {cases} cases failed:\n{}", failures.len(), failures.join("\n"));
+}
+
+#[test]
+fn a_misspelled_album_tag_is_retagged_in_place() {
+    let cases = typo_cases();
+    assert!(cases.len() > 200, "{} cases", cases.len());
+    report(&run(&cases), cases.len());
+}
+
+#[test]
+fn a_different_album_beside_it_still_moves_out() {
+    let cases = other_cases();
+    report(&run(&cases), cases.len());
+}
+
+/// Two tracks of a misspelling beside six of the album: both come back, Undo puts both back.
+#[test]
+fn two_misspelled_tracks_are_both_retagged() {
+    let tmp = TempDir::new().unwrap();
+    let root = tmp.path();
+    let c = case("two", "Glass Orchard", 2, odd("Glass Orchrd", 2), true);
+    set_up(root, &c);
+    let dir = folder(root, "Glass Orchard");
+    let fifth = dir.join(format!("05 - {}.flac", SONGS[4]));
+    write_track(&fifth, SONGS[4], Some(5), "Glass Orchrd", Some(&odd("Glass Orchrd", 5)), &c);
+    let batch = fix(root).unwrap();
+    assert!(audio(root).iter().all(|p| album_of(p).as_deref() == Some("Glass Orchard")));
+    assert!(splits::scan(root).findings.is_empty());
+    assert!(health::scan(root).findings.iter().all(|f| f.kind == health::Kind::MixedQuality));
+    crate::tidy::undo(root, &batch).unwrap();
+    assert_eq!(album_of(&fifth).as_deref(), Some("Glass Orchrd"));
+}
+
+/// Half and half: nothing shows which is the misspelling, so today's fix stands.
+#[test]
+fn an_even_split_is_not_guessed() {
+    let tmp = TempDir::new().unwrap();
+    let root = tmp.path();
+    let c = case("even", "Glass Orchard", 1, odd("Glass Orchrd", 1), false);
+    let dir = folder(root, "Glass Orchard");
+    for n in 1..=4u32 {
+        let title = SONGS[n as usize - 1];
+        let album = if n % 2 == 0 { "Glass Orchard" } else { "Glass Orchrd" };
+        let o = odd(album, n);
+        write_track(&dir.join(format!("{n:02} - {title}.flac")), title, Some(n), album, Some(&o), &c);
+    }
+    fix(root).unwrap();
+    let albums: BTreeSet<Option<String>> = audio(root).iter().map(|p| album_of(p)).collect();
+    assert_eq!(albums.len(), 2, "{albums:?}");
+}

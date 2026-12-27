@@ -35,5 +35,7 @@ mod hit_rate_tests;
 
 #[cfg(test)]
 mod half_album_tests;
+#[cfg(test)]
+mod half_album_typo_tests;
 
 pub use naming::{MultiDisc, NamingOptions, Template, TemplateError, TrackFields, Whitespace};
