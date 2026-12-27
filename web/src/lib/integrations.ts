@@ -76,7 +76,9 @@ export function rowStatus(i: Integration): {
     return { line, tone: "ok", note, error }
   }
   const failed = line === "Check failed"
-  return { line, tone: failed ? "bad" : "muted", note: null, error }
+  // Switched on, but not until its login checks out.
+  const note = i.enabled && i.credential_set ? "On, but hunts skip it until its check passes." : null
+  return { line, tone: failed ? "bad" : "muted", note, error }
 }
 
 /** The order with `provider` moved `by` places (−1 up, 1 down), staying in bounds. */

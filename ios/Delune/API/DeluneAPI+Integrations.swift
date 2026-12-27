@@ -192,10 +192,11 @@ enum IntegrationText {
     }
 
     /// Why hunts go past it: connected but switched off, or switched on with a login that has
-    /// expired. Connecting switches it on, disconnecting off.
+    /// expired or hasn't passed its check. Connecting switches it on, disconnecting off.
     static func offNote(_ i: Integration) -> String? {
         guard i.credentialSet else { return nil }
         if i.state == "needs-reconnect" { return i.enabled ? "On, but hunts skip it until it's reconnected" : nil }
+        if i.state != "connected" { return i.enabled ? "On, but hunts skip it until its check passes" : nil }
         return i.state == "connected" && !i.enabled ? "Off. Hunts skip it." : nil
     }
 

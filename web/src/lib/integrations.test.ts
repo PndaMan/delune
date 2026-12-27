@@ -77,6 +77,12 @@ describe("integration row status", () => {
     const failed = { ...connected, last_error: "Deezer stopped (exit 1): check broke on deezer" }
     expect(rowStatus(failed)).toMatchObject({ tone: "ok", error: failed.last_error })
   })
+  test("switched on with a login whose check failed says hunts skip it", () => {
+    const failed = { ...base, enabled: true, credential_set: true, checked_at: 1, last_error: "It broke." }
+    expect(rowStatus(failed).note).toBe("On, but hunts skip it until its check passes.")
+    expect(rowStatus({ ...failed, enabled: false }).note).toBeNull()
+    expect(rowStatus({ ...base, enabled: true }).note).toBeNull()
+  })
   test("a check that went wrong before it connected says so and why", () => {
     const failed = { ...base, credential_set: true, last_error: "The downloader didn't say which account it found." }
     expect(rowStatus(failed)).toMatchObject({ line: "Check failed", tone: "bad", error: failed.last_error })

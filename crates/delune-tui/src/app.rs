@@ -1944,8 +1944,12 @@ pub fn integration_line(i: &delune_core::api::Integration) -> String {
         }
         (IntegrationState::Connected, None) => "Connected".to_owned(),
         // Saved but not connected: a check has run and gone wrong, or none has run yet.
-        _ if i.credential_set && (i.checked_at.is_some() || i.last_error.is_some()) => "Check failed".to_owned(),
-        _ if i.credential_set => "Not checked yet".to_owned(),
+        _ if i.credential_set => {
+            let line =
+                if i.checked_at.is_some() || i.last_error.is_some() { "Check failed" } else { "Not checked yet" };
+            // Switched on, but hunts wait for its login to check out.
+            if i.enabled { format!("{line} · On, but hunts skip it until its check passes") } else { line.to_owned() }
+        }
         _ => "Not connected".to_owned(),
     }
 }

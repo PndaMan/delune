@@ -88,6 +88,16 @@ import Testing
         #expect(IntegrationText.offNote(expired) == nil)
     }
 
+    @Test func onWithAFailedCheckSaysHuntsSkipItUntilItPasses() {
+        var failed = notConnected
+        failed.credentialSet = true
+        failed.enabled = true
+        failed.lastError = "Couldn't reach Qobuz"
+        #expect(IntegrationText.offNote(failed) == "On, but hunts skip it until its check passes")
+        failed.enabled = false
+        #expect(IntegrationText.offNote(failed) == nil)
+    }
+
     @Test func theSwitchNeedsAWorkingLogin() {
         #expect(IntegrationText.canSwitch(connected))
         #expect(!IntegrationText.canSwitch(notConnected), "no login: greyed, as on the web")

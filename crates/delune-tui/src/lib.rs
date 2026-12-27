@@ -843,6 +843,7 @@ mod tests {
     #[test]
     fn a_failed_check_shows_even_when_connected() {
         use delune_core::api::{CredentialKind, Integration, IntegrationAccount, IntegrationArgs, IntegrationState};
+        use ratatui::{Terminal, backend::TestBackend};
         let connected = Integration {
             provider: delune_core::Provider::Deezer,
             name: "Deezer".into(),
@@ -870,6 +871,7 @@ mod tests {
             account: None,
             last_error: None,
             checked_at: None,
+            enabled: false,
             ..connected.clone()
         };
         assert_eq!(app::integration_line(&unchecked), "Not checked yet");
@@ -880,12 +882,31 @@ mod tests {
         let bare = Integration { account: None, ..connected.clone() };
         assert_eq!(app::integration_line(&bare), "Connected");
         // Switched on but refused: hunts skip it.
-        let refused = Integration { state: IntegrationState::NeedsReconnect, ..connected };
+        let refused = Integration { state: IntegrationState::NeedsReconnect, ..connected.clone() };
         assert_eq!(
             app::integration_line(&refused),
             "Needs reconnecting · On, but hunts skip it until it's reconnected"
         );
-        assert_eq!(app::integration_line(&Integration { enabled: false, ..refused }), "Needs reconnecting");
+        assert_eq!(app::integration_line(&Integration { enabled: false, ..refused.clone() }), "Needs reconnecting");
+        // Switched on, but its check failed: hunts skip it.
+        let on_failed = Integration {
+            state: IntegrationState::NotConnected,
+            account: None,
+            last_error: Some("It broke.".into()),
+            ..connected.clone()
+        };
+        assert_eq!(app::integration_line(&on_failed), "Check failed · On, but hunts skip it until its check passes");
+
+        // The last error shows under the row, even on a connected service.
+        let mut app = App::new("x");
+        let shown = Integration { last_error: Some("Deezer stopped (exit 1).".into()), ..connected };
+        app.on_message(Message::Integrations(vec![shown, on_failed]));
+        press(&mut app, KeyCode::F(7));
+        let mut terminal = Terminal::new(TestBackend::new(100, 20)).unwrap();
+        terminal.draw(|frame| ui::draw(frame, &app)).unwrap();
+        let screen: String = terminal.backend().buffer().content().iter().map(ratatui::buffer::Cell::symbol).collect();
+        assert!(screen.contains("Deezer stopped (exit 1)."), "{screen}");
+        assert!(screen.contains("It broke."), "{screen}");
     }
 
     #[test]
