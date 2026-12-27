@@ -4,7 +4,8 @@ import SwiftUI
 /// locked, then each service in the order hunts try them, with its state, its one main action in
 /// view (Connect, Reconnect or Check; Connect opens a pasted login with "How to get this", or Sign
 /// in with Tidal's link and code), the rest under ⋯ (Check, Reconnect, Disconnect, Move up and
-/// down), the switch, and the daily limit. Connecting switches a service on and disconnecting
+/// down) and the switch, greyed until there's a working login; the daily limits sit together at
+/// the bottom, so the rows stay quiet. Connecting switches a service on and disconnecting
 /// switches it off: the server does it, the row shows what it sends back. The downloader
 /// program's arguments stay on the web.
 struct IntegrationsSettings: View {
@@ -38,6 +39,10 @@ struct IntegrationsSettings: View {
                         onMove: { by in move(integration.provider, by: by, in: list) },
                         onRefusal: { refusal = $0 }
                     )
+                }
+                SettingsHeader("Daily limits")
+                ForEach(list) { integration in
+                    IntegrationLimitRow(integration: integration, onChange: keep, onRefusal: { refusal = $0 })
                 }
             }
         }
@@ -115,7 +120,7 @@ private struct IntegrationRow: View {
                     set: { on in save(IntegrationUpdate(enabled: on)) }
                 ))
                 .labelsHidden()
-                .disabled(busy)
+                .disabled(busy || !IntegrationText.canSwitch(integration))
             }
             HStack(spacing: Spacing.s) {
                 let main = IntegrationText.main(integration)
@@ -144,12 +149,6 @@ private struct IntegrationRow: View {
             if connecting {
                 IntegrationConnect(integration: integration, onChange: onChange, onRefusal: onRefusal)
             }
-            Stepper("\(integration.perDay) a day", value: Binding(
-                get: { integration.perDay },
-                set: { save(IntegrationUpdate(perDay: $0)) }
-            ), in: 0...200)
-            .font(.plex(.footnote))
-            .foregroundStyle(.inkSecondary)
         }
         .padding(.vertical, Spacing.s)
         .flatListRow()
@@ -181,6 +180,49 @@ private struct IntegrationRow: View {
                 Haptics.error()
                 onRefusal(APIError.message(error))
             }
+        }
+    }
+}
+
+/// How many albums a day a service may fetch. The stepper waits for the taps to settle, so one
+/// save goes for several.
+private struct IntegrationLimitRow: View {
+    @Environment(AppModel.self) private var app
+    let integration: Integration
+    let onChange: (Integration) -> Void
+    let onRefusal: (String) -> Void
+    @State private var wanted: Int?
+
+    var body: some View {
+        let shown = wanted ?? integration.perDay
+        Stepper(value: Binding(get: { shown }, set: { wanted = $0 }), in: 0...200) {
+            HStack {
+                Text(integration.name).font(.plex(.rowTitle)).foregroundStyle(.ink)
+                Spacer()
+                Text("\(shown) a day")
+                    .font(.plex(.rowTitle, weight: .regular))
+                    .monospacedDigit()
+                    .foregroundStyle(.inkSecondary)
+                    .contentTransition(.numericText())
+            }
+        }
+        .padding(.vertical, Spacing.xs)
+        .accessibilityLabel("\(integration.name) daily limit")
+        .accessibilityValue("\(shown) a day")
+        .flatListRow()
+        .task(id: wanted) {
+            guard let next = wanted, next != integration.perDay else { return }
+            try? await Task.sleep(for: .milliseconds(600))
+            guard !Task.isCancelled else { return }
+            let provider = integration.provider
+            do {
+                onChange(try await app.api { try await $0.saveIntegration(provider, IntegrationUpdate(perDay: next)) })
+            } catch {
+                guard !APIError.from(error).isCancelled else { return }
+                Haptics.error()
+                onRefusal(APIError.message(error))
+            }
+            wanted = nil
         }
     }
 }
