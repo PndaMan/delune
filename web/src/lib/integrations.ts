@@ -45,6 +45,18 @@ export function stateLine(i: Integration): string {
   return parts.join(" · ")
 }
 
+/**
+ * What a row says under the service's name: its state line, its tone, and at most one more line.
+ * Needing reconnecting is said once (the server's reason would repeat it); a connected service an
+ * admin switched off says hunts skip it.
+ */
+export function rowStatus(i: Integration): { line: string; tone: "ok" | "bad" | "muted"; note: string | null } {
+  const line = stateLine(i)
+  if (i.state === "needs-reconnect") return { line, tone: "bad", note: null }
+  if (i.state === "connected") return { line, tone: "ok", note: i.enabled ? null : "Off. Hunts skip it." }
+  return { line, tone: "muted", note: i.last_error }
+}
+
 /** The order with `provider` moved `by` places (−1 up, 1 down), staying in bounds. */
 export function moved(order: readonly Provider[], provider: Provider, by: -1 | 1): Provider[] {
   const next = [...order]
@@ -85,6 +97,8 @@ function useKeep() {
 export function useSaveIntegration() {
   const keep = useKeep()
   return useMutation({
+    // Each screen shows its own error, once, inline.
+    meta: { quiet: true },
     mutationFn: ({ provider, update }: { provider: Provider; update: Partial<IntegrationUpdate> }) =>
       call<Integration>("PUT", `/integrations/${provider}`, update),
     onSuccess: keep,
@@ -94,6 +108,8 @@ export function useSaveIntegration() {
 export function useCheckIntegration() {
   const keep = useKeep()
   return useMutation({
+    // Each screen shows its own error, once, inline.
+    meta: { quiet: true },
     mutationFn: (provider: Provider) => call<Integration>("POST", `/integrations/${provider}/check`),
     onSuccess: keep,
   })
@@ -102,6 +118,8 @@ export function useCheckIntegration() {
 export function useDisconnectIntegration() {
   const keep = useKeep()
   return useMutation({
+    // Each screen shows its own error, once, inline.
+    meta: { quiet: true },
     mutationFn: (provider: Provider) => call<Integration>("DELETE", `/integrations/${provider}/credential`),
     onSuccess: keep,
   })
@@ -110,6 +128,8 @@ export function useDisconnectIntegration() {
 export function useOrderIntegrations() {
   const client = useQueryClient()
   return useMutation({
+    // Each screen shows its own error, once, inline.
+    meta: { quiet: true },
     mutationFn: (order: Provider[]) => call<Integration[]>("PUT", "/integrations/order", { order }),
     onSuccess: (list) => {
       client.setQueryData(["integrations"], list)
@@ -123,6 +143,8 @@ export function useOrderIntegrations() {
 export function useStartLogin() {
   const client = useQueryClient()
   return useMutation({
+    // Each screen shows its own error, once, inline.
+    meta: { quiet: true },
     mutationFn: (provider: Provider) => call<IntegrationLogin>("POST", `/integrations/${provider}/login`),
     onSuccess: (login, provider) => client.setQueryData(["integrations", "login", provider], login),
   })

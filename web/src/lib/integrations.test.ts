@@ -4,7 +4,7 @@ import type { Integration } from "@/lib/api.generated"
 import { huntPlan, type PlanViewer } from "@/lib/hunt-plan"
 import { placeholderHunt } from "@/lib/hunt-starts"
 import { huntRequest } from "@/lib/hunts"
-import { argsFrom, moved, stateLine } from "@/lib/integrations"
+import { argsFrom, moved, rowStatus, stateLine } from "@/lib/integrations"
 import { PRESETS } from "@/lib/roles"
 
 const base: Integration = {
@@ -42,6 +42,24 @@ describe("integration state line", () => {
     expect(stateLine(base)).toBe("Not connected")
     expect(stateLine({ ...base, credential_set: true })).toBe("Not checked yet")
     expect(stateLine({ ...base, state: "needs-reconnect", credential_set: true })).toBe("Needs reconnecting")
+  })
+})
+
+describe("integration row status", () => {
+  const account = { account: "fake-user", plan: "Premium", lossless: true }
+  test("needing reconnecting is said once", () => {
+    const last_error = "Deezer refused the login. Connect it again."
+    const refused = { ...base, state: "needs-reconnect" as const, credential_set: true, last_error }
+    expect(rowStatus(refused)).toEqual({ line: "Needs reconnecting", tone: "bad", note: null })
+  })
+  test("a connected service switched off says hunts skip it", () => {
+    const off = { ...base, state: "connected" as const, credential_set: true, account, enabled: false }
+    expect(rowStatus(off).note).toBe("Off. Hunts skip it.")
+    expect(rowStatus({ ...off, enabled: true }).note).toBeNull()
+  })
+  test("a check that went wrong says why", () => {
+    const failed = { ...base, credential_set: true, last_error: "The downloader didn't say which account it found." }
+    expect(rowStatus(failed)).toEqual({ line: "Not checked yet", tone: "muted", note: failed.last_error })
   })
 })
 

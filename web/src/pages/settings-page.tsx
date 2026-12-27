@@ -397,7 +397,7 @@ function IntegrationsGroup() {
     <div className="space-y-section">
       <Part
         title="Where delune looks"
-        hint="In order. Soulseek always comes first; a service is used once it's switched on and connected. Albums Soulseek doesn't have are fetched through your downloader program and wait in Review."
+        hint="In order. Soulseek is always searched first; a service is used once it's connected and switched on. Albums Soulseek doesn't have are fetched through your downloader program and wait in Review."
       >
         <IntegrationsPanel />
       </Part>
@@ -408,7 +408,7 @@ function IntegrationsGroup() {
 function OtherSourcesGroup() {
   return (
     <div className="space-y-section">
-      <Part title="Where delune looks" hint="Soulseek first, then the services you connect.">
+      <Part title="Where delune looks" hint="Soulseek is always searched first, then the services you connect.">
         <Link
           to="/settings/$section"
           params={{ section: "integrations" }}

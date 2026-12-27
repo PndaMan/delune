@@ -13,7 +13,7 @@ import {
   HOW_TO,
   type Integration,
   moved,
-  stateLine,
+  rowStatus,
   useCheckIntegration,
   useDisconnectIntegration,
   useIntegrations,
@@ -58,6 +58,7 @@ export function IntegrationsPanel() {
         ))}
       </ol>
       {order.isError && <p className="mt-3 type-detail text-destructive">{errorText(order.error)}</p>}
+      <DownloaderSettings integrations={list.data} />
     </div>
   )
 }
@@ -81,13 +82,10 @@ function IntegrationRow({
   const [connecting, setConnecting] = useState(false)
   const pending = save.isPending || check.isPending || disconnect.isPending
   const error = save.error ?? check.error ?? disconnect.error
+  const status = rowStatus(i)
   const tone =
-    i.state === "connected"
-      ? "text-q-lossless"
-      : i.state === "needs-reconnect"
-        ? "text-destructive"
-        : "text-muted-foreground"
-  const showConnect = connecting || (i.enabled && (!i.credential_set || i.state === "needs-reconnect"))
+    status.tone === "ok" ? "text-q-lossless" : status.tone === "bad" ? "text-destructive" : "text-muted-foreground"
+  const reconnect = i.state === "needs-reconnect"
 
   return (
     <li className="px-1 py-3">
@@ -97,7 +95,7 @@ function IntegrationRow({
         </span>
         <div className="min-w-0 flex-1">
           <p className={cn("type-body", !i.enabled && "text-muted-foreground")}>{i.name}</p>
-          <p className={cn("type-footnote break-words", tone)}>{stateLine(i)}</p>
+          <p className={cn("type-footnote break-words", tone)}>{status.line}</p>
         </div>
         <Button
           variant="ghost"
@@ -120,19 +118,24 @@ function IntegrationRow({
         <Switch
           aria-label={`Use ${i.name}`}
           checked={i.enabled}
-          disabled={save.isPending}
+          disabled={save.isPending || !i.credential_set}
           onCheckedChange={(enabled) => save.mutate({ provider: i.provider, update: { enabled } })}
         />
       </div>
 
       <div className="mt-2 flex flex-wrap items-center gap-2 pl-8">
-        {i.credential_set && (
+        {i.credential_set && !reconnect && (
           <Button variant="outline" size="sm" disabled={pending} onClick={() => check.mutate(i.provider)}>
             {check.isPending && <Spinner />} Check
           </Button>
         )}
-        {!showConnect && (
-          <Button variant="outline" size="sm" disabled={pending} onClick={() => setConnecting(true)}>
+        {!connecting && (
+          <Button
+            variant={reconnect ? "default" : "outline"}
+            size="sm"
+            disabled={pending}
+            onClick={() => setConnecting(true)}
+          >
             {i.credential_set ? "Reconnect" : "Connect"}
           </Button>
         )}
@@ -148,13 +151,19 @@ function IntegrationRow({
         )}
       </div>
 
-      {i.last_error && i.state !== "connected" && (
-        <p className="mt-2 pl-8 type-detail text-destructive">{i.last_error}</p>
+      {status.note && (
+        <p
+          className={cn(
+            "mt-2 pl-8 type-detail",
+            status.tone === "ok" ? "text-muted-foreground" : "text-destructive",
+          )}
+        >
+          {status.note}
+        </p>
       )}
       {error && <p className="mt-2 pl-8 type-detail text-destructive">{errorText(error)}</p>}
 
-      {showConnect && <Connect integration={i} done={() => setConnecting(false)} />}
-      <Downloader integration={i} />
+      {connecting && <Connect integration={i} done={() => setConnecting(false)} />}
     </li>
   )
 }
@@ -180,7 +189,7 @@ function Connect({ integration: i, done }: { integration: Integration; done: () 
   const field = `${i.name} login`
 
   return (
-    <div className="mt-3 space-y-3 rounded-lg border bg-card p-3 sm:ml-8">
+    <div className="mt-3 space-y-3 ml-8 rounded-lg border bg-card p-3">
       {i.credential_kind === "sign-in" && (
         <div className="space-y-2">
           <Button onClick={() => start.mutate(i.provider)} disabled={start.isPending || status?.state === "waiting"}>
@@ -266,96 +275,127 @@ function Connect({ integration: i, done }: { integration: Integration; done: () 
   )
 }
 
-/** The downloader program, its arguments and the daily limit: folded away, most never need it. */
+/**
+ * The downloader program, its arguments and the daily limit for every service, in one disclosure
+ * at the bottom: most never need it.
+ */
+function DownloaderSettings({ integrations }: { integrations: Integration[] }) {
+  return (
+    <details className="mt-6">
+      <summary className="flex min-h-hit cursor-pointer items-center rounded px-1 type-body text-muted-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring">
+        Downloader
+      </summary>
+      <p className="mt-1 px-1 type-footnote text-muted-foreground">
+        One argument per line. The login is never an argument: the program gets it as DELUNE_CREDENTIAL.
+      </p>
+      <div className="mt-3 divide-y border-y">
+        {integrations.map((i) => (
+          <Downloader key={i.provider} integration={i} />
+        ))}
+      </div>
+    </details>
+  )
+}
+
+type Draft = { program: string; perDay: number; check: string; fetch: string; login: string }
+
+const fromServer = (i: Integration): Draft => ({
+  program: i.program,
+  perDay: i.per_day,
+  check: i.args.check.join("\n"),
+  fetch: i.args.fetch.join("\n"),
+  login: i.args.login.join("\n"),
+})
+
+/** One service's downloader settings. Shows the server's values until edited, and again once saved. */
 function Downloader({ integration: i }: { integration: Integration }) {
   const save = useSaveIntegration()
-  const [program, setProgram] = useState(i.program)
-  const [check, setCheck] = useState(i.args.check.join("\n"))
-  const [fetchArgs, setFetchArgs] = useState(i.args.fetch.join("\n"))
-  const [login, setLogin] = useState(i.args.login.join("\n"))
-  const [perDay, setPerDay] = useState(i.per_day)
+  const [draft, setDraft] = useState<Draft | null>(null)
+  const fields = draft ?? fromServer(i)
+  const edit = (change: Partial<Draft>) => setDraft({ ...fields, ...change })
   const submit = () =>
-    save.mutate({
-      provider: i.provider,
-      update: {
-        program,
-        per_day: perDay,
-        args: { check: argsFrom(check), fetch: argsFrom(fetchArgs), login: argsFrom(login) },
+    save.mutate(
+      {
+        provider: i.provider,
+        update: {
+          program: fields.program,
+          per_day: fields.perDay,
+          args: { check: argsFrom(fields.check), fetch: argsFrom(fields.fetch), login: argsFrom(fields.login) },
+        },
       },
-    })
+      { onSuccess: () => setDraft(null) },
+    )
   const area =
     "w-full rounded-lg border bg-background/50 px-3 py-2 font-mono type-detail outline-none focus:border-primary/50"
 
   return (
-    <details className="mt-2 pl-8">
-      <summary className="cursor-pointer rounded type-footnote text-muted-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring">
-        Downloader
-      </summary>
-      <div className="mt-2 space-y-3">
-        <Field label="Program">
-          <Input
-            aria-label={`${i.name} downloader program`}
-            value={program}
-            onChange={(e) => setProgram(e.target.value)}
-            spellCheck={false}
-            className="h-9 font-mono"
-          />
-        </Field>
-        <Field label="Fetches a day">
-          <Input
-            type="number"
-            inputMode="numeric"
-            aria-label={`${i.name} fetches a day`}
-            min={0}
-            max={200}
-            value={perDay}
-            onChange={(e) => setPerDay(Math.max(0, Math.min(200, Number(e.target.value) || 0)))}
-            className="h-9 w-24"
-          />
-        </Field>
-        <Field label="Check">
+    <section className="space-y-3 px-1 py-4" aria-label={`${i.name} downloader`}>
+      <h3 className="type-body">{i.name}</h3>
+      <Field label="Program">
+        <Input
+          aria-label={`${i.name} downloader program`}
+          value={fields.program}
+          onChange={(e) => edit({ program: e.target.value })}
+          spellCheck={false}
+          className="h-9 font-mono"
+        />
+      </Field>
+      <Field label="Fetches a day">
+        <Input
+          type="number"
+          inputMode="numeric"
+          aria-label={`${i.name} fetches a day`}
+          min={0}
+          max={200}
+          value={fields.perDay}
+          onChange={(e) => edit({ perDay: Math.max(0, Math.min(200, Number(e.target.value) || 0)) })}
+          className="h-9 w-24"
+        />
+      </Field>
+      <Field label="Check">
+        <textarea
+          aria-label={`${i.name} check arguments`}
+          rows={2}
+          value={fields.check}
+          onChange={(e) => edit({ check: e.target.value })}
+          spellCheck={false}
+          className={area}
+        />
+      </Field>
+      <Field label="Fetch">
+        <textarea
+          aria-label={`${i.name} fetch arguments`}
+          rows={6}
+          value={fields.fetch}
+          onChange={(e) => edit({ fetch: e.target.value })}
+          spellCheck={false}
+          className={area}
+        />
+      </Field>
+      {(i.credential_kind === "sign-in" || i.args.login.length > 0) && (
+        <Field label="Sign in">
           <textarea
-            aria-label={`${i.name} check arguments`}
+            aria-label={`${i.name} sign-in arguments`}
             rows={2}
-            value={check}
-            onChange={(e) => setCheck(e.target.value)}
+            value={fields.login}
+            onChange={(e) => edit({ login: e.target.value })}
             spellCheck={false}
             className={area}
           />
         </Field>
-        <Field label="Fetch">
-          <textarea
-            aria-label={`${i.name} fetch arguments`}
-            rows={6}
-            value={fetchArgs}
-            onChange={(e) => setFetchArgs(e.target.value)}
-            spellCheck={false}
-            className={area}
-          />
-        </Field>
-        {(i.credential_kind === "sign-in" || i.args.login.length > 0) && (
-          <Field label="Sign in">
-            <textarea
-              aria-label={`${i.name} sign-in arguments`}
-              rows={2}
-              value={login}
-              onChange={(e) => setLogin(e.target.value)}
-              spellCheck={false}
-              className={area}
-            />
-          </Field>
-        )}
-        <p className="type-footnote text-muted-foreground">
-          One argument per line. The login is never an argument: the program gets it as DELUNE_CREDENTIAL.
-        </p>
-        <div className="flex items-center gap-2">
-          <Button size="sm" variant="outline" onClick={submit} disabled={save.isPending}>
-            {save.isPending && <Spinner />} Save
+      )}
+      <div className="flex flex-wrap items-center gap-2">
+        <Button size="sm" variant="outline" onClick={submit} disabled={save.isPending || !draft}>
+          {save.isPending && <Spinner />} Save
+        </Button>
+        {draft && (
+          <Button size="sm" variant="ghost" onClick={() => setDraft(null)} disabled={save.isPending}>
+            Undo changes
           </Button>
-          {save.isError && <p className="type-detail text-destructive">{errorText(save.error)}</p>}
-        </div>
+        )}
+        {save.isError && <p className="type-detail text-destructive">{errorText(save.error)}</p>}
       </div>
-    </details>
+    </section>
   )
 }
 
