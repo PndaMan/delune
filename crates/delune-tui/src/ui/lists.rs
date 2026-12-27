@@ -7,7 +7,7 @@ use ratatui::{
     widgets::{Cell, Row, Table, TableState},
 };
 
-use delune_core::api::RequestStatus;
+use delune_core::api::{IntegrationState, RequestStatus};
 
 use super::theme::{ERR, FAINT, MUTED, OK, TEXT, WARN, ago, fg};
 use super::{Keys, empty, selected_style};
@@ -131,10 +131,16 @@ pub fn draw_integrations(frame: &mut Frame<'_>, area: Rect, app: &App) -> Keys {
         empty(frame, area, "Integrations are for people who manage settings", &[]);
         return vec![("1", "search")];
     };
-    use delune_core::api::IntegrationState;
-    let rows = items
-        .iter()
-        .map(|i| {
+    let soulseek = Row::new([
+        Cell::from(vec![
+            Line::from(Span::styled("1  Soulseek", fg(TEXT))),
+            Line::from(Span::styled("Always searched first", fg(MUTED))),
+        ]),
+        Cell::from(Span::styled("Always on", fg(FAINT))),
+    ])
+    .height(2);
+    let rows = std::iter::once(soulseek)
+        .chain(items.iter().map(|i| {
             let color = match i.state {
                 IntegrationState::Connected => OK,
                 IntegrationState::NeedsReconnect => ERR,
@@ -149,8 +155,8 @@ pub fn draw_integrations(frame: &mut Frame<'_>, area: Rect, app: &App) -> Keys {
                 Cell::from(Span::styled(switch, fg(if i.enabled { TEXT } else { FAINT }))),
             ])
             .height(2)
-        })
+        }))
         .collect();
     table(frame, area, rows, app.list_selected);
-    vec![("c", "check"), ("1", "Soulseek always comes first")]
+    vec![("c", "check"), ("space", "on/off")]
 }

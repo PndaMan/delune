@@ -784,16 +784,57 @@ mod tests {
         app.on_message(Message::Integrations(vec![deezer, integration(delune_core::Provider::Qobuz, "Qobuz", 2)]));
         press(&mut app, KeyCode::F(7));
         assert_eq!(app.screen, app::Screen::Integrations, "F7, even from the search box");
+        assert_eq!(press(&mut app, KeyCode::Char('c')), Action::None, "Soulseek is on top and can't be checked");
+        assert_eq!(press(&mut app, KeyCode::Char(' ')), Action::None, "nor switched off");
+        assert!(app.notice.as_ref().is_some_and(|n| n.text.contains("always searched first")));
+        press(&mut app, KeyCode::Char('j'));
         assert_eq!(press(&mut app, KeyCode::Char('c')), Action::CheckIntegration(delune_core::Provider::Deezer));
+        assert_eq!(
+            press(&mut app, KeyCode::Char(' ')),
+            Action::SwitchIntegration(delune_core::Provider::Deezer, false),
+            "space switches it off"
+        );
         press(&mut app, KeyCode::Char('j'));
         assert_eq!(press(&mut app, KeyCode::Char('c')), Action::None, "nothing to check before it's connected");
         assert!(app.notice.as_ref().is_some_and(|n| n.text.contains("Connect Qobuz")));
+        assert_eq!(press(&mut app, KeyCode::Char(' ')), Action::SwitchIntegration(delune_core::Provider::Qobuz, true));
+        press(&mut app, KeyCode::Char('G'));
+        assert_eq!(app.list_selected, 2, "Soulseek and the two integrations");
 
         let mut terminal = Terminal::new(TestBackend::new(100, 20)).unwrap();
         terminal.draw(|frame| ui::draw(frame, &app)).unwrap();
         let screen: String = terminal.backend().buffer().content().iter().map(ratatui::buffer::Cell::symbol).collect();
         assert!(screen.contains("Connected as fake-user · Premium · lossless not on this plan"), "{screen}");
         assert!(screen.contains("Not connected"));
+        assert!(screen.contains("Soulseek") && screen.contains("Always searched first"), "{screen}");
+        assert!(screen.find("Soulseek") < screen.find("Deezer"), "Soulseek comes first");
+    }
+
+    #[test]
+    fn switching_an_integration_says_whether_hunts_will_use_it() {
+        use delune_core::api::{CredentialKind, Integration, IntegrationArgs, IntegrationState};
+        let mut deezer = Integration {
+            provider: delune_core::Provider::Deezer,
+            name: "Deezer".into(),
+            enabled: true,
+            state: IntegrationState::NotConnected,
+            credential_set: false,
+            account: None,
+            checked_at: None,
+            last_error: None,
+            credential_kind: CredentialKind::Line,
+            program: "/opt/delune-rip/delune-rip".into(),
+            args: IntegrationArgs::default(),
+            per_day: 20,
+            used_today: 0,
+            position: 1,
+            in_use: false,
+        };
+        assert!(tasks::switched_notice(&deezer).contains("until it's connected"));
+        deezer.in_use = true;
+        assert!(tasks::switched_notice(&deezer).contains("after Soulseek"));
+        deezer.enabled = false;
+        assert!(tasks::switched_notice(&deezer).contains("is off"));
     }
 
     #[test]

@@ -243,20 +243,38 @@ pub fn perform(action: Action, cx: &Context) {
             }
             Action::CheckIntegration(provider) => {
                 let path = format!("/api/v1/integrations/{}/check", provider_slug(provider));
-                let checked = api::call::<delune_core::api::Integration>(&cx.http, Method::POST, &cx.url(&path), None).await;
+                let checked =
+                    api::call::<delune_core::api::Integration>(&cx.http, Method::POST, &cx.url(&path), None).await;
                 if let Ok(checked) = &checked
-                    && let Ok(all) = api::get::<Vec<delune_core::api::Integration>>(&cx.http, &cx.url("/api/v1/integrations")).await
+                    && let Ok(all) =
+                        api::get::<Vec<delune_core::api::Integration>>(&cx.http, &cx.url("/api/v1/integrations")).await
                 {
                     let _ = cx.tx.send(Message::Integrations(all));
                     let line = crate::app::integration_line(checked);
-                    let _ = cx.tx.send(Message::Notice(if checked.state == delune_core::api::IntegrationState::Connected {
-                        Ok(format!("{}: {line}", checked.name))
-                    } else {
-                        Err(format!("{}: {}", checked.name, checked.last_error.clone().unwrap_or(line)))
-                    }));
+                    let _ = cx.tx.send(Message::Notice(
+                        if checked.state == delune_core::api::IntegrationState::Connected {
+                            Ok(format!("{}: {line}", checked.name))
+                        } else {
+                            Err(format!("{}: {}", checked.name, checked.last_error.clone().unwrap_or(line)))
+                        },
+                    ));
                     return;
                 }
                 checked.map(|c| format!("{} checked.", c.name))
+            }
+            Action::SwitchIntegration(provider, enabled) => {
+                let path = format!("/api/v1/integrations/{}", provider_slug(provider));
+                let body = serde_json::json!({ "enabled": enabled });
+                let changed =
+                    api::call::<delune_core::api::Integration>(&cx.http, Method::PUT, &cx.url(&path), Some(&body))
+                        .await;
+                if changed.is_ok()
+                    && let Ok(all) =
+                        api::get::<Vec<delune_core::api::Integration>>(&cx.http, &cx.url("/api/v1/integrations")).await
+                {
+                    let _ = cx.tx.send(Message::Integrations(all));
+                }
+                changed.map(|c| switched_notice(&c))
             }
             Action::RemoveRequest(id) => {
                 api::send(&cx.http, Method::DELETE, &cx.url(&format!("/api/v1/requests/{id}")), None)
@@ -496,4 +514,14 @@ pub fn playlist_notice(made: &NavidromePlaylist) -> String {
 /// The service's name in addresses: `deezer`, `youtube-music`.
 fn provider_slug(provider: delune_core::Provider) -> String {
     serde_json::to_value(provider).ok().and_then(|v| v.as_str().map(str::to_owned)).unwrap_or_default()
+}
+
+/// What switching an integration on or off says.
+#[must_use]
+pub fn switched_notice(i: &delune_core::api::Integration) -> String {
+    match (i.enabled, i.in_use) {
+        (false, _) => format!("{} is off. Hunts won't use it.", i.name),
+        (true, true) => format!("{} is on. Hunts try it after Soulseek.", i.name),
+        (true, false) => format!("{} is on, but hunts won't use it until it's connected.", i.name),
+    }
 }

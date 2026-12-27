@@ -248,7 +248,7 @@ const HELP: &[(&str, &[(&str, &str)])] = &[
     ("Wishlist", &[("enter", "search Soulseek for it now"), ("x", "remove")]),
     ("Requests", &[("a d", "approve, decline"), ("x", "withdraw")]),
     ("History", &[("enter", "open the download")]),
-    ("Integrations", &[("c  enter", "check the login")]),
+    ("Integrations", &[("c  enter", "check the login"), ("space", "switch on or off")]),
 ];
 
 fn draw_help(frame: &mut Frame<'_>) {

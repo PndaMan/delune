@@ -335,6 +335,8 @@ pub enum Action {
     RemoveRequest(String),
     /// Ask the downloader whether an integration's login works.
     CheckIntegration(delune_core::Provider),
+    /// Switch an integration on or off for hunts.
+    SwitchIntegration(delune_core::Provider, bool),
 }
 
 /// All state the UI renders from.
@@ -881,16 +883,23 @@ impl App {
 
     fn on_integrations_key(&mut self, code: KeyCode) -> Action {
         let items: Vec<delune_core::api::Integration> = self.integrations.clone().unwrap_or_default();
-        if self.move_in_list(code, items.len()) {
+        // Soulseek sits on top of the list, before every integration.
+        if self.move_in_list(code, items.len() + 1) {
             return Action::None;
         }
-        let Some(item) = items.get(self.list_selected) else { return Action::None };
+        let Some(item) = self.list_selected.checked_sub(1).and_then(|i| items.get(i)) else {
+            if matches!(code, KeyCode::Enter | KeyCode::Char('c' | ' ')) {
+                self.say("Soulseek is always searched first.", false);
+            }
+            return Action::None;
+        };
         match code {
             KeyCode::Enter | KeyCode::Char('c') if item.credential_set => Action::CheckIntegration(item.provider),
             KeyCode::Enter | KeyCode::Char('c') => {
                 self.say(format!("Connect {} in Settings → Integrations on the web or the iPhone.", item.name), true);
                 Action::None
             }
+            KeyCode::Char(' ') => Action::SwitchIntegration(item.provider, !item.enabled),
             _ => Action::None,
         }
     }
@@ -1750,7 +1759,7 @@ impl App {
             Screen::Wishlist => self.wishlist_list().len(),
             Screen::Requests => self.request_list().len(),
             Screen::History => self.history().len(),
-            Screen::Integrations => self.integrations.as_ref().map_or(0, Vec::len),
+            Screen::Integrations => self.integrations.as_ref().map_or(0, Vec::len) + 1,
             _ => return,
         };
         self.list_selected = self.list_selected.min(len.saturating_sub(1));
