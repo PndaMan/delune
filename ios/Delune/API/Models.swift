@@ -719,6 +719,9 @@ struct Hunt: Codable, Sendable, Identifiable, Equatable, Hashable {
     var fallbackTried: Bool? = nil
     /// The copies on offer while the outside downloader fetches it; back on offer if that fails.
     var keptOptions: [HuntOption]? = nil
+    /// It fills in only what `targetAlbum` lacks: the integrations don't fetch for it. Older
+    /// servers leave it out.
+    var onlyMissing: Bool? = nil
 
     /// Only on this phone: shown the moment Get is tapped, until the server's own hunt replaces it.
     var isPlaceholder: Bool { StartKey.isPlaceholder(id) }

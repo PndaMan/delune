@@ -587,6 +587,9 @@ final class Router {
         case .services:
             go(.settings)
             SettingsNavigation.shared.path = NavigationPath([SettingsRoute.services])
+        case .integrations:
+            go(.settings)
+            SettingsNavigation.shared.path = NavigationPath([SettingsRoute.integrations])
         case .accountLinked, .otherSources, .healthOffline:
             go(.settings)
             let route: SettingsRoute = switch screen {
