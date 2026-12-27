@@ -431,10 +431,14 @@ fn tried(hunt: &Hunt) -> HashSet<(String, String)> {
 /// the outside downloader. A search again from the start ([`search_again`]) clears the
 /// count, as it clears [`tried`]: it gets every try a new hunt gets.
 fn failures(hunt: &Hunt) -> usize {
+    let since = now().saturating_sub(TRIED_FOR);
     hunt.attempts
         .iter()
         .filter(|a| {
-            !a.picked && matches!(a.outcome, AttemptOutcome::Failed | AttemptOutcome::Stalled | AttemptOutcome::Faulty)
+            !a.picked
+                && a.external.is_none()
+                && a.started_at >= since
+                && matches!(a.outcome, AttemptOutcome::Failed | AttemptOutcome::Stalled | AttemptOutcome::Faulty)
         })
         .count()
 }
@@ -1348,7 +1352,7 @@ pub async fn checked(app: &AppState, job_id: &str) -> bool {
         return false;
     }
     // Checked again (a restart, new naming settings): it's been said already.
-    let again = false;
+    let again = hunt.status == HuntStatus::Review && attempt.is_some_and(|a| a.outcome == AttemptOutcome::Ready);
     app.hunts.update(&hunt.id, |h| {
         finish_attempt(h, job_id, AttemptOutcome::Ready, None);
         h.status = HuntStatus::Review;
@@ -1404,7 +1408,7 @@ pub fn job_changed(app: &AppState, job: &DownloadJob) {
         // Every file is here; the review check decides whether it's the album.
         (HuntStatus::Downloading, JobStatus::Ready) => HuntStatus::Checking,
         // Removed from Review, or while it was being checked for it.
-        (HuntStatus::Review, JobStatus::Cancelled) => HuntStatus::Cancelled,
+        (HuntStatus::Review | HuntStatus::Checking, JobStatus::Cancelled) => HuntStatus::Cancelled,
         _ => return,
     };
     app.hunts.update(&hunt.id, |h| {
@@ -1447,7 +1451,17 @@ fn fetch_failed(app: &AppState, hunt: &Hunt, job_id: &str, error: Option<&str>, 
 /// delune was busy must never leave a hunt saying Downloading for a copy that ended,
 /// or Review for one already in the library.
 pub fn reconcile(app: &AppState) {
-    let _ = app.hunts.snapshot();
+    for hunt in app.hunts.snapshot() {
+        let Some(job_id) = hunt.download_id.clone().filter(|_| active(hunt.status)) else { continue };
+        match app.downloads.get(&job_id) {
+            Some(job) => job_changed(app, &job),
+            None if hunt.status == HuntStatus::Downloading && (fetching_free(&hunt) || fetching_external(&hunt)) => {
+                fetch_failed(app, &hunt, &job_id, Some("It was removed from Downloads."), None);
+            }
+            // A Soulseek copy's watcher notices by itself.
+            None => {}
+        }
+    }
 }
 
 /// The wishlist's turn went to a waiting hunt: search again with its allowance.

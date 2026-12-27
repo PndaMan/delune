@@ -155,11 +155,23 @@ fn best_match(
 /// copy: the whole album; the one song; or, for an upgrade (which is by definition in
 /// the library already), a copy at the quality it asked for, got another way meanwhile.
 fn already_have(item: &WishlistItem, owned: &delune_core::api::LibraryMatch, best: &Candidate) -> bool {
+    use delune_library::merge::{same_song, title_key};
+    if owned.state != LibraryState::InLibrary {
+        return false;
+    }
     let upgrade = item.playlist.as_deref() == Some(crate::automation::UPGRADE_SOURCE);
-    item.track.is_none()
-        && !upgrade
-        && owned.state == LibraryState::InLibrary
-        && owned.tracks.len() >= usize::try_from(best.audio_files).unwrap_or(usize::MAX)
+    let good_enough = item.min_quality.accepts(QualityTier::of(owned.quality));
+    match &item.track {
+        Some(title) => {
+            let wanted = title_key(title);
+            good_enough
+                && wanted.len() >= 2
+                && owned.tracks.iter().map(|t| title_key(&t.title)).any(|key| key == wanted || same_song(&key, &wanted))
+        }
+        None => {
+            (!upgrade || good_enough) && owned.tracks.len() >= usize::try_from(best.audio_files).unwrap_or(usize::MAX)
+        }
+    }
 }
 
 /// Work through the wishlist for as long as the server runs. Call once at startup.

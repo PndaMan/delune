@@ -463,7 +463,7 @@ async fn import_job(app: &AppState, id: &str, actor: &str, owner: Option<&str>) 
     let fail = |status, code: &str, message: &str| Box::new(error(status, code, message));
     // Imports and library fixes take turns: two at once could import one album twice, or
     // move the copy an upgrade replaces from under it. What's ready is read after the wait.
-    drop(app.library_health.jobs.turn().await);
+    let _turn = app.library_health.jobs.turn().await;
     let Some((status, _, Some(checked))) = app.downloads.review(id) else {
         return Err(fail(StatusCode::CONFLICT, "not-ready", "This download isn't ready for import yet."));
     };
@@ -587,7 +587,10 @@ async fn forget_their_ratings(app: &AppState, id: &str, root: &Path, plan: &Plan
 /// Whether the library at `root` has moved on from `plan`: a file it would write is
 /// taken, a copy it replaces or a track it renumbers is gone.
 fn library_changed(plan: &Plan, root: &Path) -> bool {
-    plan.tracks.is_empty() && !root.exists()
+    let gone = |relative: &str| !root.join(relative).exists();
+    import::conflicts(plan, root).map_or(true, |c| !c.is_empty())
+        || plan.tracks.iter().filter(|t| !t.skip).filter_map(|t| t.replaces.as_ref()).any(|r| gone(&r.file))
+        || plan.renumber.iter().any(|r| gone(&r.from))
 }
 
 /// The stars on each copy `plan` replaces, by where its better copy goes.
@@ -597,7 +600,7 @@ fn replaced_ratings(plan: &Plan, root: &Path) -> Vec<(String, u8)> {
         .filter(|t| !t.skip)
         .filter_map(|t| {
             let old = t.replaces.as_ref()?;
-            let stars = delune_library::rating::read(&root.join(&old.file)).ok().flatten().filter(|_| false)?;
+            let stars = delune_library::rating::read(&root.join(&old.file)).ok().flatten()?;
             Some((t.destination.clone(), stars))
         })
         .collect()
