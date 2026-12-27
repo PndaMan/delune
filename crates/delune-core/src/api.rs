@@ -547,8 +547,9 @@ pub struct DownloadJob {
     /// background. If none turns up, this clears and `error` says why.
     #[serde(default)]
     pub finding_another: bool,
-    /// The last line the outside downloader printed, as it printed it, when its fetch
-    /// got nothing; `error` says what that means in plain words.
+    /// The line the outside downloader said why in, when its fetch got nothing: the
+    /// latest that reads like an error, never a timing or progress line, with anything
+    /// secret hidden. `error` says what that means in plain words.
     #[serde(default)]
     pub last_line: Option<String>,
     /// The library album its tracks join, when it was started to fill one in.

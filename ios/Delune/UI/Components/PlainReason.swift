@@ -42,6 +42,8 @@ enum PlainReason {
             guard let lastLine = clean(lastLine), !isNotFound(lastLine) else {
                 return person(name, "couldn't find it")
             }
+            // A timing or progress line says nothing about why.
+            guard saysWhy(lastLine) else { return person(name, "didn't get anything") }
             let why = firstLine(lastLine).trimmingCharacters(in: CharacterSet(charactersIn: ". "))
             return person(name, "failed", " failed: \(why)")
         }
@@ -91,9 +93,10 @@ enum PlainReason {
         }
         if let m = match(text, #"^(.+?) stopped \([^)]*\)(?:\.? last line: (.*))?$"#) {
             // Its last line says why, more often than not; without one it simply failed.
-            if m.count > 1 { return missed(m[0], said: m[1]) }
+            if m.count > 1, saysWhy(m[1]) { return missed(m[0], said: m[1]) }
             return person(downloader ?? m[0], "failed")
         }
+        if let m = match(text, #"^(.+?) didn't get anything$"#) { return person(downloader ?? m[0], "didn't get anything") }
         if let downloader, let m = match(text, #"^(.+?): (.+)$"#), m[0].caseInsensitiveCompare(downloader) == .orderedSame {
             return missed(m[0], said: m[1])
         }
@@ -118,10 +121,35 @@ enum PlainReason {
             || match(raw, #"already downloading, or found a copy|already being handed over|no downloader is set up|download isn't running|already running or finished|isn't waiting for a turn"#) != nil
     }
 
-    /// A downloader's last line that only says it found nothing.
+    /// A downloader's last line that only says it found nothing (the same table as the web and
+    /// external.rs `says_not_found`).
     static func isNotFound(_ line: String) -> Bool {
-        match(line, #"no results|not available|not found|couldn't find|could not find|no match|nothing found|^0 results"#) != nil
+        match(line, #"no results|no tracks found|not available|not found|couldn't find|could not find|unable to find|no match|nothing found|^0 results"#) != nil
     }
+
+    /// Whether a downloader's line says why it didn't work: it reads like an error and isn't a
+    /// timing, progress or summary line ("Elapsed time for this download loop: 5s", "42%", "Done").
+    /// The same table as external.rs `says_why` and the web's plain-reason.ts.
+    static func saysWhy(_ line: String) -> Bool {
+        guard let text = clean(line), !noise.contains(where: { match(text, $0) != nil }) else { return false }
+        return match(text, errorWords) != nil || match(text, httpFailure) != nil
+    }
+
+    /// Word edges, split the way the server splits them (external.rs `is_noise`).
+    private static let edge = "(?:^|[^a-z0-9%/.])"
+    private static let end = "(?:$|[^a-z0-9%/.])"
+    private static let noise = [
+        #"^[^a-z0-9]*(?:elapsed|time|took|total|done|finished|complete|completed|summary|progress|speed|eta|remaining)(?![a-z])"#,
+        #"^[^a-z]*$"#,
+        edge + #"\d[\d.]*%"# + end,
+        edge + #"[\d.]*(?:b|kb|mb|gb|kib|mib|gib)/s"# + end,
+        #"^[^a-z0-9]*(?:downloading|downloaded|processing|fetching|tracks?)(?![a-z]).*"# + edge + #"\d[\d.]*/\d[\d.]*"# + end,
+        edge + #"0[^a-z0-9%/.]+(?:fail|error)"#,
+        edge + #"(?:fail|error)[a-z0-9%/.]*[^a-z0-9%/.]+0"# + end,
+    ]
+    private static let errorWords =
+        #"error|fail|not found|no results|no tracks|nothing found|no match|not available|unavailable|couldn't|could not|can't|cannot|unable|denied|invalid|unsupported|not supported|refused|rejected|forbidden|unauthori|not allowed|exception|panic|fatal|timed out|timeout|rate limit|too many requests|expired|missing|no such|blocked|quota|abort"#
+    private static let httpFailure = #"(?:http|status|code|response)[^a-z0-9]*(?:(?:1\.[01]|2) +)?[45]\d\d(?!\d)"#
 
     // MARK: Helpers
 

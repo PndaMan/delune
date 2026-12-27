@@ -51,6 +51,8 @@ export function plainSaid(raw: string | null | undefined, options: PlainOptions 
     const who = downloader ?? name ?? "The downloader"
     const said = clean(lastLine)
     if (!said || isNotFound(said)) return person(who, "couldn't find it")
+    // A timing or progress line says nothing about why.
+    if (!saysWhy(said)) return person(who, "didn't get anything")
     const why = firstLine(said).replace(/^[. ]+|[. ]+$/g, "")
     return person(who, "failed", ` failed: ${why}`)
   }
@@ -96,9 +98,10 @@ export function plainSaid(raw: string | null | undefined, options: PlainOptions 
     return missed(m[0], m[1] ?? null)
   if ((m = match(text, /^(.+?) stopped \([^)]*\)(?:\.? last line: (.*))?$/i))) {
     // Its last line says why, more often than not; without one it simply failed.
-    if (m.length > 1) return missed(m[0], m[1])
+    if (m.length > 1 && saysWhy(m[1])) return missed(m[0], m[1])
     return person(downloader ?? m[0], "failed")
   }
+  if ((m = match(text, /^(.+?) didn't get anything$/i))) return person(downloader ?? m[0], "didn't get anything")
   if (downloader && (m = match(text, /^(.+?): (.+)$/i)) && m[0].toLowerCase() === downloader.toLowerCase())
     return missed(m[0], m[1])
 
@@ -128,6 +131,33 @@ export function isSilent(raw: string): boolean {
 /** A downloader's last line that only says it found nothing (iOS, plus the server's "no tracks found" and "unable to find", external.rs). */
 export function isNotFound(line: string): boolean {
   return /no results|no tracks found|not available|not found|couldn't find|could not find|unable to find|no match|nothing found|^0 results/i.test(line)
+}
+
+/** Word edges, split the way the server splits them (external.rs `is_noise`). */
+const edge = "(?:^|[^a-z0-9%/.])"
+const end = "(?:$|[^a-z0-9%/.])"
+const noise = [
+  /^[^a-z0-9]*(?:elapsed|time|took|total|done|finished|complete|completed|summary|progress|speed|eta|remaining)(?![a-z])/i,
+  /^[^a-z]*$/i,
+  new RegExp(`${edge}\\d[\\d.]*%${end}`, "i"),
+  new RegExp(`${edge}[\\d.]*(?:b|kb|mb|gb|kib|mib|gib)/s${end}`, "i"),
+  new RegExp(`^[^a-z0-9]*(?:downloading|downloaded|processing|fetching|tracks?)(?![a-z]).*${edge}\\d[\\d.]*/\\d[\\d.]*${end}`, "i"),
+  new RegExp(`${edge}0[^a-z0-9%/.]+(?:fail|error)`, "i"),
+  new RegExp(`${edge}(?:fail|error)[a-z0-9%/.]*[^a-z0-9%/.]+0${end}`, "i"),
+]
+const errorWords =
+  /error|fail|not found|no results|no tracks|nothing found|no match|not available|unavailable|couldn't|could not|can't|cannot|unable|denied|invalid|unsupported|not supported|refused|rejected|forbidden|unauthori|not allowed|exception|panic|fatal|timed out|timeout|rate limit|too many requests|expired|missing|no such|blocked|quota|abort/i
+const httpFailure = /(?:http|status|code|response)[^a-z0-9]*(?:(?:1\.[01]|2) +)?[45]\d\d(?!\d)/i
+
+/**
+ * Whether a downloader's line says why it didn't work: it reads like an error and isn't a timing,
+ * progress or summary line ("Elapsed time for this download loop: 5s", "42%", "Done"). The same
+ * table as external.rs `says_why` and iOS.
+ */
+export function saysWhy(line: string): boolean {
+  const text = line.trim()
+  if (!text || noise.some((pattern) => pattern.test(text))) return false
+  return errorWords.test(text) || httpFailure.test(text)
 }
 
 export const lowerFirst = (text: string) => text.charAt(0).toLowerCase() + text.slice(1)
