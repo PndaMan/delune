@@ -949,6 +949,23 @@ pub(crate) mod tests {
         file.write_all(&vec![0u8; data as usize]).unwrap();
     }
 
+    /// Tag a WAV from [`wav`] as song `n` of the made-up album the join tests use.
+    fn tag_wav(path: &std::path::Path, n: u32, title: &str, year: &str) {
+        use lofty::file::TaggedFileExt as _;
+        use lofty::prelude::{Accessor as _, ItemKey, TagExt as _};
+        use lofty::tag::{Tag, TagType};
+        let mut tag = Tag::new(TagType::Id3v2);
+        tag.set_title(title.to_owned());
+        tag.set_artist("Velvet Harbor".to_owned());
+        tag.set_album("Glass Orchard".to_owned());
+        tag.set_track(n);
+        tag.insert_text(ItemKey::AlbumArtist, "Velvet Harbor".to_owned());
+        tag.insert_text(ItemKey::RecordingDate, year.to_owned());
+        tag.save_to_path(path, lofty::config::WriteOptions::default()).unwrap();
+        let read = lofty::read_from_path(path).unwrap();
+        assert!(read.tag(TagType::Id3v2).is_some(), "tagged");
+    }
+
     /// A checked download of these tracks of a twelve-track album, A to L.
     pub(crate) fn checked_with(titles: &[&str]) -> Checked {
         let quality = delune_core::Quality::lossless(delune_core::Codec::Flac, 16, 44_100);
@@ -1334,9 +1351,13 @@ pub(crate) mod tests {
         let (job, _cancel) =
             crate::downloads::begin_external(&app, "test", "Glass Orchard", Some("Velvet Harbor"), "aidan");
         let staging = crate::downloads::staging_dir(&app.data_dir, &job.id);
+        // The rest has to play to go in: tagged silence.
         let rest = ["Ember & Ash", "Lake Song", "Northbound", "Glasshouse", "Little Wars", "Last Light"];
+        std::fs::create_dir_all(&staging).unwrap();
         for (n, title) in (7..).zip(rest) {
-            song(&staging, n, title, "2008");
+            let path = staging.join(format!("{n:02} - {title}.wav"));
+            wav(&path);
+            tag_wav(&path, n, title, "2008");
         }
         crate::downloads::finish_external(&app, &job.id, Ok(())).await;
         let id = job.id;
@@ -1386,7 +1407,7 @@ pub(crate) mod tests {
                     if entry.file_name() != delune_library::trash::DIR {
                         folders.push(path);
                     }
-                } else if path.extension().is_some_and(|e| e == "flac") {
+                } else if path.extension().is_some_and(|e| e == "flac" || e == "wav") {
                     songs.push(path.strip_prefix(&library).unwrap().display().to_string());
                 }
             }
