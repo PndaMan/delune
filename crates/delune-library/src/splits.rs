@@ -174,7 +174,8 @@ impl Groups {
 
 /// When `tracks` are one album spelt two ways, each spelling in folders of its own
 /// ("1998 - Rumours" and "1998 - Rumors"), the folder they all go into: the one whose
-/// spelling the most tracks have, or on a tie the one that was there first.
+/// tracks name a MusicBrainz release, else the one that was there first, else the one
+/// with the most tracks.
 fn spelt_apart(tracks: &[(PathBuf, Read)]) -> Option<PathBuf> {
     let mut by_folder: BTreeMap<&Path, (BTreeSet<String>, usize)> = BTreeMap::new();
     let mut spellings: BTreeMap<String, (String, usize)> = BTreeMap::new();
@@ -193,7 +194,8 @@ fn spelt_apart(tracks: &[(PathBuf, Read)]) -> Option<PathBuf> {
     if !names.iter().enumerate().all(|(i, a)| names[i + 1..].iter().all(|b| crate::typo::misspelt(a, b))) {
         return None;
     }
-    // Most tracks of its spelling; then the oldest track; then the name.
+    // The side a MusicBrainz release names; then the one that was there first (its
+    // oldest track); then the one with the most tracks; then the name.
     let oldest = |folder: &Path| {
         tracks
             .iter()
@@ -201,14 +203,17 @@ fn spelt_apart(tracks: &[(PathBuf, Read)]) -> Option<PathBuf> {
             .filter_map(|(p, _)| fs::metadata(p).and_then(|m| m.modified()).ok())
             .min()
     };
+    let released = |folder: &Path| {
+        tracks.iter().any(|(p, r)| p.parent() == Some(folder) && r.values.contains_key(&Field::ReleaseId))
+    };
     by_folder
         .iter()
         .map(|(folder, (names, _))| {
             let count = names.iter().next().map_or(0, |b| spellings[b].1);
-            (std::cmp::Reverse(count), oldest(folder), *folder)
+            (!released(folder), oldest(folder), std::cmp::Reverse(count), *folder)
         })
         .min()
-        .map(|(_, _, folder)| folder.to_path_buf())
+        .map(|(_, _, _, folder)| folder.to_path_buf())
 }
 
 /// The album-level tags a fix gives `tracks`, and for one album spelt two ways the
@@ -220,7 +225,15 @@ fn target_of(tracks: &[(PathBuf, Read)]) -> (Values, Option<PathBuf>) {
         .filter(|(p, _)| spelt.as_ref().is_none_or(|into| p.parent() == Some(into.as_path())))
         .map(|(_, r)| r.clone())
         .collect();
-    (album_tags::reference(&reads), spelt)
+    let mut target = album_tags::reference(&reads);
+    // A release id is never dropped: a target without one takes the one the others name.
+    if spelt.is_some() && !target.contains_key(&Field::ReleaseId) {
+        let ids: BTreeSet<&Vec<String>> = tracks.iter().filter_map(|(_, r)| r.values.get(&Field::ReleaseId)).collect();
+        if let [id] = ids.into_iter().collect::<Vec<_>>()[..] {
+            target.insert(Field::ReleaseId, id.clone());
+        }
+    }
+    (target, spelt)
 }
 
 /// Work out one finding for these tracks, or `None` when they make one album.
@@ -345,16 +358,32 @@ fn extra_copies(tracks: &[(PathBuf, Read)]) -> Vec<PathBuf> {
     out
 }
 
-/// Whether two pieces name one album spelt two ways: the same album artist and year, and
-/// names [`crate::typo::misspelt`] apart, guards and all ("Vol. 1"/"Vol. 2" never are).
-fn typo_apart(a: &Piece, b: &Piece) -> bool {
-    a.base != b.base
+/// Whether two pieces name one album spelt two ways: the same album artist, the same
+/// year (or one names none), and names [`crate::typo::misspelt`] apart, guards and all
+/// ("Vol. 1"/"Vol. 2" never are).
+fn typo_apart(a: &Piece, b: &Piece) -> Option<Years> {
+    let years = if a.songs.years == b.songs.years {
+        Years::Same
+    } else if a.songs.years.is_empty() || b.songs.years.is_empty() {
+        Years::OneUnsaid
+    } else {
+        return None;
+    };
+    (a.base != b.base
         && !a.name.is_empty()
         && !b.name.is_empty()
         && a.album_artists == b.album_artists
         && a.same_artist(b)
-        && a.songs.years == b.songs.years
-        && crate::typo::misspelt(&a.name, &b.name)
+        && crate::typo::misspelt(&a.name, &b.name))
+    .then_some(years)
+}
+
+/// How two pieces spelt two ways agree on their year.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Years {
+    Same,
+    /// One names no year at all: maybe one album, never sure.
+    OneUnsaid,
 }
 
 /// For two pieces spelt two ways: sure they're one album when their songs show it (a few
@@ -452,10 +481,10 @@ fn releases(tracks: &[(PathBuf, Read)], unsure: bool) -> Vec<Vec<usize>> {
     // Pieces in folders of their own that spell one album two ways ("Rumours" and
     // "Rumors"): one album when their songs or numbers show it, else maybe.
     // Only pieces of one album artist and year are compared, so a big library stays quick.
-    let mut by_artist: BTreeMap<(&BTreeSet<String>, &BTreeSet<String>), Vec<usize>> = BTreeMap::new();
+    let mut by_artist: BTreeMap<&BTreeSet<String>, Vec<usize>> = BTreeMap::new();
     for (n, (_, piece)) in pieces.iter().enumerate() {
         if !piece.name.is_empty() {
-            by_artist.entry((&piece.album_artists, &piece.songs.years)).or_default().push(n);
+            by_artist.entry(&piece.album_artists).or_default().push(n);
         }
     }
     let candidates: Vec<(usize, usize)> = by_artist
@@ -463,7 +492,7 @@ fn releases(tracks: &[(PathBuf, Read)], unsure: bool) -> Vec<Vec<usize>> {
         .flat_map(|members| {
             members.iter().enumerate().flat_map(move |(x, &a)| members[x + 1..].iter().map(move |&b| (a, b)))
         })
-        .filter(|&(a, b)| typo_apart(&pieces[a].1, &pieces[b].1))
+        .filter(|&(a, b)| typo_apart(&pieces[a].1, &pieces[b].1).is_some())
         .collect();
     for &unsure in passes {
         for &(a, b) in &candidates {
@@ -473,12 +502,10 @@ fn releases(tracks: &[(PathBuf, Read)], unsure: bool) -> Vec<Vec<usize>> {
                     continue;
                 }
                 let (pa, pb) = (side(ra, &pieces, &mut groups), side(rb, &pieces, &mut groups));
-                if !typo_apart(&pa, &pb) {
-                    continue;
-                }
+                let Some(years) = typo_apart(&pa, &pb) else { continue };
                 match typo_fill(&pa, &pb) {
-                    crate::merge::Fill::Yes => groups.join(ra, rb),
-                    crate::merge::Fill::Unsure if unsure => groups.join(ra, rb),
+                    crate::merge::Fill::Yes if years == Years::Same => groups.join(ra, rb),
+                    crate::merge::Fill::Yes | crate::merge::Fill::Unsure if unsure => groups.join(ra, rb),
                     _ => {}
                 }
             }
