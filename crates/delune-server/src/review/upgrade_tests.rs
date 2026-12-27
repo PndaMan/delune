@@ -485,17 +485,23 @@ async fn settled(app: &AppState) -> DownloadJob {
 }
 
 /// Import waited for a library fix, and the fix changed the library under it (moved
-/// the album, deleted a song it replaces): it doesn't go in, and the job says why,
-/// in the words a tap would have shown, and the person hears. It's back in Review,
-/// not waiting, not in. Tapping again clears the old reason.
+/// the album, deleted a song it replaces, or that and the download's files went too).
+/// The tap isn't dropped: the job is checked again and, if that check allows it, goes in
+/// by itself, never beside the moved copies. If it doesn't, the job says what the check
+/// found, the person hears (as something to look at, not a failed download), and it's
+/// back in Review, not waiting, not in.
 #[tokio::test]
-async fn a_waiting_import_that_cant_go_in_says_why() {
-    type Change = fn(&Path);
-    let changes: [(&str, Change); 2] = [
-        ("moved", |library| {
+async fn a_waiting_import_the_library_changed_under_is_checked_again() {
+    type Change = fn(&Path, &Path);
+    let changes: [(&str, Change); 3] = [
+        ("moved", |library, _| {
             std::fs::rename(library.join(FOLDER), library.join("Velvet Lanterns/Paper Harbour (Reissue)")).unwrap();
         }),
-        ("deleted", |library| std::fs::remove_file(library.join(old_name(1, Naming::New))).unwrap()),
+        ("deleted", |library, _| std::fs::remove_file(library.join(old_name(1, Naming::New))).unwrap()),
+        ("gone", |library, staging| {
+            std::fs::remove_file(library.join(old_name(1, Naming::New))).unwrap();
+            std::fs::remove_dir_all(staging).unwrap();
+        }),
     ];
     for (change, apply) in changes {
         let up = upgrade(2, &[Some(2), None], Naming::New);
@@ -503,31 +509,45 @@ async fn a_waiting_import_that_cant_go_in_says_why() {
         let mut events = app.changes.subscribe();
         let fix = app.library_health.jobs.turn().await;
         assert_eq!(tap_import(&app, &token).await, axum::http::StatusCode::ACCEPTED, "{change}");
-        apply(&up.library);
+        apply(&up.library, &crate::downloads::staging_dir(&app.data_dir, "j1"));
         drop(fix);
         let job = settled(&app).await;
-        assert_ne!(job.status, JobStatus::Imported, "{change}");
-        assert_eq!(job.status, JobStatus::Ready, "back in Review: {change}");
-        assert_eq!(
-            job.import_error.as_deref(),
-            Some("The library changed since this was checked. Checking it again."),
-            "{change}"
-        );
+        let all = audio_in(&up.library);
+        for i in 1..=2 {
+            let copies = all.iter().filter(|f| f.contains(&format!("Harbour Song {i}"))).count();
+            assert!(copies <= 1, "never two copies of a song: {change}: {all:?}");
+        }
         let inbox = app.notifications.inbox(OWNER);
-        let heard = crate::notifications::fit(
-            "The library changed since this was checked. Checking it again.",
-            crate::notifications::DETAIL_CHARS,
-        );
         assert!(
-            inbox.items.iter().any(|n| n.title == "Paper Harbour" && n.detail.as_deref() == Some(heard.as_str())),
-            "the person hears why: {change}: {inbox:?}"
+            inbox.items.iter().all(|n| n.kind != delune_core::api::NotificationKind::DownloadFailed),
+            "nothing failed to download: {change}"
         );
+        if job.status == JobStatus::Imported {
+            assert_ne!(change, "gone", "nothing to import once the files went");
+            assert_eq!(job.import_error, None, "{change}");
+            assert!(inbox.items.is_empty(), "nothing to hear about: {change}: {inbox:?}");
+        } else {
+            assert_eq!(job.status, JobStatus::Ready, "back in Review: {change}");
+            let why = job.import_error.unwrap_or_else(|| panic!("says why: {change}"));
+            assert_ne!(
+                why, "The library changed since this was checked. Checking it again.",
+                "what the check found, not that it's checking: {change}"
+            );
+            let heard = crate::notifications::fit(why.as_str(), crate::notifications::DETAIL_CHARS);
+            assert!(
+                inbox.items.iter().any(|n| n.title == "Paper Harbour"
+                    && n.kind == delune_core::api::NotificationKind::ReviewReady
+                    && n.detail.as_deref() == Some(heard.as_str())),
+                "the person hears why: {change}: {inbox:?}"
+            );
+            let untouched = if change == "moved" { 2 } else { 1 };
+            assert_eq!(all.len(), untouched, "nothing written: {change}");
+        }
         let mut told = false;
         while let Ok(event) = events.try_recv() {
             told |= format!("{event:?}").contains("Downloads");
         }
         assert!(told, "clients hear the job changed: {change}");
-        assert_eq!(audio_in(&up.library).len(), if change == "deleted" { 1 } else { 2 }, "nothing written: {change}");
     }
 
     // Tapping again, whatever it answers, drops the old reason: that tap's own answer
@@ -538,12 +558,51 @@ async fn a_waiting_import_that_cant_go_in_says_why() {
         let fix = app.library_health.jobs.turn().await;
         tap_import(&app, &token).await;
         std::fs::remove_file(up.library.join(old_name(1, Naming::New))).unwrap();
+        std::fs::remove_dir_all(crate::downloads::staging_dir(&app.data_dir, "j1")).unwrap();
         drop(fix);
         assert!(settled(&app).await.import_error.is_some());
         let fix = held.then(|| app.library_health.jobs.try_turn()).flatten();
         tap_import(&app, &token).await;
         assert_eq!(app.downloads.get("j1").unwrap().import_error, None, "gone once tapped again, held {held}");
         drop(fix);
+    }
+}
+
+/// Someone who may approve taps Import while a fix holds the library, and before it's
+/// done loses the right, or their account: the fix ends and nothing goes in for them.
+/// The job says why and they hear. Someone who still may, gets it in.
+#[tokio::test]
+async fn a_waiting_import_goes_in_only_for_someone_who_still_may() {
+    use crate::accounts::Accounts;
+    use delune_core::api::Permissions;
+    for change in ["demoted", "deleted", "unchanged"] {
+        let up = upgrade(2, &[Some(3), None], Naming::New);
+        let accounts = Arc::new(Accounts::in_memory(Some("http://navidrome.invalid".into())));
+        let (token, _) = accounts.signed_in("kit", false);
+        accounts.set_person_permissions("kit", Permissions { approve: true, ..Permissions::MEMBER });
+        let app = AppState { accounts: accounts.clone(), ..up.app.clone() };
+        let fix = app.library_health.jobs.turn().await;
+        assert_eq!(tap_import(&app, &token).await, axum::http::StatusCode::ACCEPTED, "{change}");
+        match change {
+            "demoted" => accounts.set_person_permissions("kit", Permissions::MEMBER),
+            "deleted" => assert!(accounts.forget_person("kit")),
+            _ => {}
+        }
+        drop(fix);
+        let job = settled(&app).await;
+        if change == "unchanged" {
+            assert_eq!(job.status, JobStatus::Imported, "{change}");
+            assert_eq!(audio_in(&up.library), (1..=2).map(new_name).collect::<Vec<_>>(), "{change}");
+            continue;
+        }
+        assert_eq!(job.status, JobStatus::Ready, "not in: {change}");
+        assert_eq!(job.import_error.as_deref(), Some("You can't import this any more."), "{change}");
+        up.only_the_old_copies(&[Some(3), None], change);
+        let inbox = app.notifications.inbox("kit");
+        assert!(
+            inbox.items.iter().any(|n| n.detail.as_deref() == Some("You can't import this any more.")),
+            "they hear why: {change}: {inbox:?}"
+        );
     }
 }
 

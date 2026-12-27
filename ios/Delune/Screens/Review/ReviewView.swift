@@ -656,7 +656,7 @@ private struct ReviewDetail: View {
                 .buttonStyle(.glassProminent)
                 .tint(.brand)
                 .controlSize(.large)
-                .disabled(importing)
+                .disabled(waiting)
             }
             importButton
         }

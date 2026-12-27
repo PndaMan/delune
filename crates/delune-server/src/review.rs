@@ -477,29 +477,37 @@ pub async fn import(State(app): State<AppState>, user: CurrentUser, UrlPath(id):
 /// Import download `id`, which was waiting for a library fix, once the library is
 /// free. If it can't go in, the job says why and `actor` hears.
 async fn import_queued(app: &AppState, id: &str, actor: &str, owner: Option<&str>) {
+    let rechecks = app.downloads.import_rechecks(id);
     let failed = match import_job(app, id, actor, owner).await {
         Ok(_) => None,
+        // The library changed under it: it's being checked again, and goes in after if
+        // that check still allows it (see `resume_import`). Still waiting meanwhile.
+        Err(_) if app.downloads.import_rechecks(id) != rechecks => {
+            tracing::info!(%id, "a waiting import is checked again first; it carries on after");
+            return;
+        }
         Err(refused) => Some(reason(*refused).await),
     };
     queued_import_done(app, id, actor, failed);
 }
 
-/// An import that was waiting for a library fix when delune stopped: it goes in now,
-/// if the check just redone still allows it and `actor` still may.
+/// An import still waiting once its job was checked again (after a restart, or after
+/// the library changed under it): it goes in now if that check still allows it. If
+/// not, the job says what the check found.
 pub(crate) async fn resume_import(app: &AppState, id: &str, actor: &str) {
     let owner = app.downloads.owner(id).flatten();
-    let own = owner.as_deref() == Some(actor);
-    let allowed = app.accounts.person(actor).is_some_and(|p| p.permissions.approve || (own && p.can_import));
-    if !allowed {
-        let why = "An admin needs to approve this before it goes into the library.".to_owned();
-        return queued_import_done(app, id, actor, Some(why));
-    }
     if let Err(refused) = importable(app, id) {
         let why = reason(*refused).await;
         return queued_import_done(app, id, actor, Some(why));
     }
-    tracing::info!(%id, "carrying on with an import that was waiting when delune stopped");
+    tracing::info!(%id, "carrying on with a waiting import, checked again");
     import_queued(app, id, actor, owner.as_deref()).await;
+}
+
+/// Whether `actor` may import a download `owner` started, as their rights stand now.
+fn may_import(app: &AppState, actor: &str, owner: Option<&str>) -> bool {
+    let own = owner == Some(actor);
+    app.accounts.person(actor).is_some_and(|p| p.permissions.approve || (own && p.can_import))
 }
 
 /// A waiting import is over: in, or not and why. Someone else may have imported it
@@ -509,7 +517,8 @@ fn queued_import_done(app: &AppState, id: &str, actor: &str, failed: Option<Stri
     let failed = failed.filter(|_| job.as_ref().is_some_and(|j| j.status != JobStatus::Imported));
     if let (Some(why), Some(job)) = (&failed, job) {
         tracing::warn!(%id, %why, "an import that waited for the library didn't go in; it's still in Review");
-        let kind = delune_core::api::NotificationKind::DownloadFailed;
+        // Nothing failed to download: it waits in Review, for a look.
+        let kind = delune_core::api::NotificationKind::ReviewReady;
         app.notifications.notify(actor, kind, job.title, Some(why.clone()), "/review");
     }
     // Said last, so whoever sees it stop waiting also finds the reason and the notice.
@@ -549,6 +558,10 @@ async fn import_job(app: &AppState, id: &str, actor: &str, owner: Option<&str>) 
     // Imports and library fixes take turns: two at once could import one album twice, or
     // move the copy an upgrade replaces from under it. What's ready is read after the wait.
     let _turn = app.library_health.jobs.turn().await;
+    // Rights can change while it waits: whoever asked must still exist and still may.
+    if !may_import(app, actor, owner) {
+        return Err(Box::new(error(StatusCode::FORBIDDEN, "needs-approval", "You can't import this any more.")));
+    }
     import_now(app, id, actor, owner).await
 }
 
@@ -578,6 +591,8 @@ async fn import_now(app: &AppState, id: &str, actor: &str, owner: Option<&str>) 
     .await
     .unwrap_or(true);
     if changed_since {
+        // An import that waited for the library goes in after that check, if it still may.
+        app.downloads.import_after_recheck(id);
         if let Some(job) = app.downloads.get(id) {
             crate::downloads::recheck(app, &job);
         }
@@ -1277,6 +1292,111 @@ pub(crate) mod tests {
         assert_ne!(status, StatusCode::OK, "nothing left to join");
 
         std::fs::remove_dir_all(root).unwrap();
+    }
+
+    /// The half-album join, end to end, with a library fix holding the library when
+    /// Import is tapped: the answer comes at once, and once the fix is done the rest goes
+    /// into the half's folder, one album, each song once.
+    #[tokio::test]
+    async fn a_joined_rest_imported_while_a_fix_runs_goes_in_after_into_the_half() {
+        use axum::body::Body;
+        use http_body_util::BodyExt as _;
+        use tower::ServiceExt as _;
+
+        let root = tempfile::tempdir().unwrap();
+        let library = root.path().join("music");
+        let folder = "Velvet Harbor/1998 - Glass Orchard";
+        let half = library.join(folder);
+        let song = |dir: &Path, n: u32, title: &str, year: &str| {
+            let track = n.to_string();
+            let tags = [
+                ("ALBUM", "Glass Orchard"),
+                ("ALBUMARTIST", "Velvet Harbor"),
+                ("ARTIST", "Velvet Harbor"),
+                ("TITLE", title),
+                ("TRACKNUMBER", track.as_str()),
+                ("DATE", year),
+            ];
+            delune_library::testing::flac_at(&dir.join(format!("{n:02} - {title}.flac")), &tags, 16, 44_100);
+        };
+        let first = ["Paper Lanterns", "Salt Road", "Night Ferry", "Copper Sky", "Hollow Bells", "Quiet Engines"];
+        for (n, title) in (1..).zip(first) {
+            song(&half, n, title, "1998");
+        }
+        let accounts = Arc::new(crate::accounts::Accounts::in_memory(Some("http://navidrome.invalid".into())));
+        let (token, _) = accounts.signed_in("aidan", true);
+        let app = AppState {
+            accounts,
+            data_dir: root.path().join("data"),
+            library: Arc::new(LibrarySettings { library_dir: Some(library.clone()), ..LibrarySettings::default() }),
+            ..AppState::default()
+        };
+        let (job, _cancel) =
+            crate::downloads::begin_external(&app, "test", "Glass Orchard", Some("Velvet Harbor"), "aidan");
+        let staging = crate::downloads::staging_dir(&app.data_dir, &job.id);
+        let rest = ["Ember & Ash", "Lake Song", "Northbound", "Glasshouse", "Little Wars", "Last Light"];
+        for (n, title) in (7..).zip(rest) {
+            song(&staging, n, title, "2008");
+        }
+        crate::downloads::finish_external(&app, &job.id, Ok(())).await;
+        let id = job.id;
+        assert!(status_settles(&app, &id, JobStatus::Ready).await);
+        for _ in 0..200 {
+            if matches!(app.downloads.review(&id), Some((_, ReviewState::Ready, Some(_)))) {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(25)).await;
+        }
+
+        let router = crate::router(app.clone());
+        let post = |path: String| {
+            let request = axum::http::Request::post(path)
+                .header("authorization", format!("Bearer {token}"))
+                .body(Body::empty())
+                .unwrap();
+            let router = router.clone();
+            async move {
+                let response = router.oneshot(request).await.unwrap();
+                let status = response.status();
+                (status, response.into_body().collect().await.unwrap().to_bytes())
+            }
+        };
+        let (status, body) = post(format!("/api/v1/downloads/{id}/join")).await;
+        assert_eq!(status, StatusCode::OK, "{}", String::from_utf8_lossy(&body));
+
+        let fix = app.library_health.jobs.turn().await;
+        let answered = tokio::time::timeout(Duration::from_secs(5), post(format!("/api/v1/downloads/{id}/import")));
+        let (status, body) = answered.await.expect("answered at once");
+        assert_eq!(status, StatusCode::ACCEPTED, "{}", String::from_utf8_lossy(&body));
+        let waiting = app.downloads.get(&id).unwrap();
+        assert!(waiting.import_queued && waiting.status == JobStatus::Ready);
+        assert_eq!(waiting.join_to.as_deref(), Some(folder), "still joining the half");
+        drop(fix);
+        assert!(status_settles(&app, &id, JobStatus::Imported).await, "goes in once the fix is done");
+        let done = app.downloads.get(&id).unwrap();
+        assert!(!done.import_queued && done.import_error.is_none());
+        assert_eq!(done.imported_to.as_deref(), Some(folder));
+
+        let mut songs: Vec<String> = Vec::new();
+        let mut folders = vec![library.clone()];
+        while let Some(dir) = folders.pop() {
+            for entry in std::fs::read_dir(&dir).unwrap().filter_map(Result::ok) {
+                let path = entry.path();
+                if path.is_dir() {
+                    if entry.file_name() != delune_library::trash::DIR {
+                        folders.push(path);
+                    }
+                } else if path.extension().is_some_and(|e| e == "flac") {
+                    songs.push(path.strip_prefix(&library).unwrap().display().to_string());
+                }
+            }
+        }
+        songs.sort();
+        assert_eq!(songs.len(), 12, "the half and the rest, each once: {songs:?}");
+        assert!(
+            songs.iter().all(|s| s.starts_with(&format!("{folder}/"))),
+            "one album, in the half's folder: {songs:?}"
+        );
     }
 
     #[tokio::test]

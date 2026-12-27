@@ -105,8 +105,14 @@ struct Entry {
     run: Arc<tokio::sync::Mutex<()>>,
     /// While `job.import_queued`: who tapped Import, so it goes in as them.
     queued_by: Option<String>,
-    /// Import was waiting when delune stopped: it goes in once the job is checked again.
+    /// A waiting import goes in once the job is checked again: delune stopped, or the
+    /// library changed under it.
     resume_import: bool,
+    /// The library changed under this waiting import once already: a second time, it
+    /// gives up rather than check again and again.
+    rechecked: bool,
+    /// How many times a waiting import was sent to be checked again, ever.
+    rechecks: u32,
 }
 
 impl Entry {
@@ -119,6 +125,8 @@ impl Entry {
             run: Arc::default(),
             queued_by: None,
             resume_import: false,
+            rechecked: false,
+            rechecks: 0,
         }
     }
 }
@@ -491,6 +499,7 @@ impl Downloads {
             entry.job.import_queued = true;
             entry.job.import_error = None;
             entry.queued_by = Some(actor.to_owned());
+            entry.rechecked = false;
             true
         });
         self.changed();
@@ -509,6 +518,23 @@ impl Downloads {
             }
         }
         self.changed();
+    }
+
+    /// The library changed under job `id`'s waiting import: it goes in once the job is
+    /// checked again, if that check allows it. Once per tap.
+    pub(crate) fn import_after_recheck(&self, id: &str) {
+        let mut jobs = self.lock();
+        let Some(entry) = jobs.iter_mut().find(|e| e.job.id == id) else { return };
+        if entry.job.import_queued && entry.queued_by.is_some() && !entry.rechecked {
+            entry.rechecked = true;
+            entry.resume_import = true;
+            entry.rechecks += 1;
+        }
+    }
+
+    /// How many times job `id`'s waiting imports were sent to be checked again.
+    pub(crate) fn import_rechecks(&self, id: &str) -> u32 {
+        self.lock().iter().find(|e| e.job.id == id).map_or(0, |e| e.rechecks)
     }
 
     /// Someone tapped Import by hand: an old reason it didn't go in no longer stands.
@@ -2236,6 +2262,8 @@ mod tests {
             run: Arc::default(),
             queued_by: None,
             resume_import: false,
+            rechecked: false,
+            rechecks: 0,
         }
     }
 
