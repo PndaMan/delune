@@ -4,7 +4,7 @@ import { useContext } from "react"
 import type { CoverStatus } from "@/components/cover"
 import type { Candidate, DownloadJob, Quality } from "@/lib/api"
 import { SearchContext } from "@/lib/artwork"
-import { fileMatch } from "@/lib/track-name"
+import { fileMatch, sceneGroup, withoutGroup } from "@/lib/track-name"
 
 export type LibraryTrack = { title: string; track: number | null; disc: number | null; duration_secs: number | null }
 export type LibraryMatch = {
@@ -66,7 +66,10 @@ export function ownership(candidate: Candidate, library: LibraryMatch | undefine
   // The closest match wins, whichever file comes first: every exact match is made before any
   // tolerant one, so "01 Rain" can't take the "Harbor Rain" that "05 Harbor Rain" is.
   const audio = candidate.files.filter((f) => f.audio)
-  const tiers = audio.map((file) => library.tracks.map((t) => fileMatch(file.name, t.title, context)))
+  // A scene group is the field every file ends in: "01-velvet_harbor-glass_hours-grp".
+  const group = sceneGroup(audio.map((f) => f.name))
+  const named = audio.map((f) => (group ? withoutGroup(f.name, group) : f.name))
+  const tiers = named.map((name) => library.tracks.map((t) => fileMatch(name, t.title, context)))
   const used = library.tracks.map(() => false)
   const held = audio.map(() => false)
   for (const tier of [1, 2, 3]) {

@@ -30,9 +30,12 @@ enum LibraryCopy {
     static func missing(_ audio: [CandidateFile], in holding: LibraryHolding?) -> [CandidateFile] {
         guard let holding, holding.owned else { return audio }
         let context = [holding.artist, holding.album]
+        // A scene group is the field every file ends in: "01-velvet_harbor-glass_hours-grp".
+        let group = sceneGroup(audio.map(\.name))
+        let names = audio.map { file in group.map { withoutGroup(file.name, group: $0) } ?? file.name }
         // The closest match wins, whichever file comes first: every exact match is made before any
         // tolerant one, so "01 Rain" can't take the "Harbor Rain" that "05 Harbor Rain" is.
-        let tiers = audio.map { file in holding.tracks.map { fileMatch(file.name, library: $0.title, context: context) } }
+        let tiers = names.map { name in holding.tracks.map { fileMatch(name, library: $0.title, context: context) } }
         var used = Array(repeating: false, count: holding.tracks.count)
         var held = Array(repeating: false, count: audio.count)
         for tier in 1...3 {
@@ -62,7 +65,7 @@ enum LibraryCopy {
         "remix", "mix", "edit", "live", "acoustic", "instrumental", "demo", "rework", "vip", "dub", "extended",
         "again", "pt", "part", "reprise", "interlude", "intro", "outro", "session", "sessions", "unplugged", "sped",
         "slowed", "orchestral", "karaoke", "cappella", "acapella", "stripped", "cover", "piano", "reverb", "nightcore",
-        "recorded", "rerecorded", "8d",
+        "recorded", "rerecorded", "8d", "take", "takes", "outtake", "alternate", "alt", "rehearsal", "skit",
     ]
 
     private static func namesVersion(_ text: String) -> Bool {
@@ -215,10 +218,53 @@ enum LibraryCopy {
         "live", "remix", "mix", "edit", "acoustic", "instrumental", "demo", "reprise", "version", "session",
         "unplugged", "rework", "dub", "extended", "karaoke", "cappella", "stripped", "cover",
         "acapella", "sped", "slowed", "reverb", "orchestral", "piano", "nightcore", "sessions", "interlude", "vip",
+        "pt", "part", "intro", "outro", "again", "8d", "take", "takes", "outtake", "alternate", "alt", "rehearsal", "skit",
     ]
+    /// Roman numerals a title's part may end in: "Glass Hours II".
+    private static let roman: Set<String> = ["ii", "iii", "iv", "vi", "vii", "viii", "ix", "xi", "xii"]
 
     private static func isVersion(_ part: String) -> Bool {
-        part.split(whereSeparator: { !($0.isLetter || $0.isNumber) }).contains { versionWords.contains($0.lowercased()) }
+        roman.contains(part.trimmingCharacters(in: .whitespaces).lowercased())
+            || part.split(whereSeparator: { !($0.isLetter || $0.isNumber) }).contains { versionWords.contains($0.lowercased()) }
+    }
+
+    /// A trailing dash segment that isn't part of the title: a featured artist, a label ("2011
+    /// Remaster") or only tags ("Official Audio").
+    private static func tailDrops(_ part: String) -> Bool {
+        let lowered = part.trimmingCharacters(in: .whitespaces).lowercased()
+        let first = lowered.split(separator: " ", omittingEmptySubsequences: false).first.map {
+            String($0.prefix(while: { $0.isLetter || $0.isNumber }))
+        } ?? ""
+        return ["feat", "ft", "featuring"].contains(first) || isDashLabel(part) || isQuality(lowered) || decorOnly(alnumWords(lowered))
+    }
+
+    /// The group every scene-named file in a folder ends in: "grp" for "01-velvet_harbor-glass_hours-grp"
+    /// beside "02-velvet_harbor-sundial-grp". Only when two or more files are scene-named and all end in
+    /// the same field, which names no version: one file's last field is its title's.
+    nonisolated static func sceneGroup(_ files: [String]) -> String? {
+        var group: String?
+        var count = 0
+        for file in files {
+            guard let dot = file.lastIndex(of: "."), dot > file.startIndex,
+                  audioExtensions.contains(file[file.index(after: dot)...].lowercased()),
+                  let parts = sceneParts(tidyStem(file[..<dot]))
+            else { continue }
+            guard parts.count >= 3, let last = parts.last?.lowercased() else { return nil }
+            if let group, group != last { return nil }
+            group = last
+            count += 1
+        }
+        guard let group, count >= 2, !isVersion(group) else { return nil }
+        return group
+    }
+
+    /// A file's name without its folder's scene group: "01-velvet_harbor-glass_hours.flac".
+    nonisolated static func withoutGroup(_ fileName: String, group: String) -> String {
+        guard let dot = fileName.lastIndex(of: "."), let dash = fileName[..<dot].lastIndex(of: "-") else { return fileName }
+        let field = fileName[fileName.index(after: dash)..<dot].replacingOccurrences(of: "_", with: " ")
+            .trimmingCharacters(in: .whitespaces).lowercased()
+        guard field == group, let parts = sceneParts(tidyStem(fileName[..<dot])), parts.count >= 3 else { return fileName }
+        return String(fileName[..<dash]) + String(fileName[dot...])
     }
 
     /// Every title a shared file name could hold, best guess (`fileTitle`) first, as the web's
@@ -234,8 +280,6 @@ enum LibraryCopy {
         else { return [primary] }
         let stem = tidyStem(leaf[..<dot]).replacingOccurrences(of: "_", with: " ").trimmingCharacters(in: .whitespaces)
         var titles = [primary, stem]
-        // A scene release's group comes after the title: "01-velvet_harbor-glass_hours-grp".
-        if let scene = sceneParts(tidyStem(leaf[..<dot])), scene.count == 3, !isVersion(scene[2]) { titles.append(scene[1]) }
         let parts = dashParts(stem)
         let isNumber = { (part: String) in (1...3).contains(part.count) && part.allSatisfy { $0.isASCII && $0.isNumber } }
         var rest: [String]?
@@ -248,12 +292,13 @@ enum LibraryCopy {
             titles.append(rest.joined(separator: " - "))
             if rest.count > 1 {
                 titles.append(rest.dropFirst().joined(separator: " - "))
-                // "03 - Glass Hours - Glass Hours Again": what's left is the album's name, not the
-                // title, unless what's dropped is a name the context knows ("03 Glass Hours - Velvet Harbor").
+                // The last segment goes only when it's the artist the context knows ("03 Glass Hours -
+                // Velvet Harbor"), a featured artist or tags: "07 Glass Hours - Part 2" and "01 Love -
+                // Song" keep it. "03 - Glass Hours - Official Audio" isn't the album "Glass Hours".
                 let known = { (part: String) in context.contains { $0.map { !$0.isEmpty && songKey($0) == songKey(part) } ?? false } }
                 let before = rest.dropLast().joined(separator: " - ")
                 let tail = rest[rest.count - 1]
-                if !isVersion(tail), !known(before) || known(tail) { titles.append(before) }
+                if known(tail) || (tailDrops(tail) && !known(before)) { titles.append(before) }
             }
         }
         var seen = Set<String>()
@@ -316,7 +361,7 @@ enum LibraryCopy {
     private static let keeps: Set<String> = [
         "mix", "edit", "version", "rework", "vip", "dub", "extended", "session", "sessions", "unplugged",
         "sped", "slowed", "orchestral", "karaoke", "cappella", "acapella", "stripped", "cover", "piano", "reverb", "nightcore",
-        "intro", "outro", "recorded", "rerecorded", "8d",
+        "intro", "outro", "recorded", "rerecorded", "8d", "take", "takes", "outtake", "alternate", "alt", "rehearsal", "skit",
     ]
     /// Words that name another song, not another recording: the loose match and the keys see to them.
     private static let songWords: Set<String> = ["again", "pt", "part"]
@@ -449,13 +494,19 @@ enum LibraryCopy {
             return true
         }
         let words = alnumWords(lowered)
+        return artists.contains(words) || decorOnly(words)
+    }
+
+    /// Words that only tag a recording: a catalogue number ("CAT-0123"), or only decoration words,
+    /// filing numbers and years.
+    private static func decorOnly(_ words: [String]) -> Bool {
         if words.count == 2, words[0].range(of: #"^[a-z]{2,5}$"#, options: .regularExpression) != nil,
            words[1].range(of: #"^[0-9]{2,6}$"#, options: .regularExpression) != nil
         {
             return true
         }
         let isYear = { (w: String) in w.count == 4 && w.allSatisfy { $0.isASCII && $0.isNumber } }
-        return !words.isEmpty && (artists.contains(words) || words.allSatisfy { decorWords.contains($0) || filing($0) || isYear($0) })
+        return !words.isEmpty && words.allSatisfy { decorWords.contains($0) || filing($0) || isYear($0) }
     }
 
     /// A title's words once its decorations are out: brackets that only decorate, dash labels, a
@@ -495,7 +546,6 @@ enum LibraryCopy {
         var longs = [long]
         if parts.count > 1 {
             if !isVersion(parts[0]) { longs.append(parts.dropFirst().joined(separator: " - ")) }
-            if !isVersion(parts[parts.count - 1]) { longs.append(parts.dropLast().joined(separator: " - ")) }
         }
         return longs.contains { decorates($0, short, artists: artists) }
     }

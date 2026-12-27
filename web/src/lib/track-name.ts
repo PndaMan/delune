@@ -79,7 +79,7 @@ function tidyStem(stem: string): string {
 
 /** A dash tail that names a version: "- Live", "- Radio Edit". Another recording, not an artist. */
 const VERSION_TAIL =
-  /\b(live|remix|mix|edit|acoustic|instrumental|demo|reprise|version|session|unplugged|rework|dub|extended|karaoke|cappella|acapella|stripped|cover|sped|slowed|reverb|orchestral|piano|nightcore|sessions|interlude|vip)\b/i
+  /\b(live|remix|mix|edit|acoustic|instrumental|demo|reprise|version|session|unplugged|rework|dub|extended|karaoke|cappella|acapella|stripped|cover|sped|slowed|reverb|orchestral|piano|nightcore|sessions|interlude|vip|pt|part|intro|outro|again|8d|takes?|outtake|alternate|alt|rehearsal|skit)\b|^\s*(ii|iii|iv|vi|vii|viii|ix|xi|xii)\s*$/i
 
 /**
  * Every title a shared file name could hold, best guess first. After a track number, any one
@@ -94,9 +94,6 @@ export function fileTitles(fileName: string, context: readonly (string | null | 
   if (!AUDIO.has(primary.extension)) return [primary.title]
   const stem = tidyStem(fileName.slice(0, dot)).replace(/_/g, " ").trim()
   const titles = [primary.title, stem]
-  // A scene release's group comes after the title: "01-velvet_harbor-glass_hours-grp".
-  const scene = sceneParts(tidyStem(fileName.slice(0, dot)))
-  if (scene?.length === 3 && !VERSION_TAIL.test(scene[2])) titles.push(scene[1])
   const parts = stem.split(/\s+-\s+/)
   const numberIndex = parts.findIndex((p) => /^\d{1,3}$/.test(p.trim()))
   let rest: string[] | null = null
@@ -109,15 +106,48 @@ export function fileTitles(fileName: string, context: readonly (string | null | 
     titles.push(rest.join(" - "))
     if (rest.length > 1) {
       titles.push(rest.slice(1).join(" - "))
-      // "03 - Glass Hours - Glass Hours Again": what's left is the album's name, not the title,
-      // unless what's dropped is a name the context knows ("03 Glass Hours - Velvet Harbor").
+      // The last segment goes only when it's the artist the context knows ("03 Glass Hours -
+      // Velvet Harbor"), a featured artist or tags: "07 Glass Hours - Part 2" and "01 Love - Song"
+      // keep it. "03 - Glass Hours - Official Audio" isn't the album "Glass Hours".
       const before = rest.slice(0, -1).join(" - ")
       const known = (part: string) => context.some((c) => !!c && titleKey(c) === titleKey(part))
       const tail = rest.at(-1) ?? ""
-      if (!VERSION_TAIL.test(tail) && (!known(before) || known(tail))) titles.push(before)
+      if (known(tail) || (tailDrops(tail) && !known(before))) titles.push(before)
     }
   }
   return [...new Set(titles.filter(Boolean))]
+}
+
+/**
+ * The group every scene-named file in a folder ends in: "grp" for "01-velvet_harbor-glass_hours-grp"
+ * beside "02-velvet_harbor-sundial-grp". Only when two or more files are scene-named and all end in
+ * the same field, which names no version: one file's last field is its title's.
+ */
+export function sceneGroup(files: readonly string[]): string | null {
+  let group: string | null = null
+  let count = 0
+  for (const file of files) {
+    const dot = file.lastIndexOf(".")
+    if (dot <= 0 || !AUDIO.has(file.slice(dot + 1).toLowerCase())) continue
+    const parts = sceneParts(tidyStem(file.slice(0, dot)))
+    if (!parts) continue
+    if (parts.length < 3) return null
+    const last = (parts.at(-1) ?? "").toLowerCase()
+    if (group !== null && group !== last) return null
+    group = last
+    count++
+  }
+  return group !== null && count >= 2 && !VERSION_TAIL.test(group) ? group : null
+}
+
+/** A file's name without its folder's scene group: "01-velvet_harbor-glass_hours.flac". */
+export function withoutGroup(fileName: string, group: string): string {
+  const dot = fileName.lastIndexOf(".")
+  const dash = dot < 0 ? -1 : fileName.slice(0, dot).lastIndexOf("-")
+  if (dash < 0) return fileName
+  const field = fileName.slice(dash + 1, dot).replace(/_/g, " ").trim().toLowerCase()
+  const parts = sceneParts(tidyStem(fileName.slice(0, dot)))
+  return field === group && !!parts && parts.length >= 3 ? fileName.slice(0, dash) + fileName.slice(dot) : fileName
 }
 
 /** A scene release's name after its number: "01-velvet_harbor-glass_hours-grp" is "velvet harbor", "glass hours", "grp". */
@@ -145,7 +175,7 @@ const VERSION_WORDS = new Set([
   ...["remix", "mix", "edit", "live", "acoustic", "instrumental", "demo", "rework", "vip", "dub", "extended"],
   ...["again", "pt", "part", "reprise", "interlude", "intro", "outro", "session", "sessions", "unplugged", "sped"],
   ...["slowed", "orchestral", "karaoke", "cappella", "acapella", "stripped", "cover", "piano", "reverb", "nightcore"],
-  ...["recorded", "rerecorded", "8d"],
+  ...["recorded", "rerecorded", "8d", "take", "takes", "outtake", "alternate", "alt", "rehearsal", "skit"],
 ])
 const namesVersion = (text: string) => text.toLowerCase().split(/[^\p{L}\p{N}]+/u).some((w) => VERSION_WORDS.has(w))
 
@@ -356,11 +386,20 @@ function decoration(inner: string, artists: string[][]): boolean {
   const lowered = inner.toLowerCase()
   if (drops(lowered) || (LOOSE_NOTE.test(lowered) && !namesVersion(lowered)) || isQuality(lowered)) return true
   const words = wordsOf(lowered)
+  return artists.some((a) => sameWords(a, words)) || decorOnly(words)
+}
+
+/** Words that only tag a recording: a catalogue number ("CAT-0123"), or only decoration words, filing numbers and years. */
+function decorOnly(words: string[]): boolean {
   if (words.length === 2 && /^[a-z]{2,5}$/.test(words[0]) && /^\d{2,6}$/.test(words[1])) return true
-  return (
-    words.length > 0 &&
-    (artists.some((a) => sameWords(a, words)) || words.every((w) => DECOR_WORDS.has(w) || filing(w) || /^\d{4}$/.test(w)))
-  )
+  return words.length > 0 && words.every((w) => DECOR_WORDS.has(w) || filing(w) || /^\d{4}$/.test(w))
+}
+
+/** A trailing dash segment that isn't part of the title: a featured artist, a label ("2011 Remaster") or only tags. */
+function tailDrops(part: string): boolean {
+  const lowered = part.trim().toLowerCase()
+  const first = lowered.split(/[^\p{L}\p{N}]/u)[0]
+  return ["feat", "ft", "featuring"].includes(first) || isDashLabel(part) || isQuality(lowered) || decorOnly(wordsOf(lowered))
 }
 
 /** A title's words once its decorations are out: brackets that only decorate, dash labels, a featured artist ("ft Bo Rix"). */
@@ -390,14 +429,14 @@ const dashParts = (text: string) =>
 /**
  * Whether the longer title only decorates the shorter: every word beyond the shorter's is a
  * decoration. "Love Song" isn't "Love"; "Glass Hours (Official Audio)" and "Track01 Glass
- * Hours" are "Glass Hours". One whole dash segment, first or last, may be an artist.
+ * Hours" are "Glass Hours". One whole dash segment before the title may be an artist; one after
+ * it is the title's own ("Love - Song") unless it's the artist or tags, which `coreWords` sees to.
  */
 function onlyDecorated(long: string, short: string, artists: string[][]): boolean {
   const parts = dashParts(long)
   const longs = [long]
   if (parts.length > 1) {
     if (!VERSION_TAIL.test(parts[0])) longs.push(parts.slice(1).join(" - "))
-    if (!VERSION_TAIL.test(parts.at(-1) ?? "")) longs.push(parts.slice(0, -1).join(" - "))
   }
   return longs.some((l) => decorates(l, short, artists))
 }
@@ -425,7 +464,7 @@ const KEEPS = new Set([
   ...DISTINCT,
   ...["mix", "edit", "version", "rework", "vip", "dub", "extended", "session", "sessions", "unplugged"],
   ...["sped", "slowed", "orchestral", "karaoke", "cappella", "acapella", "stripped", "cover", "piano", "reverb", "nightcore"],
-  ...["intro", "outro", "recorded", "rerecorded", "8d"],
+  ...["intro", "outro", "recorded", "rerecorded", "8d", "take", "takes", "outtake", "alternate", "alt", "rehearsal", "skit"],
 ])
 
 /** Words that name another song, not another recording: the loose match and the keys see to them. */

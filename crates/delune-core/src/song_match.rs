@@ -71,6 +71,13 @@ const VERSION_WORDS: &[&str] = &[
     "recorded",
     "rerecorded",
     "8d",
+    "take",
+    "takes",
+    "outtake",
+    "alternate",
+    "alt",
+    "rehearsal",
+    "skit",
 ];
 
 fn names_version(text: &str) -> bool {
@@ -343,8 +350,49 @@ fn is_version(part: &str) -> bool {
         "sessions",
         "interlude",
         "vip",
+        "pt",
+        "part",
+        "intro",
+        "outro",
+        "again",
+        "8d",
+        "take",
+        "takes",
+        "outtake",
+        "alternate",
+        "alt",
+        "rehearsal",
+        "skit",
     ];
-    part.split(|c: char| !c.is_alphanumeric()).any(|w| WORDS.contains(&w.to_lowercase().as_str()))
+    let lowered = part.trim().to_lowercase();
+    ROMAN.contains(&lowered.as_str())
+        || part.split(|c: char| !c.is_alphanumeric()).any(|w| WORDS.contains(&w.to_lowercase().as_str()))
+}
+
+/// Roman numerals a title's part may end in: "Glass Hours II".
+const ROMAN: &[&str] = &["ii", "iii", "iv", "vi", "vii", "viii", "ix", "xi", "xii"];
+
+/// A trailing dash segment that isn't part of the title: a featured artist ("feat. Bo Rix"), a
+/// label ("2011 Remaster") or only tags ("Official Audio", "FLAC"). The artist, when the context
+/// knows it, is checked apart.
+fn tail_drops(part: &str) -> bool {
+    let lowered = part.trim().to_lowercase();
+    let first = lowered.split(|c: char| !c.is_alphanumeric()).next().unwrap_or_default();
+    matches!(first, "feat" | "ft" | "featuring")
+        || is_dash_label(part)
+        || is_quality(&lowered)
+        || decor_only(&alnum_words(&lowered))
+}
+
+/// Words that only tag a recording: a catalogue number ("CAT-0123"), or only [`DECOR_WORDS`],
+/// filing numbers and years.
+fn decor_only(words: &[String]) -> bool {
+    let catalogue = matches!(words, [a, n] if (2..=5).contains(&a.len())
+        && a.chars().all(|c| c.is_ascii_alphabetic())
+        && (2..=6).contains(&n.len())
+        && n.chars().all(|c| c.is_ascii_digit()));
+    catalogue
+        || (!words.is_empty() && words.iter().all(|w| DECOR_WORDS.contains(&w.as_str()) || filing(w) || is_year(w)))
 }
 
 /// Every title a shared file name could hold, best guess ([`file_title_in`]) first. After a
@@ -363,13 +411,6 @@ pub fn file_titles(file_name: &str, context: &[&str]) -> Vec<String> {
     let stem = tidy_stem(&leaf[..dot]).replace('_', " ");
     let stem = stem.trim().to_owned();
     let mut titles = vec![primary, stem.clone()];
-    // A scene release's group comes after the title: "01-velvet_harbor-glass_hours-grp".
-    if let Some(parts) = scene_parts(&tidy_stem(&leaf[..dot]))
-        && let [_, title, group] = parts.as_slice()
-        && !is_version(group)
-    {
-        titles.push(title.clone());
-    }
     let parts = dash_parts(&stem);
     let number = |p: &str| (1..=3).contains(&p.len()) && p.chars().all(|c| c.is_ascii_digit());
     let rest: Option<Vec<String>> = match parts.iter().position(|p| number(p)) {
@@ -380,12 +421,13 @@ pub fn file_titles(file_name: &str, context: &[&str]) -> Vec<String> {
         titles.push(rest.join(" - "));
         if rest.len() > 1 {
             titles.push(rest[1..].join(" - "));
-            // "03 - Glass Hours - Glass Hours Again": what's left is the album's name, not the
-            // title, unless what's dropped is a name the context knows ("03 Glass Hours - Velvet Harbor").
+            // The last segment goes only when it's the artist the context knows ("03 Glass Hours -
+            // Velvet Harbor"), a featured artist or tags: "07 Glass Hours - Part 2" and "01 Love -
+            // Song" keep it. "03 - Glass Hours - Official Audio" isn't the album "Glass Hours".
             let known = |part: &str| context.iter().any(|c| !c.is_empty() && song_key(c) == song_key(part));
             let before = rest[..rest.len() - 1].join(" - ");
             let tail = &rest[rest.len() - 1];
-            if !is_version(tail) && (!known(&before) || known(tail)) {
+            if known(tail) || (tail_drops(tail) && !known(&before)) {
                 titles.push(before);
             }
         }
@@ -479,6 +521,45 @@ pub fn same_song(a: &str, b: &str) -> bool {
 #[must_use]
 pub fn file_title(file_name: &str) -> String {
     file_title_in(file_name, &[])
+}
+
+/// The group every scene-named file in a folder ends in: "grp" for "01-velvet_harbor-glass_hours-grp"
+/// beside "02-velvet_harbor-sundial-grp". Only when two or more files are scene-named and all of
+/// them end in the same field, which names no version: one file's last field is its title's.
+#[must_use]
+pub fn scene_group(files: &[&str]) -> Option<String> {
+    let mut group: Option<String> = None;
+    let mut count = 0;
+    for file in files {
+        let leaf = file.rsplit(['/', '\\']).next().unwrap_or(file);
+        let Some(dot) =
+            leaf.rfind('.').filter(|&d| d > 0 && AUDIO.contains(&leaf[d + 1..].to_ascii_lowercase().as_str()))
+        else {
+            continue;
+        };
+        let Some(parts) = scene_parts(&tidy_stem(&leaf[..dot])) else { continue };
+        let last = parts.last().filter(|_| parts.len() >= 3)?.to_lowercase();
+        if group.as_ref().is_some_and(|g| *g != last) {
+            return None;
+        }
+        group = Some(last);
+        count += 1;
+    }
+    group.filter(|g| count >= 2 && !is_version(g))
+}
+
+/// A file's name without its folder's scene group ([`scene_group`]): "01-velvet_harbor-glass_hours.flac".
+#[must_use]
+pub fn without_group(file_name: &str, group: &str) -> String {
+    let Some(dot) = file_name.rfind('.') else { return file_name.to_owned() };
+    let Some(dash) = file_name[..dot].rfind('-') else { return file_name.to_owned() };
+    let field = file_name[dash + 1..dot].replace('_', " ");
+    if field.trim().to_lowercase() == group && scene_parts(&tidy_stem(&file_name[..dot])).is_some_and(|p| p.len() >= 3)
+    {
+        format!("{}{}", &file_name[..dash], &file_name[dot..])
+    } else {
+        file_name.to_owned()
+    }
 }
 
 /// The dash parts of a scene release's name after its number: "01-velvet_harbor-glass_hours-grp"
@@ -636,6 +717,13 @@ const KEEPS: &[&str] = &[
     "recorded",
     "rerecorded",
     "8d",
+    "take",
+    "takes",
+    "outtake",
+    "alternate",
+    "alt",
+    "rehearsal",
+    "skit",
 ];
 /// Words that name another song, not another recording: the loose match and the keys see to them.
 const SONG_WORDS: &[&str] = &["again", "pt", "part"];
@@ -819,14 +907,7 @@ fn decoration(inner: &str, artists: &[Vec<String>]) -> bool {
         return true;
     }
     let words = alnum_words(&lowered);
-    let catalogue = matches!(words.as_slice(), [a, n] if (2..=5).contains(&a.len())
-        && a.chars().all(|c| c.is_ascii_alphabetic())
-        && (2..=6).contains(&n.len())
-        && n.chars().all(|c| c.is_ascii_digit()));
-    catalogue
-        || (!words.is_empty()
-            && (artists.contains(&words)
-                || words.iter().all(|w| DECOR_WORDS.contains(&w.as_str()) || filing(w) || is_year(w))))
+    artists.contains(&words) || decor_only(&words)
 }
 
 /// A title's words once its decorations are out: brackets that only decorate, dash labels
@@ -870,17 +951,13 @@ fn core_words(title: &str, artists: &[Vec<String>]) -> Vec<String> {
 /// Whether the longer title only decorates the shorter: every word it has beyond the shorter's
 /// is a decoration. "Love Song" isn't "Love", "Paper Moon" isn't "Moon"; "Glass Hours (Official
 /// Audio)" and "Track01 Glass Hours" are "Glass Hours". As for the exact match, one whole dash
-/// segment, first or last, may be an artist: "Other Guy - Glass Hours".
+/// segment before the title may be an artist: "Other Guy - Glass Hours". One after it is the
+/// title's own ("Love - Song") unless it's the artist or tags, which [`core_words`] sees to.
 fn only_decorated(long: &str, short: &str, artists: &[Vec<String>]) -> bool {
     let parts = dash_parts(long);
     let mut longs = vec![long.to_owned()];
-    if parts.len() > 1 {
-        if !is_version(&parts[0]) {
-            longs.push(parts[1..].join(" - "));
-        }
-        if !is_version(&parts[parts.len() - 1]) {
-            longs.push(parts[..parts.len() - 1].join(" - "));
-        }
+    if parts.len() > 1 && !is_version(&parts[0]) {
+        longs.push(parts[1..].join(" - "));
     }
     longs.iter().any(|l| decorates(l, short, artists))
 }
@@ -1234,6 +1311,28 @@ mod tests {
     }
 
     #[test]
+    fn a_scene_group_is_every_file_s_last_field() {
+        let folder = ["01-velvet_harbor-glass_hours-grp.flac", "02-velvet_harbor-sundial-grp.flac"];
+        assert_eq!(scene_group(&folder).as_deref(), Some("grp"));
+        assert_eq!(without_group(folder[0], "grp"), "01-velvet_harbor-glass_hours.flac");
+        assert_eq!(scene_group(&folder[..1]), None, "one file's last field is its title's");
+        assert_eq!(scene_group(&["01-velvet_harbor-glass_hours-pt2.flac", "02-velvet_harbor-sundial-grp.flac"]), None);
+        assert_eq!(
+            scene_group(&["01-velvet_harbor-glass_hours-live.flac", "02-velvet_harbor-sundial-live.flac"]),
+            None
+        );
+        for tail in ["pt2", "intro", "ii", "2", "again", "8d"] {
+            let file = format!("01-velvet_harbor-glass_hours-{tail}.flac");
+            assert_eq!(file_match(&file, "Glass Hours", &["Velvet Harbor", "Sundial"]), 0, "{file:?}");
+        }
+        assert_eq!(file_match("01-velvet_harbor-love-song.flac", "Love", &["Velvet Harbor", "Sundial"]), 0);
+        assert_eq!(song_match("Intro (Skit)", "Intro", &[], ALL_TIERS), 0);
+        for tag in [" (Alternate Take)", " (Early Take)", " (Rehearsal)", " (Skit)", " (Demo)"] {
+            assert_eq!(song_match(&format!("Glass Hours{tag}"), "Glass Hours", &[], ALL_TIERS), 0, "{tag:?}");
+        }
+    }
+
+    #[test]
     fn a_note_word_hides_no_version() {
         for tag in [
             " (Clean Harbor Remix)",
@@ -1407,8 +1506,18 @@ mod tests {
         let ctx = ["Velvet Harbor", "Glass Hours"];
         assert_eq!(
             file_titles("01 - Other Guy - Song Title.flac", &ctx),
-            ["Other Guy - Song Title", "01 - Other Guy - Song Title", "Song Title", "Other Guy"]
+            ["Other Guy - Song Title", "01 - Other Guy - Song Title", "Song Title"]
         );
+        // A tail after the title is its own unless it's the artist, a featured artist or tags.
+        for file in ["07 Glass Hours - Part 2.flac", "06 Glass Hours_ Part 2.flac", "07 Glass Hours - II.flac"] {
+            assert!(!file_titles(file, &ctx).contains(&"Glass Hours".to_owned()), "{file:?}");
+        }
+        for file in
+            ["07 Sundial - Velvet Harbor.flac", "07 Sundial - feat. Bo Rix.flac", "07 Sundial - Official Audio.flac"]
+        {
+            assert!(file_titles(file, &ctx).contains(&"Sundial".to_owned()), "{file:?}");
+        }
+        assert!(!file_titles("01 Love - Song.flac", &ctx).contains(&"Love".to_owned()));
         assert_eq!(
             file_titles("01 Song Title - Live.flac", &ctx),
             ["Song Title - Live", "01 Song Title - Live", "Live"]

@@ -481,8 +481,14 @@ mod tests {
         assert!(wrong.is_empty(), "{} wrong:\n{}", wrong.len(), wrong.join("\n"));
         for folder in &table.folders {
             let have: Vec<&str> = folder.library.iter().map(String::as_str).collect();
-            let titles: Vec<String> =
-                folder.files.iter().map(|f| file_title_in(f, &[&table.artist, &table.album])).collect();
+            let names: Vec<&str> = folder.files.iter().map(String::as_str).collect();
+            let group = delune_core::song_match::scene_group(&names);
+            let titles: Vec<String> = folder
+                .files
+                .iter()
+                .map(|f| group.as_deref().map_or_else(|| f.clone(), |g| delune_core::song_match::without_group(f, g)))
+                .map(|f| file_title_in(&f, &[&table.artist, &table.album]))
+                .collect();
             let wanted: Vec<&str> = titles.iter().map(String::as_str).collect();
             let whole = has_whole(&library(LibraryState::InLibrary, &have), &listed(&wanted), None);
             assert_eq!(whole, folder.missing.is_empty(), "{}", folder.id);
