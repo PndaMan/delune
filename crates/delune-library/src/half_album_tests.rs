@@ -1570,3 +1570,175 @@ fn a_lone_track_keeps_its_release_id() {
     }
     report(&failures, cases);
 }
+
+/// Every track's album-level tags as the fix's dry run says they end up, by title: what
+/// it reads now with `changes` made.
+fn as_planned(root: &Path, changes: &[splits::FileChange]) -> BTreeMap<String, album_tags::Values> {
+    library(root)
+        .iter()
+        .map(|file| {
+            let read = album_tags::read(file).unwrap();
+            let mut values = album_tags::for_tag(&read.values, read.tag_type);
+            let relative = file.strip_prefix(root).unwrap().to_string_lossy().into_owned();
+            for change in changes.iter().filter(|c| c.file == relative).flat_map(|c| &c.changes) {
+                if change.to.is_empty() {
+                    values.remove(&change.field);
+                } else {
+                    values.insert(change.field, change.to.clone());
+                }
+            }
+            (read.title.unwrap_or_default(), values)
+        })
+        .collect()
+}
+
+/// Every track's album-level tags now, by title, and the folders the tracks are in.
+fn as_now(root: &Path) -> (BTreeMap<String, album_tags::Values>, BTreeSet<String>) {
+    let files = library(root);
+    let tags = files
+        .iter()
+        .map(|file| {
+            let read = album_tags::read(file).unwrap();
+            (read.title.clone().unwrap_or_default(), album_tags::for_tag(&read.values, read.tag_type))
+        })
+        .collect();
+    let folders = files
+        .iter()
+        .filter_map(|f| f.parent()?.strip_prefix(root).ok().map(|p| p.to_string_lossy().into_owned()))
+        .collect();
+    (tags, folders)
+}
+
+/// Spelt two ways with nothing to tell which is right: the finding previews no fix of
+/// its own, only one per name, and picking a name does exactly what that name's showed:
+/// every track in its folder, every tag as it said, nothing else.
+#[test]
+fn each_names_fix_is_the_one_it_showed() {
+    let mut failures = Vec::new();
+    let mut cases = 0;
+    let splits_of: Vec<(Vec<usize>, Vec<usize>)> = [(6, 11), (6, 12), (3, 12), (5, 12), (7, 12)]
+        .into_iter()
+        .map(|(cut, end)| ((0..cut).collect(), (cut..end).collect()))
+        .collect();
+    for (first, later) in &splits_of {
+        for (keep, total) in [(ALBUM, Some(12)), ("Glass Orchrd", Some(12)), (ALBUM, None), ("Glass Orchrd", None)] {
+            cases += 1;
+            let half = Copy { total, ..Copy::first() };
+            let rest = Copy { album: "Glass Orchrd".into(), total, ..Copy::first() };
+            let root = tempfile::tempdir().unwrap();
+            let staging = tempfile::tempdir().unwrap();
+            let root = root.path();
+            IMPORTS.with(|i| i.borrow_mut().clear());
+            let result = (|| -> Result<(), String> {
+                first_half(root, staging.path(), &half, first);
+                let staged = rest.stage(&staging.path().join("rest"), later);
+                import(root, &staged, &ReleaseContext { source: "Soulseek".into(), ..ReleaseContext::default() })?;
+                let found = split_scan(root).findings;
+                let [finding] = found.as_slice() else { return Err(format!("findings {found:?}")) };
+                if !finding.changes.is_empty() || finding.into.is_some() {
+                    return Err(format!(
+                        "previews a guess: into {:?}, {} changes",
+                        finding.into,
+                        finding.changes.len()
+                    ));
+                }
+                let names: Vec<&str> = finding.plans.iter().map(|p| p.spelling.as_str()).collect();
+                if finding.spellings != [ALBUM, "Glass Orchrd"] || names != [ALBUM, "Glass Orchrd"] {
+                    return Err(format!("offers {:?}, plans for {names:?}", finding.spellings));
+                }
+                let plan = finding.plans.iter().find(|p| p.spelling == keep).unwrap();
+                let into = plan.into.clone().ok_or("a plan with no folder")?;
+                let want = as_planned(root, &plan.changes);
+                let picked = splits::Finding { keep: Some(keep.to_owned()), ..finding.clone() };
+                splits::apply(root, &picked).map_err(|e| e.to_string())?;
+                let (now, folders) = as_now(root);
+                if folders != BTreeSet::from([into.clone()]) {
+                    return Err(format!("into {folders:?}, shown {into}"));
+                }
+                if now != want {
+                    let off: Vec<&String> =
+                        now.iter().filter(|(t, v)| want.get(*t) != Some(v)).map(|(t, _)| t).collect();
+                    return Err(format!("not as shown: {off:?}"));
+                }
+                let names: BTreeSet<Option<String>> = snapshot(root).into_iter().map(|(_, a)| a).collect();
+                if names != BTreeSet::from([Some(keep.to_owned())]) {
+                    return Err(format!("ends as {names:?}"));
+                }
+                Ok(())
+            })();
+            if let Err(e) = result {
+                failures.push(format!("{}+{}, total {total:?}, keep {keep}: {e}", first.len(), later.len()));
+            }
+        }
+    }
+    report(&failures, cases);
+}
+
+/// The case the owner hit, as Soulseek rips are: no track total on either copy, the
+/// rest spelt another way, delune's record of which came first. Their numbers run 1 to
+/// the last with no gap and none twice, so Fix all alone makes it one album, named as
+/// the first import. With a gap or a number twice, or no record, it waits for a press.
+#[test]
+fn fix_all_alone_joins_a_rip_with_no_track_totals_by_the_record() {
+    let mut failures = Vec::new();
+    let mut cases = 0;
+    let range = |a: usize, b: usize| (a..b).collect::<Vec<usize>>();
+    // (first, later, the rest numbered from one, whether Fix all alone joins it)
+    let shapes = [
+        (range(0, 6), range(6, 12), false, true),
+        (range(0, 3), range(3, 12), false, true),
+        (range(0, 5), range(5, 12), false, true),
+        (range(0, 6), range(6, 11), false, true),
+        (range(0, 5), range(6, 12), false, false),
+        (range(0, 3), range(4, 9), false, false),
+        (range(0, 6), range(6, 12), true, false),
+    ];
+    for (first, later, from_one, joins) in &shapes {
+        for recorded in [true, false] {
+            cases += 1;
+            let joins = *joins && recorded;
+            let half = Copy { total: None, ..Copy::first() };
+            let numbers = if *from_one { Numbers::FromOne } else { Numbers::Tagged };
+            let rest = Copy { album: "Glass Orchrd".into(), total: None, numbers, ..Copy::first() };
+            let root = tempfile::tempdir().unwrap();
+            let staging = tempfile::tempdir().unwrap();
+            let root = root.path();
+            IMPORTS.with(|i| i.borrow_mut().clear());
+            let result = (|| -> Result<(), String> {
+                first_half(root, staging.path(), &half, first);
+                if recorded {
+                    record_imports(root, 1_000);
+                }
+                let staged = rest.stage(&staging.path().join("rest"), later);
+                import(root, &staged, &ReleaseContext { source: "Soulseek".into(), ..ReleaseContext::default() })?;
+                if recorded {
+                    record_imports(root, 2_000);
+                }
+                let before = snapshot(root);
+                fix_all(root)?;
+                if !joins {
+                    let asking = split_scan(root).findings.iter().filter(|f| f.asks).count();
+                    return match (snapshot(root) == before, asking) {
+                        (true, 1) => Ok(()),
+                        (same, n) => Err(format!("Fix all changed tracks: {}, {n} asking", !same)),
+                    };
+                }
+                one_album(root, first, later)?;
+                let names: BTreeSet<Option<String>> = snapshot(root).into_iter().map(|(_, a)| a).collect();
+                if names != BTreeSet::from([Some(ALBUM.to_owned())]) {
+                    return Err(format!("ends as {names:?}"));
+                }
+                undo_everything(root);
+                if snapshot(root) != before {
+                    return Err("Undo didn't put it back".into());
+                }
+                Ok(())
+            })();
+            if let Err(e) = result {
+                let shape = format!("{}+{}{}", first.len(), later.len(), if *from_one { " from one" } else { "" });
+                failures.push(format!("{shape}, recorded {recorded}: {e}"));
+            }
+        }
+    }
+    report(&failures, cases);
+}

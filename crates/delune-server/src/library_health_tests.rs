@@ -489,6 +489,8 @@ async fn the_library_screens_answers_match_the_iphone_fixtures() {
     let world = world(None);
     let root = world.library.clone();
     split_album(&root);
+    // And one spelt two ways with nothing to tell which: its Fix asks which name.
+    spelt_apart(&root, 5);
     for name in ["01 - Everything.flac", "02 - Kid A.flac"] {
         for folder in ["Radiohead/Kid A (2000)", "Radiohead/Kid A"] {
             let title = name.trim_end_matches(".flac").split(" - ").nth(1).unwrap();
@@ -530,6 +532,8 @@ async fn the_library_screens_answers_match_the_iphone_fixtures() {
         "{health}"
     );
     assert!(!answers[2].1["findings"].as_array().unwrap().is_empty(), "a split album to show");
+    let spelt = answers[2].1["findings"].as_array().unwrap().iter().filter(|f| f["spellings"] != json!([])).count();
+    assert_eq!(spelt, 1, "one spelt two ways to show");
 
     let dir = fixtures();
     for (file, body) in &answers {
@@ -1282,6 +1286,12 @@ async fn an_album_spelt_two_ways_with_no_record_keeps_the_name_picked() {
         assert_eq!(found.len(), 1, "{first}: {splits}");
         assert_eq!(found[0]["spellings"], json!(["Glass Orchard", "Glass Orchrd"]), "{first}: {splits}");
         assert_eq!(found[0]["asks"], true);
+        // No guess previewed: each name's own fix, and the one picked is the one done.
+        assert_eq!((found[0]["changes"].clone(), found[0]["into"].clone()), (json!([]), Value::Null), "{splits}");
+        let plans = found[0]["plans"].as_array().unwrap();
+        let names: Vec<&str> = plans.iter().filter_map(|p| p["spelling"].as_str()).collect();
+        assert_eq!(names, ["Glass Orchard", "Glass Orchrd"], "{splits}");
+        let plan = plans.iter().find(|p| p["spelling"] == keep).unwrap().clone();
         let id = found[0]["id"].as_str().unwrap().to_owned();
 
         let (status, started, _) =
@@ -1310,6 +1320,14 @@ async fn an_album_spelt_two_ways_with_no_record_keeps_the_name_picked() {
         let fixed = world.ended(&world.admin, &started).await;
         assert_eq!(fixed["state"], "done", "{first}: {fixed}");
         assert_eq!(albums_named(&world.library), [keep.to_owned()].into(), "{first}, keep {keep}");
+        let into = plan["into"].as_str().unwrap();
+        let folders: Vec<String> = std::fs::read_dir(world.library.join("Kite Union"))
+            .unwrap()
+            .flatten()
+            .filter(|d| !delune_library::album_tags::audio_in(&d.path()).is_empty())
+            .map(|d| format!("Kite Union/{}", d.file_name().to_string_lossy()))
+            .collect();
+        assert_eq!(folders, [into], "{first}, keep {keep}: every track where its plan said");
     }
 }
 

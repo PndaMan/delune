@@ -88,6 +88,17 @@ pub struct Finding {
     /// The spelling someone picked, of `spellings`.
     #[serde(default)]
     pub keep: Option<String>,
+    /// Not yet: the tests ahead of the fix need it to build.
+    #[serde(default)]
+    pub plans: Vec<Plan>,
+}
+
+/// Not yet: the tests ahead of the fix need it to build.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Plan {
+    pub spelling: String,
+    pub into: Option<String>,
+    pub changes: Vec<FileChange>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -375,6 +386,7 @@ fn find_split(root: &Path, tracks: &[(PathBuf, Read)], known: &Known, into: Opti
         asks,
         spellings,
         keep: None,
+        plans: Vec::new(),
     })
 }
 
