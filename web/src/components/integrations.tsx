@@ -96,6 +96,16 @@ function IntegrationRow({
         <div className="min-w-0 flex-1">
           <p className={cn("type-body", !i.enabled && "text-muted-foreground")}>{i.name}</p>
           <p className={cn("type-footnote break-words", tone)}>{status.line}</p>
+          {status.note && (
+            <p
+              className={cn(
+                "type-footnote break-words",
+                status.tone === "ok" ? "text-muted-foreground" : "text-destructive",
+              )}
+            >
+              {status.note}
+            </p>
+          )}
         </div>
         <Button
           variant="ghost"
@@ -151,16 +161,6 @@ function IntegrationRow({
         )}
       </div>
 
-      {status.note && (
-        <p
-          className={cn(
-            "mt-2 pl-8 type-detail",
-            status.tone === "ok" ? "text-muted-foreground" : "text-destructive",
-          )}
-        >
-          {status.note}
-        </p>
-      )}
       {error && <p className="mt-2 pl-8 type-detail text-destructive">{errorText(error)}</p>}
 
       {connecting && <Connect integration={i} done={() => setConnecting(false)} />}
@@ -282,7 +282,7 @@ function Connect({ integration: i, done }: { integration: Integration; done: () 
 function DownloaderSettings({ integrations }: { integrations: Integration[] }) {
   return (
     <details className="mt-6">
-      <summary className="flex min-h-hit cursor-pointer items-center rounded px-1 type-body text-muted-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring">
+      <summary className="cursor-pointer rounded px-1 py-3 type-body text-muted-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring">
         Downloader
       </summary>
       <p className="mt-1 px-1 type-footnote text-muted-foreground">
