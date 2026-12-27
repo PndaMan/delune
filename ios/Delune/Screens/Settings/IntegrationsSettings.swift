@@ -113,12 +113,12 @@ private struct IntegrationRow: View {
             }
             HStack(spacing: Spacing.s) {
                 if integration.credentialSet {
-                    Button("Check") { run { try await $0.checkIntegration(integration.provider) } }
+                    Button("Check") { let provider = integration.provider; run { try await $0.checkIntegration(provider) } }
                         .rowButton()
                 }
                 Button(integration.credentialSet ? "Reconnect" : "Connect", action: onConnect).rowButton()
                 if integration.credentialSet {
-                    Button("Disconnect") { run { try await $0.disconnectIntegration(integration.provider) } }
+                    Button("Disconnect") { let provider = integration.provider; run { try await $0.disconnectIntegration(provider) } }
                         .rowButton()
                 }
                 Spacer(minLength: 0)
@@ -150,7 +150,8 @@ private struct IntegrationRow: View {
     }
 
     private func save(_ update: IntegrationUpdate) {
-        run { try await $0.saveIntegration(integration.provider, update) }
+        let provider = integration.provider
+        run { try await $0.saveIntegration(provider, update) }
     }
 
     private func run(_ call: @escaping @Sendable (any DeluneAPI) async throws -> Integration) {
@@ -241,11 +242,12 @@ private struct IntegrationConnect: View {
     private func connect() {
         let login = value.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !login.isEmpty else { return }
+        let provider = integration.provider
         saving = true
         Task {
             defer { saving = false }
             do {
-                let next = try await app.api { try await $0.saveIntegration(integration.provider, IntegrationUpdate(credential: login)) }
+                let next = try await app.api { try await $0.saveIntegration(provider, IntegrationUpdate(credential: login)) }
                 value = ""
                 onChange(next)
             } catch {
