@@ -205,7 +205,7 @@ const SOURCE_KINDS = new Set(["film", "movie", "motion", "picture", "soundtrack"
 
 /** "From \"Paper Ships\"", "From the Motion Picture Soundtrack". "From the Concert" is another recording. */
 const sourceNote = (text: string) =>
-  (/["\u201c\u201d«»]/.test(text) || text.toLowerCase().split(/[^\p{L}\p{N}]+/u).some((w) => SOURCE_KINDS.has(w))) &&
+  (/["\u201c\u201d«»\u2018\u2019]/.test(text) || (text.match(/'/g) ?? []).length >= 2 || text.toLowerCase().split(/[^\p{L}\p{N}]+/u).some((w) => SOURCE_KINDS.has(w))) &&
   plainCredit(text)
 
 /** Letters that make a catalogue-like token a version ("RMX-1234") or a work number ("BWV1007"). */
@@ -240,7 +240,7 @@ const TAG_AFTER: Record<string, string[]> = {
   "4k": ["official"],
 }
 /** Two words that tag a recording only together. */
-const TAG_PAIRS = new Set(["original mix", "lp version"])
+const TAG_PAIRS = new Set(["original mix", "lp version", "music video", "expanded edition"])
 /** A remaster in any language: "Remasterizado", "Remasterisé", "Rimasterizzato". */
 const isRemaster = (w: string) => w.startsWith("remast") || w.startsWith("rimast")
 
@@ -275,9 +275,8 @@ function onlyTags(words: string[]): boolean {
 function drops(inner: string): boolean {
   const lowered = inner.toLowerCase()
   if (isQuality(lowered) || isCatalogue(lowered)) return true
-  if (/^\s*(feat|featuring|ft|prod|produced)(?![a-z0-9_])/.test(lowered)) return plainCredit(lowered)
-  // "With" the artist only (`decoration` knows them): "(with the Bo Rix Trio)" is another recording.
-  if (/^\s*with(?![a-z0-9_])/.test(lowered)) return false
+  // "With" is a credit like "feat.": "(with Bo Rix)" drops, "(with the Bo Rix Trio)" doesn't.
+  if (/^\s*(feat|featuring|ft|with|prod|produced)(?![a-z0-9_])/.test(lowered)) return plainCredit(lowered)
   if (/^\s*(from|taken from)(?![a-z0-9_])/.test(lowered)) return sourceNote(lowered)
   return onlyTags(lowered.split(/[^\p{L}\p{N}]+/u).filter(Boolean))
 }
@@ -361,7 +360,9 @@ export function titleKey(title: string): string {
     .replace(/\s(feat\.?|ft\.|featuring)\s.*$/, (credit) => (plainCredit(credit) ? "" : credit))
     .replace(/&/g, "and")
     .replace(/colour/g, "color")
-    .replace(/[^\p{L}\p{N}]+/gu, "")
+    .split(/[^\p{L}\p{N}]+/u)
+    .map(partWord)
+    .join("")
 }
 
 /**
@@ -430,6 +431,7 @@ export function looseWords(title: string): string[] {
     .replace(/colour/g, "color")
     .split(/[^\p{L}\p{N}]+/u)
     .filter(Boolean)
+    .map(partWord)
 }
 
 /**
@@ -476,7 +478,9 @@ export function looseSame(
 
 const lower = (text: string) =>
   text.normalize("NFKD").toLowerCase().replace(LATIN_MARKS, "$1").replace(/ς/g, "σ").normalize("NFC")
-const wordsOf = (text: string) => text.split(/[^\p{L}\p{N}]+/u).filter(Boolean)
+/** "Pt" is "part": "Tide, Pt. 2" is "Tide, Part 2". */
+const partWord = (w: string) => (w.toLowerCase() === "pt" ? "part" : w)
+const wordsOf = (text: string) => text.split(/[^\p{L}\p{N}]+/u).filter(Boolean).map(partWord)
 
 /** Letters before a number that name a version or a part: "V2", "Rev2", "Mk2", "No2", "Pt2". */
 const SIGNIFICANT = new Set(["v", "ver", "rev", "mk", "no", "act", "pt", "part", "vol", "op"])
@@ -527,7 +531,10 @@ function coreWords(title: string, artists: string[][]): string[] {
   while (parts.length > 1 && isDashLabel(parts.at(-1) ?? "")) parts.pop()
   const words = wordsOf(parts.join(" ").replace(/&/g, " and ").replace(/colour/g, "color"))
   const cut = words.findIndex((w, i) => i > 0 && (w === "ft" || w === "feat" || w === "featuring"))
-  return cut > 0 && plainCredit(words.slice(cut).join(" ")) ? words.slice(0, cut) : words
+  const core = cut > 0 && plainCredit(words.slice(cut).join(" ")) ? words.slice(0, cut) : words
+  // A trailing "2011 Remaster" without a dash or brackets.
+  const n = core.length
+  return n > 2 && /^\d{4}$/.test(core[n - 2]) && /^remaster(ed)?$/.test(core[n - 1]) ? core.slice(0, n - 2) : core
 }
 
 /** Split on a dash that's a word of its own, as the server's `dash_parts`. */
@@ -627,7 +634,8 @@ function looseForms(title: string, artists: readonly (string | null | undefined)
   const parts = title.split(/\s+[-–—]\s+/)
   if (parts.length > 1 && artists.some((a) => !!a && titleKey(a) === titleKey(parts[0]))) parts.shift()
   while (parts.length > 1 && isDashLabel(parts.at(-1) ?? "")) parts.pop()
-  const core = parts.join(" - ")
+  // A trailing "2011 Remaster" without a dash or brackets.
+  const core = parts.join(" - ").replace(/^(\S.*\S)\s+\d{4}\s+remaster(ed)?\s*$/i, "$1")
   return [...new Set([title, core, bareTitle(title), bareTitle(core)])]
 }
 

@@ -97,13 +97,9 @@ fn is_note(inner: &str) -> bool {
     let word = |w: &str| {
         start.strip_prefix(w).is_some_and(|rest| !rest.starts_with(|c: char| c.is_ascii_alphanumeric() || c == '_'))
     };
-    if word("feat") || word("featuring") || word("ft") || word("prod") || word("produced") {
+    // "With" is a credit like "feat.": "(with Bo Rix)" drops, "(with the Bo Rix Trio)" doesn't.
+    if word("feat") || word("featuring") || word("ft") || word("with") || word("prod") || word("produced") {
         return plain_credit(&lowered);
-    }
-    // "With" can be the artist's own name only ([`decoration`] knows it); else it's another
-    // recording: "(with the Bo Rix Trio)".
-    if word("with") {
-        return false;
     }
     if word("from") || word("taken from") {
         return source_note(&lowered);
@@ -156,7 +152,8 @@ const SOURCE_KINDS: &[&str] =
 /// A source note: "From \"Paper Ships\"", "From the Motion Picture Soundtrack". "From the Concert"
 /// and "From Live at the Hall" are other recordings.
 fn source_note(text: &str) -> bool {
-    let quoted = text.contains(['"', '\u{201c}', '\u{201d}', '\u{ab}', '\u{bb}']);
+    let quoted = text.contains(['"', '\u{201c}', '\u{201d}', '\u{ab}', '\u{bb}', '\u{2018}', '\u{2019}'])
+        || text.matches('\'').count() >= 2;
     let kind = alnum_words(&text.to_lowercase()).iter().any(|w| SOURCE_KINDS.contains(&w.as_str()));
     (quoted || kind) && plain_credit(text)
 }
@@ -226,7 +223,8 @@ const TAG_AFTER: &[(&str, &[&str])] = &[
     ("4k", &["official"]),
 ];
 /// Two words that tag a recording only together.
-const TAG_PAIRS: &[(&str, &str)] = &[("original", "mix"), ("lp", "version")];
+const TAG_PAIRS: &[(&str, &str)] =
+    &[("original", "mix"), ("lp", "version"), ("music", "video"), ("expanded", "edition")];
 
 /// A remaster, in English or another language: "Remaster", "Remasterizado", "Remasterisé", "Rimasterizzato".
 fn is_remaster(word: &str) -> bool {
@@ -652,7 +650,7 @@ pub fn song_key(title: &str) -> String {
     {
         text.truncate(cut);
     }
-    text.replace('&', "and").replace("colour", "color").chars().filter(|c| c.is_alphanumeric()).collect()
+    text.replace('&', "and").replace("colour", "color").split(|c: char| !c.is_alphanumeric()).map(part_word).collect()
 }
 
 /// Where " feat. ", " ft. " or " featuring " starts, if anywhere.
@@ -1001,7 +999,12 @@ fn is_main_note(inner: &str) -> bool {
 }
 
 fn alnum_words(text: &str) -> Vec<String> {
-    text.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).map(str::to_owned).collect()
+    text.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).map(|w| part_word(w).to_owned()).collect()
+}
+
+/// "Pt" is "part": "Tide, Pt. 2" is "Tide, Part 2".
+fn part_word(word: &str) -> &str {
+    if word.eq_ignore_ascii_case("pt") { "part" } else { word }
 }
 
 /// main's title key, as words: case, Latin accents, punctuation and bracketed notes don't count.
@@ -1107,6 +1110,14 @@ fn core_words(title: &str, artists: &[Vec<String>]) -> Vec<String> {
         && plain_credit(&words[cut + 1..].join(" "))
     {
         words.truncate(cut + 1);
+    }
+    // A trailing "2011 Remaster" without a dash or brackets.
+    if let [.., year, last] = words.as_slice()
+        && words.len() > 2
+        && is_year(year)
+        && matches!(last.as_str(), "remaster" | "remastered")
+    {
+        words.truncate(words.len() - 2);
     }
     words
 }
@@ -1238,7 +1249,16 @@ fn loose_forms(title: &str, artists: &[&str]) -> Vec<String> {
     while parts.len() > 1 && parts.last().is_some_and(|p| is_dash_label(p)) {
         parts.pop();
     }
-    let core = parts.join(" - ");
+    let mut core = parts.join(" - ");
+    // A trailing "2011 Remaster" without a dash or brackets.
+    let words: Vec<&str> = core.split_whitespace().collect();
+    if let [.., year, last] = words.as_slice()
+        && words.len() > 2
+        && is_year(year)
+        && matches!(last.to_lowercase().as_str(), "remaster" | "remastered")
+    {
+        core = words[..words.len() - 2].join(" ");
+    }
     let mut forms = vec![title.to_owned()];
     for form in [core.clone(), bare_title(title), bare_title(&core)] {
         if !forms.contains(&form) {

@@ -435,32 +435,50 @@ fn fits_by(song: &Song, wanted: &MirrorSong, tiers: &[u8]) -> bool {
     // "Glass Hours".
     let artists = [song.artist.as_deref().unwrap_or_default()];
     let title_ok = delune_core::song_match::song_match(&wanted.title, &song.title, &artists, tiers) > 0;
-    // Featured artists, "&" and a leading "The" don't make another lead artist.
+    // Featured artists, "&" and a leading "The" don't make another lead artist. Any artist the
+    // playlist credits will do ("STAY" by "Ann Vale, Bo Rix" is Bo Rix's duet), but only a whole
+    // credit: "Queen" isn't "Queen Latifah".
     let artist_ok = lead_artist(wanted.artist.as_deref()).is_none_or(|lead| {
         let theirs = song.artist.as_deref().unwrap_or_default();
-        // main's rule is the floor: their credit holds the lead's name.
-        let plain = crate::artwork::normalize(lead);
-        if plain.len() >= 3 && crate::artwork::normalize(theirs).contains(&plain) {
-            return true;
-        }
-        let lead = artist_key(lead);
-        lead_artist(Some(theirs)).is_some_and(|a| artist_key(a) == lead) || credited(theirs, &lead)
+        let whole = artist_key(theirs);
+        let mut keys = credits(wanted.artist.as_deref().unwrap_or_default());
+        keys.push(artist_key(lead));
+        keys.iter().any(|key| {
+            !key.is_empty()
+                && (whole == *key
+                    || lead_artist(Some(theirs)).is_some_and(|a| artist_key(a) == *key)
+                    || credited(theirs, key))
+        })
     });
     title_ok && artist_ok
 }
+
+/// Every artist a credit names, as [`artist_key`](delune_core::album_match::artist_key)s: "Ann
+/// Vale & Bo Rix feat. Mira" is three.
+fn credits(text: &str) -> Vec<String> {
+    use delune_core::album_match::artist_key;
+    text.split([',', ';', '/', '•', '&', '+', '|'])
+        .flat_map(|credit| {
+            let words = delune_core::text::words(credit);
+            words
+                .split(|w| CREDIT_JOINS.contains(&w.as_str()))
+                .filter(|run| !run.is_empty())
+                .map(|run| artist_key(&run.join(" ")))
+                .collect::<Vec<_>>()
+        })
+        .collect()
+}
+
+/// Words that join two artists in one credit.
+const CREDIT_JOINS: &[&str] = &["and", "feat", "ft", "featuring", "with", "x", "vs"];
 
 /// Whether `lead` (an [`artist_key`](delune_core::album_match::artist_key)) is one of the artists
 /// credited in `theirs`: "Ann Vale & Bo Rix" credits "Ann Vale", but "Velvet Harbor" doesn't
 /// credit "Velvet".
 fn credited(theirs: &str, lead: &str) -> bool {
-    use delune_core::album_match::artist_key;
-    const JOINS: &[&str] = &["and", "feat", "ft", "featuring", "with", "x", "vs"];
     // Each credit between separators ("," ";" "/" "•" "&" "+"), and each run of words between
     // joins in it, is one artist.
-    theirs.split([',', ';', '/', '•', '&', '+', '|']).any(|credit| {
-        let words = delune_core::text::words(credit);
-        words.split(|w| JOINS.contains(&w.as_str())).any(|run| !run.is_empty() && artist_key(&run.join(" ")) == lead)
-    })
+    credits(theirs).iter().any(|c| c == lead)
 }
 
 /// The library's copy of a song, from what a search found: preferring the album's

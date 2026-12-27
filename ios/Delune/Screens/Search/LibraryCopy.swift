@@ -71,7 +71,7 @@ enum LibraryCopy {
 
     /// "From \"Paper Ships\"", "From the Motion Picture Soundtrack". "From the Concert" is another recording.
     private static func sourceNote(_ text: String) -> Bool {
-        let quoted = text.contains { "\"\u{201C}\u{201D}\u{AB}\u{BB}".contains($0) }
+        let quoted = text.contains { "\"\u{201C}\u{201D}\u{AB}\u{BB}\u{2018}\u{2019}".contains($0) } || text.filter { $0 == "'" }.count >= 2
         return (quoted || alnumWords(text.lowercased()).contains { sourceKinds.contains($0) }) && plainCredit(text)
     }
 
@@ -107,7 +107,7 @@ enum LibraryCopy {
         "4k": ["official"],
     ]
     /// Two words that tag a recording only together.
-    private static let tagPairs: Set<String> = ["original mix", "lp version"]
+    private static let tagPairs: Set<String> = ["original mix", "lp version", "music video", "expanded edition"]
 
     /// Whether every word only tags a recording: tag words, and the rest a quality tag or a year
     /// ("2011 Remaster"). A remaster in any language ("Remasterizado") counts. "(Bonus Version)" doesn't.
@@ -143,11 +143,10 @@ enum LibraryCopy {
     private static func isNote(_ inner: String) -> Bool {
         let lowered = inner.lowercased()
         if isQuality(lowered) || isCatalogue(lowered) { return true }
-        if lowered.range(of: #"^\s*(feat|featuring|ft|prod|produced)(?![a-z0-9_])"#, options: .regularExpression) != nil {
+        // "With" is a credit like "feat.": "(with Bo Rix)" drops, "(with the Bo Rix Trio)" doesn't.
+        if lowered.range(of: #"^\s*(feat|featuring|ft|with|prod|produced)(?![a-z0-9_])"#, options: .regularExpression) != nil {
             return plainCredit(lowered)
         }
-        // "With" the artist only (`decoration` knows them): "(with the Bo Rix Trio)" is another recording.
-        if lowered.range(of: #"^\s*with(?![a-z0-9_])"#, options: .regularExpression) != nil { return false }
         if lowered.range(of: #"^\s*(from|taken from)(?![a-z0-9_])"#, options: .regularExpression) != nil {
             return sourceNote(lowered)
         }
@@ -528,7 +527,12 @@ enum LibraryCopy {
     }
 
     private static func alnumWords(_ text: String) -> [String] {
-        text.split(whereSeparator: { !($0.isLetter || $0.isNumber) }).map(String.init)
+        text.split(whereSeparator: { !($0.isLetter || $0.isNumber) }).map { partWord(String($0)) }
+    }
+
+    /// "Pt" is "part": "Tide, Pt. 2" is "Tide, Part 2".
+    private static func partWord(_ word: String) -> String {
+        word.lowercased() == "pt" ? "part" : word
     }
 
     /// main's title key, as words: case, Latin accents, punctuation and bracketed notes don't count.
@@ -639,12 +643,18 @@ enum LibraryCopy {
         var parts = dashParts(kept)
         while parts.count > 1, let last = parts.last, isDashLabel(last) { parts.removeLast() }
         let words = alnumWords(parts.joined(separator: " ").replacingOccurrences(of: "&", with: " and ").replacingOccurrences(of: "colour", with: "color"))
+        var core = words
         if let cut = words.indices.dropFirst().first(where: { ["ft", "feat", "featuring"].contains(words[$0]) }),
            plainCredit(words[cut...].joined(separator: " "))
         {
-            return Array(words[..<cut])
+            core = Array(words[..<cut])
         }
-        return words
+        // A trailing "2011 Remaster" without a dash or brackets.
+        let n = core.count
+        if n > 2, core[n - 2].count == 4, core[n - 2].allSatisfy({ $0.isASCII && $0.isNumber }), ["remaster", "remastered"].contains(core[n - 1]) {
+            core.removeLast(2)
+        }
+        return core
     }
 
     /// Whether the longer title only decorates the shorter: every word beyond the shorter's is a
@@ -714,7 +724,13 @@ enum LibraryCopy {
             parts.removeFirst()
         }
         while parts.count > 1, let last = parts.last, isDashLabel(last) { parts.removeLast() }
-        let core = parts.joined(separator: " - ")
+        var core = parts.joined(separator: " - ")
+        // A trailing "2011 Remaster" without a dash or brackets.
+        if let tail = core.range(of: #"\s+[0-9]{4}\s+remaster(ed)?\s*$"#, options: [.regularExpression, .caseInsensitive]),
+           !core[..<tail.lowerBound].trimmingCharacters(in: .whitespaces).isEmpty
+        {
+            core = String(core[..<tail.lowerBound])
+        }
         var forms: [String] = []
         for form in [title, core, bareTitle(title), bareTitle(core)] where !forms.contains(form) { forms.append(form) }
         return forms
@@ -820,7 +836,7 @@ enum LibraryCopy {
             text.removeSubrange(feat)
         }
         text = text.replacingOccurrences(of: "&", with: "and").replacingOccurrences(of: "colour", with: "color")
-        return String(text.filter { $0.isLetter || $0.isNumber })
+        return alnumWords(text).joined()
     }
 
     private static let audioExtensions: Set<String> =
