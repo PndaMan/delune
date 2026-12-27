@@ -81,9 +81,11 @@ pub struct Finding {
     /// someone picks it, never by Fix all or by itself.
     #[serde(default)]
     pub asks: bool,
-    /// Not yet: the tests ahead of the fix need it to build.
+    /// One album spelt two ways with nothing to show which is its name (no release id,
+    /// no record of which came first): both spellings. Its fix needs one picked (`keep`).
     #[serde(default)]
     pub spellings: Vec<String>,
+    /// The spelling someone picked, of `spellings`.
     #[serde(default)]
     pub keep: Option<String>,
 }
@@ -265,6 +267,13 @@ fn target_of(tracks: &[(PathBuf, Read)], known: &Known, into: Option<&Path>) -> 
     (target, spelt)
 }
 
+/// Whether something shows which of an album's two spellings is its name: a release id
+/// one side names, or delune's record of when it imported every folder.
+fn decided(tracks: &[(PathBuf, Read)], known: &Known) -> bool {
+    tracks.iter().any(|(_, r)| r.values.contains_key(&Field::ReleaseId))
+        || tracks.iter().filter_map(|(p, _)| p.parent()).all(|f| known.contains_key(f))
+}
+
 /// Work out one finding for these tracks, or `None` when they make one album.
 fn find_split(root: &Path, tracks: &[(PathBuf, Read)], known: &Known, into: Option<&Path>) -> Option<Finding> {
     let keys: BTreeSet<String> = tracks.iter().map(|(_, r)| album_tags::navidrome_key(r)).collect();
@@ -277,6 +286,17 @@ fn find_split(root: &Path, tracks: &[(PathBuf, Read)], known: &Known, into: Opti
     let extras = if several { extra_copies(tracks) } else { Vec::new() };
     let (target, spelt) = target_of(tracks, known, into);
     let target = album_tags::normalise(target);
+    // Nothing shows which spelling is the album's: whoever fixes it picks.
+    let spellings: Vec<String> = match &spelt {
+        Some(_) if into.is_none() && !decided(tracks, known) => tracks
+            .iter()
+            .filter_map(|(_, r)| first(&r.values, Field::Album))
+            .map(str::to_owned)
+            .collect::<BTreeSet<_>>()
+            .into_iter()
+            .collect(),
+        _ => Vec::new(),
+    };
     let mut differs = BTreeSet::new();
     let mut changes = Vec::new();
     for (path, read) in tracks.iter().filter(|(p, _)| !extras.contains(p)) {
@@ -353,7 +373,7 @@ fn find_split(root: &Path, tracks: &[(PathBuf, Read)], known: &Known, into: Opti
         into,
         extra,
         asks,
-        spellings: Vec::new(),
+        spellings,
         keep: None,
     })
 }
@@ -740,7 +760,12 @@ pub fn recheck(root: &Path, finding: &Finding) -> Option<Finding> {
     let strays = lone_strays(&tracks);
     let tracks: Vec<(PathBuf, Read)> =
         tracks.into_iter().enumerate().filter(|(i, _)| !strays.contains(i)).map(|(_, t)| t).collect();
-    let into = finding.into.as_ref().filter(|f| crate::trash::is_safe(f)).map(|f| root.join(f));
+    // A finding whose name is still to be picked stays one: nothing about it is settled.
+    let into = finding
+        .into
+        .as_ref()
+        .filter(|f| finding.spellings.is_empty() && crate::trash::is_safe(f))
+        .map(|f| root.join(f));
     find_split(root, &tracks, &Known::new(), into.as_deref())
 }
 
@@ -766,6 +791,8 @@ pub enum ApplyError {
     Changed,
     #[error("This one can't be fixed here.")]
     Blocked,
+    #[error("Pick which name it keeps.")]
+    Choose,
     #[error("{0}")]
     Failed(String),
 }
@@ -817,17 +844,31 @@ pub fn apply_in(root: &Path, finding: &Finding, batch: &str, describe: bool) -> 
         .iter()
         .map(|p| album_tags::read(p).map(|r| (p.clone(), r)).map_err(|_| ApplyError::Changed))
         .collect::<Result<_, _>>()?;
-    // The same reads give the same fix: the one that was shown.
-    // Into the folder the finding named: what showed which spelling it takes was
-    // judged when it was found.
-    let into = finding.into.as_ref().map(|f| root.join(f));
+    // Into the folder the finding named (what showed which spelling it takes was judged
+    // when it was found), or for one whose name someone picks, that spelling's folder.
+    let into = if finding.spellings.is_empty() {
+        finding.into.as_ref().map(|f| root.join(f))
+    } else {
+        let keep = finding.keep.as_ref().filter(|k| finding.spellings.contains(k)).ok_or(ApplyError::Choose)?;
+        let folder = tracks
+            .iter()
+            .find(|(_, r)| first(&r.values, Field::Album) == Some(keep.as_str()))
+            .and_then(|(p, _)| p.parent())
+            .ok_or(ApplyError::Changed)?;
+        Some(folder.to_path_buf())
+    };
+    // The same reads give the same fix: the one that was shown (or, with a name picked,
+    // the one that name makes; the tracks are as they were, by the fingerprint).
     let again = find_split(root, &tracks, &Known::new(), into.as_deref()).ok_or(ApplyError::Changed)?;
-    if again.changes != finding.changes || again.into != finding.into || again.extra != finding.extra {
+    let differs = (finding.spellings.is_empty() && (again.changes != finding.changes || again.into != finding.into))
+        || again.extra != finding.extra;
+    if differs {
         return Err(ApplyError::Changed);
     }
     let (target, _) = target_of(&tracks, &Known::new(), into.as_deref());
     if describe {
-        crate::trash::describe(root, batch, &label(finding));
+        let named = Finding { album: finding.keep.clone().unwrap_or_else(|| finding.album.clone()), ..finding.clone() };
+        crate::trash::describe(root, batch, &label(&named));
     }
     let failed = |e: std::io::Error| ApplyError::Failed(e.to_string());
     let mut trashed = 0;
@@ -838,7 +879,6 @@ pub fn apply_in(root: &Path, finding: &Finding, batch: &str, describe: bool) -> 
     // Into one folder first, so the old tags are kept where the tracks now are.
     let mut moved = 0;
     let mut kept: Vec<PathBuf> = Vec::new();
-    let into = finding.into.as_ref().map(|f| root.join(f));
     for (path, extra) in finding.files.iter().map(|f| (root.join(f), finding.extra.contains(f))) {
         if extra {
             continue;

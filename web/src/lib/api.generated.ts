@@ -3026,6 +3026,11 @@ export type SplitFinding = {
    * Maybe one album, maybe two of one name: fixed only when someone picks it.
    */
   asks: boolean
+  /**
+   * Spelt two ways with nothing to tell which is right: the fix keeps the name
+   * picked from these.
+   */
+  spellings: Array<string>
 }
 
 export type SplitFixRequest = {
@@ -3034,6 +3039,10 @@ export type SplitFixRequest = {
    * Must be `true`: the fix rewrites tags in the library's files.
    */
   confirm: boolean
+  /**
+   * One of the finding's `spellings`, when it has them: the name it keeps.
+   */
+  keep: string | null
 }
 
 export type SplitFixed = {

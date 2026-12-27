@@ -3734,6 +3734,10 @@ pub struct SplitFinding {
     /// Maybe one album, maybe two of one name: fixed only when someone picks it.
     #[serde(default)]
     pub asks: bool,
+    /// Spelt two ways with nothing to tell which is right: the fix keeps the name
+    /// picked from these.
+    #[serde(default)]
+    pub spellings: Vec<String>,
 }
 
 /// Why an album shows as several in Navidrome.
@@ -3782,6 +3786,9 @@ pub struct SplitFixRequest {
     /// Must be `true`: the fix rewrites tags in the library's files.
     #[serde(default)]
     pub confirm: bool,
+    /// One of the finding's `spellings`, when it has them: the name it keeps.
+    #[serde(default)]
+    pub keep: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

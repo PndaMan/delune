@@ -138,9 +138,17 @@ struct SplitAlbumView: View {
         .task { if model.report == nil { await model.load(app) } }
         // Fixed somewhere else, or gone after a check: back to the list rather than a dead end.
         .onChange(of: finding == nil) { _, gone in if gone, model.report != nil { dismiss() } }
-        .confirmationDialog(confirmTitle(finding), isPresented: $confirming, titleVisibility: .visible) {
-            Button("Make it one album") {
-                if let finding { fix(finding) }
+        .confirmationDialog(confirmTitle(finding), isPresented: $confirming,
+                            titleVisibility: finding?.spellings.isEmpty == false ? .hidden : .visible) {
+            if let finding, !finding.spellings.isEmpty {
+                // Nothing tells which spelling is right: the name picked is the one it keeps.
+                ForEach(finding.spellings, id: \.self) { name in
+                    Button(name) { fix(finding, keep: name) }
+                }
+            } else {
+                Button("Make it one album") {
+                    if let finding { fix(finding) }
+                }
             }
         }
     }
@@ -154,9 +162,9 @@ struct SplitAlbumView: View {
 
     /// Starts the fix, then shows the next split in this page's place, or goes back when it was
     /// the last one.
-    private func fix(_ finding: SplitFinding) {
+    private func fix(_ finding: SplitFinding, keep: String? = nil) {
         let next = SplitAlbumsModel.next(after: finding.id, in: model.report?.findings ?? [], skipping: jobs.isFixing)
-        model.fix(finding, app)
+        model.fix(finding, keep: keep, app)
         let path = SettingsNavigation.shared
         if let next, !path.path.isEmpty {
             path.path.removeLast()

@@ -5,6 +5,7 @@ import { useState } from "react"
 import { Cover } from "@/components/cover"
 import { AlbumLink, CheckFailed, CheckingLine, StaleCheck } from "@/components/library-check-state"
 import { Button } from "@/components/ui/button"
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
 import { ApiError, errorText, toApiError } from "@/lib/api"
 import type { AlbumTag, LibraryJob, LibrarySplits, SplitFinding } from "@/lib/api.generated"
 import { runJob } from "@/lib/library-jobs"
@@ -81,6 +82,9 @@ function useSplits() {
 const listTags = (tags: AlbumTag[]) => tags.map((t) => TAG_NAME[t]).join(", ")
 const values = (v: string[]) => (v.length ? v.join("; ") : "none")
 
+/** A Fix pressed: on an album spelt two ways, with the name picked. */
+type Pressed = { finding: SplitFinding; keep?: string }
+
 /** Albums Navidrome shows as several, and the tags that make one again. */
 export function SplitAlbumsPanel() {
   const splits = useSplits()
@@ -94,24 +98,24 @@ export function SplitAlbumsPanel() {
       void client.invalidateQueries({ queryKey: KEY })
     }
   }
-  const fix = useOptimisticStart<SplitFinding, LibraryJob, LibrarySplits>({
+  const fix = useOptimisticStart<Pressed, LibraryJob, LibrarySplits>({
     queryKey: [...KEY],
     // A job on the server. One that changed since the check is checked again by itself, and
     // leaves the list when it's one album already.
-    start: async (finding) => {
+    start: async ({ finding, keep }) => {
       try {
-        return await runJob("POST", "/library/splits/fix", { id: finding.id, confirm: true })
+        return await runJob("POST", "/library/splits/fix", { id: finding.id, confirm: true, keep: keep ?? null })
       } catch (e) {
         if (e instanceof ApiError && e.code === "changed") void recheckOne(finding.id)
         throw e
       }
     },
     show: () => (data) => data,
-    key: (finding) => finding.id,
-    label: (finding) => finding.album,
+    key: ({ finding }) => finding.id,
+    label: ({ finding, keep }) => keep ?? finding.album,
     quiet: true,
     alsoRefresh: [{ queryKey: ["library", "health"] }],
-    onSuccess: (_, finding) => toast(`${finding.album} is one album again`),
+    onSuccess: (_, { finding, keep }) => toast(`${keep ?? finding.album} is one album again`),
   })
   const starts = useStarts<LibrarySplits>([...KEY])
   const [confirmAll, setConfirmAll] = useState(false)
@@ -194,7 +198,7 @@ export function SplitAlbumsPanel() {
                 admin={me.admin}
                 fixing={fixingAll || start?.state === "starting"}
                 failed={start?.state === "failed" ? (start.reason ?? "That didn't work.") : null}
-                onFix={() => fix.mutate(finding)}
+                onFix={(keep) => fix.mutate({ finding, keep })}
               />
             )
           })}
@@ -215,7 +219,7 @@ function SplitRow({
   admin: boolean
   fixing: boolean
   failed: string | null
-  onFix: () => void
+  onFix: (keep?: string) => void
 }) {
   const [open, setOpen] = useState(false)
   const art = useArtwork(finding.artist, finding.album)
@@ -244,11 +248,27 @@ function SplitRow({
           className={cn("size-4 shrink-0 text-muted-foreground transition-transform", open && "rotate-180")}
           aria-hidden
         />
-        {admin && !finding.blocked && (
-          <Button variant="outline" size="sm" onClick={onFix} disabled={fixing}>
+        {admin && !finding.blocked && finding.spellings.length === 0 && (
+          <Button variant="outline" size="sm" onClick={() => onFix()} disabled={fixing}>
             {fixing && <Spinner />}
             {fixing ? "Fixing" : "Fix"}
           </Button>
+        )}
+        {admin && !finding.blocked && finding.spellings.length > 0 && (
+          // Nothing tells which spelling is right: Fix asks which name to keep.
+          <DropdownMenu>
+            <DropdownMenuTrigger disabled={fixing} render={<Button variant="outline" size="sm" />}>
+              {fixing && <Spinner />}
+              {fixing ? "Fixing" : "Fix"}
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end">
+              {finding.spellings.map((name) => (
+                <DropdownMenuItem key={name} onClick={() => onFix(name)}>
+                  {name}
+                </DropdownMenuItem>
+              ))}
+            </DropdownMenuContent>
+          </DropdownMenu>
         )}
       </div>
       {failed && <p className="mt-2 type-footnote text-destructive">{failed}</p>}

@@ -318,9 +318,11 @@ struct SplitFinding: Decodable, Sendable, Equatable, Identifiable, Hashable {
     var kind: SplitKind = .tags
     /// Maybe one album, maybe two of one name: fixed only when someone picks it.
     var asks = false
+    /// Spelt two ways with nothing to tell which is right: Fix keeps the name picked from these.
+    var spellings: [String] = []
 
     enum CodingKeys: String, CodingKey {
-        case id, artist, album, folders, tracks, pieces, differs, blocked, changes, kind, asks
+        case id, artist, album, folders, tracks, pieces, differs, blocked, changes, kind, asks, spellings
     }
 
     init(from decoder: any Decoder) throws {
@@ -336,6 +338,7 @@ struct SplitFinding: Decodable, Sendable, Equatable, Identifiable, Hashable {
         _changes = try c.decode(Lossy<SplitFileChange>.self, forKey: .changes)
         kind = try c.decodeIfPresent(SplitKind.self, forKey: .kind) ?? .tags
         asks = try c.decodeIfPresent(Bool.self, forKey: .asks) ?? false
+        spellings = try c.decodeIfPresent([String].self, forKey: .spellings) ?? []
     }
 
     init(id: String, artist: String, album: String, folders: [String], tracks: Int, pieces: Int,
@@ -428,7 +431,7 @@ struct ListenBrainzAccount: Decodable, Sendable, Equatable {
 }
 
 private struct IdBody: Encodable, Sendable { var id: String }
-private struct ConfirmBody: Encodable, Sendable { var id: String; var confirm: Bool }
+private struct SplitFixBody: Encodable, Sendable { var id: String; var confirm: Bool; var keep: String? }
 private struct FixAllBody: Encodable, Sendable { var ids: [String]; var confirm: Bool }
 private struct TokenBody: Encodable, Sendable { var token: String }
 
@@ -511,8 +514,8 @@ extension DeluneAPI {
     }
 
     /// Admins only: rewrites the tracks' album tags (or merges the folders) exactly as shown.
-    func fixSplit(_ id: String) async throws -> LibraryJob {
-        try await send("POST", "/library/splits/fix", body: ConfirmBody(id: id, confirm: true))
+    func fixSplit(_ id: String, keep: String? = nil) async throws -> LibraryJob {
+        try await send("POST", "/library/splits/fix", body: SplitFixBody(id: id, confirm: true, keep: keep))
     }
 
     /// Admins only: every split album listed (or these), as one job with one Undo.

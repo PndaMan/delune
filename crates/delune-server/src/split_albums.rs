@@ -83,6 +83,7 @@ fn shown(f: &splits::Finding) -> SplitFinding {
         into: f.into.clone(),
         extra: f.extra.clone(),
         asks: f.asks,
+        spellings: f.spellings.clone(),
     }
 }
 
@@ -113,6 +114,7 @@ fn from_health(root: &std::path::Path, f: &health::Finding) -> SplitFinding {
         into: None,
         extra: Vec::new(),
         asks: false,
+        spellings: Vec::new(),
     }
 }
 
@@ -154,7 +156,7 @@ fn items(app: &AppState, ids: &[String]) -> Vec<Item> {
     let wanted = |id: &String| ids.is_empty() || ids.contains(id);
     let folders = health_splits(app, &tags).into_iter().filter(|f| wanted(&f.id)).map(Item::Health);
     tags.into_iter()
-        .filter(|f| f.blocked.is_none() && !f.asks && wanted(&f.id))
+        .filter(|f| f.blocked.is_none() && !f.asks && f.spellings.is_empty() && wanted(&f.id))
         .map(Item::Split)
         .chain(folders)
         .collect()
@@ -165,11 +167,11 @@ pub(crate) fn tag_items(app: &AppState, ids: &[String]) -> Vec<Item> {
     items(app, ids).into_iter().filter(|i| matches!(i, Item::Split(_))).collect()
 }
 
-/// When delune imported each folder, from the downloads it remembers: the earliest
-/// import into a folder counts. Split albums goes by this, never a file's modified time,
-/// to tell which of two spellings of an album came first.
-fn imports(app: &AppState) -> splits::Imports {
-    let mut out = splits::Imports::new();
+/// When delune first imported into each library folder: the diary's never-pruned
+/// record and the download jobs still kept, whichever is earlier. Split albums goes by
+/// this, never a file's modified time, to tell which of two spellings came first.
+pub(crate) fn imports(app: &AppState) -> splits::Imports {
+    let mut out = app.diaries.import_times();
     for job in app.downloads.list() {
         if let (Some(folder), Some(at)) = (job.imported_to, job.imported_at) {
             let when = out.entry(folder).or_insert(at);
@@ -305,7 +307,7 @@ pub async fn recheck(State(app): State<AppState>, user: CurrentUser, Query(query
     request_body = SplitFixRequest,
     responses(
         (status = 202, description = "Fixing", body = LibraryJob),
-        (status = 400, description = "Not confirmed", body = ApiError),
+        (status = 400, description = "Not confirmed, or no name picked of its spellings", body = ApiError),
         (status = 409, description = "Not in the latest check, or can't be fixed here", body = ApiError),
         (status = 403, description = "Not an admin", body = ApiError),
     ),
@@ -318,7 +320,14 @@ pub async fn fix(State(app): State<AppState>, user: CurrentUser, Json(request): 
     if !request.confirm {
         return error(StatusCode::BAD_REQUEST, "confirm", "Confirm the fix: it rewrites these tracks' tags.");
     }
-    let tags = pick(&app).snapshot().value.and_then(|scan| scan.findings.into_iter().find(|f| f.id == request.id));
+    let mut tags = pick(&app).snapshot().value.and_then(|scan| scan.findings.into_iter().find(|f| f.id == request.id));
+    if let Some(finding) = tags.as_mut().filter(|f| !f.spellings.is_empty()) {
+        // Spelt two ways with nothing to tell which is right: the person picks.
+        match request.keep.filter(|k| finding.spellings.contains(k)) {
+            Some(keep) => finding.keep = Some(keep),
+            None => return error(StatusCode::BAD_REQUEST, "choose", "Pick which name it keeps."),
+        }
+    }
     let item = tags.map(Item::Split).or_else(|| {
         let listed = pick(&app).snapshot().value.map(|s| s.findings).unwrap_or_default();
         health_splits(&app, &listed).into_iter().find(|f| f.id == request.id).map(Item::Health)
