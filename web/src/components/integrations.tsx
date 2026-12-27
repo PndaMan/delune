@@ -97,7 +97,7 @@ function IntegrationRow({
         </span>
         <div className="min-w-0 flex-1">
           <p className={cn("type-body", !i.enabled && "text-muted-foreground")}>{i.name}</p>
-          <p className={cn("truncate type-footnote", tone)}>{stateLine(i)}</p>
+          <p className={cn("type-footnote break-words", tone)}>{stateLine(i)}</p>
         </div>
         <Button
           variant="ghost"
