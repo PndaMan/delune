@@ -89,7 +89,7 @@ fn shown(f: &splits::Finding) -> SplitFinding {
 /// A folder split or mixed album from the library check, as a split album: the same
 /// problem to the person looking (one album shown as several), fixed by moving or
 /// retagging its tracks.
-fn from_health(f: &health::Finding) -> SplitFinding {
+fn from_health(root: &std::path::Path, f: &health::Finding) -> SplitFinding {
     let first = f.folders.first().map(String::as_str).unwrap_or_default();
     let (folder_artist, folder_album) = first.split_once('/').unwrap_or((first, first));
     let kind = if f.kind == health::Kind::SplitAlbum { SplitKind::Folders } else { SplitKind::Mixed };
@@ -101,7 +101,13 @@ fn from_health(f: &health::Finding) -> SplitFinding {
         tracks: count(f.files),
         pieces: count(f.folders.len().max(2)),
         differs: Vec::new(),
-        blocked: (f.files > health::MAX_FIX_FILES).then_some(SplitBlocked::TooBig),
+        blocked: if f.files > health::MAX_FIX_FILES {
+            Some(SplitBlocked::TooBig)
+        } else if stuck(root, f) {
+            Some(SplitBlocked::OtherAlbum)
+        } else {
+            None
+        },
         changes: Vec::new(),
         kind,
         into: None,
@@ -110,19 +116,35 @@ fn from_health(f: &health::Finding) -> SplitFinding {
     }
 }
 
+/// A mixed album whose only fix is tracks of another album with no folder to go to: shown with why, not a fix that
+/// would refuse.
+fn stuck(root: &std::path::Path, f: &health::Finding) -> bool {
+    let (Some(album), Some(folder)) = (&f.album, f.folders.first()) else { return false };
+    f.kind == health::Kind::MixedAlbum
+        && album.retag.is_empty()
+        && !album.strays.is_empty()
+        && delune_library::tidy::homeless(root, &root.join(folder)).len() == album.strays.len()
+}
+
 /// Folder splits and mixed albums from the library check that Split albums' own check
 /// doesn't already list.
 fn health_splits(app: &AppState, tags: &[splits::Finding]) -> Vec<health::Finding> {
     unlisted(crate::library_health::shown(app), tags)
 }
 
-/// The folder splits and mixed albums among `found` that aren't in `tags` already.
+/// The folder splits and mixed albums among `found` that aren't in `tags` already. A mixed album stays even so when
+/// the one listed can't be fixed because another album's tracks are mixed in: it's the one that says which, and why.
 pub(crate) fn unlisted(found: Vec<health::Finding>, tags: &[splits::Finding]) -> Vec<health::Finding> {
     let listed: std::collections::HashSet<&String> = tags.iter().flat_map(|f| &f.folders).collect();
+    let mixed_in: std::collections::HashSet<&String> =
+        tags.iter().filter(|f| f.blocked == Some(splits::Blocked::OtherAlbum)).flat_map(|f| &f.folders).collect();
     found
         .into_iter()
         .filter(|f| matches!(f.kind, health::Kind::SplitAlbum | health::Kind::MixedAlbum))
-        .filter(|f| !f.folders.iter().any(|d| listed.contains(d)))
+        .filter(|f| {
+            (f.kind == health::Kind::MixedAlbum && f.folders.iter().all(|d| mixed_in.contains(d)))
+                || !f.folders.iter().any(|d| listed.contains(d))
+        })
         .collect()
 }
 
@@ -164,13 +186,16 @@ async fn report(app: &AppState, user: &CurrentUser, force: bool) -> Response {
     let Some(root) = app.library.library_dir.clone() else {
         return error(StatusCode::CONFLICT, "no-library", "No library folder is configured.");
     };
-    let scanned = background::answer(app, pick, force, move |app| job(app, root.clone())).await;
+    let scanned = {
+        let root = root.clone();
+        background::answer(app, pick, force, move |app| job(app, root.clone())).await
+    };
     let scan = scanned.value.unwrap_or_default();
     let folders = health_splits(app, &scan.findings);
     Json(LibrarySplits {
         albums: count(scan.albums),
         tracks: count(scan.tracks),
-        findings: scan.findings.iter().map(shown).chain(folders.iter().map(from_health)).collect(),
+        findings: scan.findings.iter().map(shown).chain(folders.iter().map(|f| from_health(&root, f))).collect(),
         checking: scanned.checking,
         checked_at: scanned.at,
         progress: background::shown(scanned.progress),

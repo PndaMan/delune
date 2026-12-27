@@ -296,8 +296,10 @@ fn releases(tracks: &[(PathBuf, Read)], unsure: bool) -> Vec<Vec<usize>> {
     let mut groups = Groups((0..tracks.len()).collect());
     let mut by_folder: BTreeMap<&Path, usize> = BTreeMap::new();
     let mut by_name: BTreeMap<(String, String), Vec<usize>> = BTreeMap::new();
+    let strays = lone_strays(tracks);
     for (i, (path, read)) in tracks.iter().enumerate() {
-        if let Some(folder) = path.parent() {
+        // A lone track of another album isn't a piece of the folder's: it's a stray, the library check's to sort.
+        if let Some(folder) = path.parent().filter(|_| !strays.contains(&i)) {
             match by_folder.get(folder) {
                 Some(&j) => groups.join(j, i),
                 None => {
@@ -374,6 +376,25 @@ fn releases(tracks: &[(PathBuf, Read)], unsure: bool) -> Vec<Vec<usize>> {
         out.entry(groups.find(i)).or_default().push(i);
     }
     out.into_values().collect()
+}
+
+/// Tracks that are alone in their folder in naming an album, where the folder's other tracks name another one, more
+/// than once: a track of another album that strayed in, not a piece of the folder's.
+fn lone_strays(tracks: &[(PathBuf, Read)]) -> BTreeSet<usize> {
+    let mut by_folder: BTreeMap<&Path, BTreeMap<String, Vec<usize>>> = BTreeMap::new();
+    for (i, (path, read)) in tracks.iter().enumerate() {
+        if let (Some(folder), Some(album)) = (path.parent(), first(&read.values, Field::Album)) {
+            by_folder.entry(folder).or_default().entry(crate::merge::base_album_key(album)).or_default().push(i);
+        }
+    }
+    let mut out = BTreeSet::new();
+    for names in by_folder.values() {
+        let most = names.values().map(Vec::len).max().unwrap_or(0);
+        if names.len() > 1 && most > 1 {
+            out.extend(names.values().filter(|members| members.len() == 1).flatten());
+        }
+    }
+    out
 }
 
 /// What a piece of an album holds: its songs, who it's by, and its name.
@@ -493,6 +514,9 @@ pub fn recheck(root: &Path, finding: &Finding) -> Option<Finding> {
         .map(|f| root.join(f))
         .filter_map(|p| album_tags::read(&p).ok().map(|r| (p, r)))
         .collect();
+    let strays = lone_strays(&tracks);
+    let tracks: Vec<(PathBuf, Read)> =
+        tracks.into_iter().enumerate().filter(|(i, _)| !strays.contains(i)).map(|(_, t)| t).collect();
     find_split(root, &tracks)
 }
 

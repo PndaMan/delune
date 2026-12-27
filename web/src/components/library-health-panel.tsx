@@ -457,9 +457,11 @@ function TrashRow({ batch, onUndo, busy }: { batch: TrashBatch; onUndo: () => vo
             {formatAgo(batch.created_at)}, {counts}
           </p>
         </div>
-        <Button variant="ghost" size="sm" onClick={onUndo} disabled={busy} className="shrink-0">
-          <Undo2 /> Undo
-        </Button>
+        {batch.may_undo && (
+          <Button variant="ghost" size="sm" onClick={onUndo} disabled={busy} className="shrink-0">
+            <Undo2 /> Undo
+          </Button>
+        )}
       </div>
       <details className="mt-1 type-footnote">
         <summary className="cursor-pointer text-muted-foreground select-none hover:text-foreground">

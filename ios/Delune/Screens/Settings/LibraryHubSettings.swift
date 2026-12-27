@@ -275,7 +275,7 @@ struct RecentChanges: View {
             Spacer(minLength: Spacing.xs)
             if jobs.isFixing(change.id) {
                 InlineSpinner(.small)
-            } else {
+            } else if change.mayUndo != false {
                 Button("Undo", systemImage: "arrow.uturn.backward") { jobs.undo(change.id) }
                     .labelStyle(.iconOnly)
                     .rowButton()

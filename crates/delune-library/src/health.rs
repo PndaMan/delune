@@ -93,6 +93,19 @@ pub struct Fixed {
     pub retagged: usize,
     /// The trash batch that undoes this fix.
     pub batch: String,
+    /// Tracks tagged for another album that had nowhere to go, library-relative: left
+    /// where they are (in the kept folder, after a merge), still for a check to find.
+    #[serde(default)]
+    pub stuck: Vec<String>,
+}
+
+impl Fixed {
+    /// Whether the finding it fixed is gone. A mixed album with a track still stuck in
+    /// it isn't; a split album is, though a track stuck in it is then a mixed album.
+    #[must_use]
+    pub fn settles(&self, kind: Kind) -> bool {
+        kind != Kind::MixedAlbum || self.stuck.is_empty()
+    }
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -103,8 +116,19 @@ pub enum FixError {
     TooBig(usize),
     #[error("Nothing here changes it. Get a better copy instead.")]
     FlagOnly,
+    /// Tracks tagged for another album that have nowhere to go: a fix would leave the
+    /// folder showing as several albums, so it isn't made.
+    #[error("{} is tagged for another album and has no folder to go to.", stuck_name(.0))]
+    Stuck(Vec<String>),
     #[error("{0}")]
     Io(#[from] io::Error),
+}
+
+fn stuck_name(stuck: &[String]) -> String {
+    stuck
+        .first()
+        .and_then(|f| Path::new(f).file_name())
+        .map_or_else(|| "A track".to_owned(), |n| n.to_string_lossy().into_owned())
 }
 
 pub(crate) fn is_audio(path: &Path) -> bool {
@@ -762,6 +786,25 @@ pub fn fix_in(root: &Path, finding: &Finding, batch: &str, describe: bool) -> Re
     if finding.files > MAX_FIX_FILES {
         return Err(FixError::TooBig(finding.files));
     }
+    // Refused only when nothing would change: every track there to move or retag has nowhere to go. Otherwise what can
+    // be done is, and what's stuck is said, never called fixed.
+    match finding.kind {
+        Kind::MixedAlbum => {
+            let stuck = crate::tidy::homeless(root, &folders[0]);
+            let look = crate::tidy::look(root, &folders[0]);
+            if !stuck.is_empty() && look.is_some_and(|l| l.retag.is_empty() && l.strays.len() == stuck.len()) {
+                return Err(FixError::Stuck(stuck));
+            }
+        }
+        Kind::SplitAlbum => {
+            let stuck: Vec<String> = folders[1..].iter().flat_map(|dir| crate::tidy::homeless(root, dir)).collect();
+            let moving: usize = folders[1..].iter().map(|dir| audio_files(dir).len()).sum();
+            if !stuck.is_empty() && stuck.len() >= moving {
+                return Err(FixError::Stuck(stuck));
+            }
+        }
+        _ => {}
+    }
     if describe {
         trash::describe(root, batch, &label(finding));
     }
@@ -777,6 +820,7 @@ pub fn fix_in(root: &Path, finding: &Finding, batch: &str, describe: bool) -> Re
             let tidied = crate::tidy::tidy(root, &folders[0], &batch)?;
             fixed.retagged = tidied.retagged;
             fixed.moved += tidied.moved_out;
+            fixed.stuck = tidied.left;
             Ok(fixed)
         }),
         Kind::DuplicateAlbum => folders[1..]
@@ -788,14 +832,23 @@ pub fn fix_in(root: &Path, finding: &Finding, batch: &str, describe: bool) -> Re
             moved: tidied.moved_out,
             retagged: tidied.retagged,
             batch: batch.clone(),
+            stuck: tidied.left,
             ..Fixed::default()
         }),
     };
     let fixed = fixed.map_err(FixError::from)?;
-    // A merge that left it as several albums didn't work: said so, not shown as done.
+    // A merge that left it as several albums didn't work: said so, not shown as done. A track of another album with
+    // nowhere to go is its own album, and stays found as a stray.
     if finding.kind == Kind::SplitAlbum {
-        crate::album_tags::check_one_album(root, &folders[0])
-            .map_err(|still| FixError::Io(io::Error::other(format!("{still} after the fix"))))?;
+        let stuck: Vec<PathBuf> = fixed.stuck.iter().map(|s| root.join(s)).collect();
+        let albums = crate::album_tags::albums_in(&folders[0])
+            .into_values()
+            .filter(|files| !files.iter().all(|f| stuck.contains(f)))
+            .count();
+        if albums > 1 {
+            let still = format!("{} would show as {albums} albums in Navidrome", relative(root, &folders[0]));
+            return Err(FixError::Io(io::Error::other(format!("{still} after the fix"))));
+        }
     }
     Ok(fixed)
 }

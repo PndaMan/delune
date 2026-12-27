@@ -551,7 +551,7 @@ async fn fill_pass(app: &AppState) -> Ran {
         let root = root.clone();
         let outcome = run_job(app, plan, move |progress| async move {
             let app = progress.app_state();
-            crate::tag_fixer::apply(&app, root, proposal, label, "delune").await
+            crate::tag_fixer::apply(&progress, &app, root, proposal, label, "delune").await
         })
         .await;
         match outcome {
