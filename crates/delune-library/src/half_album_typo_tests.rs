@@ -715,3 +715,51 @@ fn the_folders_spelling_is_never_respelt_to_a_misspelling() {
     }
     report(&failures, variants.len());
 }
+
+/// Album names that differ only in case. In a folder named for the album, the track
+/// spelling the folder's name exactly gives the spelling, and no such track changes.
+/// With nothing in the folder's name to go by, the most tracks win; on a tie, mixed or
+/// title case over all lower or all upper.
+#[test]
+fn case_only_differences_follow_the_folder_then_the_most_tracks() {
+    // (folder named for it, the spellings in track order, what it ends as)
+    let cases: [(bool, &[&str], &str); 9] = [
+        (true, &["glass orchard", "glass orchard", "Glass Orchard", "Glass Orchard"], "Glass Orchard"),
+        (
+            true,
+            &["glass orchard", "glass orchard", "glass orchard", "glass orchard", "glass orchard", "Glass Orchard"],
+            "Glass Orchard",
+        ),
+        (
+            true,
+            &["Glass Orchard", "glass orchard", "glass orchard", "glass orchard", "glass orchard", "glass orchard"],
+            "Glass Orchard",
+        ),
+        (true, &["GLASS ORCHARD", "GLASS ORCHARD", "GLASS ORCHARD", "Glass Orchard", "Glass Orchard"], "Glass Orchard"),
+        (true, &["Glass orchard", "Glass orchard", "Glass orchard", "Glass Orchard"], "Glass Orchard"),
+        (false, &["glass orchard", "glass orchard", "Glass Orchard", "Glass Orchard"], "Glass Orchard"),
+        (false, &["GLASS ORCHARD", "Glass Orchard"], "Glass Orchard"),
+        (
+            false,
+            &["glass orchard", "glass orchard", "glass orchard", "Glass Orchard", "Glass Orchard"],
+            "glass orchard",
+        ),
+        (
+            false,
+            &["Glass Orchard", "Glass Orchard", "GLASS ORCHARD", "GLASS ORCHARD", "GLASS ORCHARD"],
+            "GLASS ORCHARD",
+        ),
+    ];
+    let mut failures = Vec::new();
+    for (named, spellings, want) in cases {
+        let tmp = TempDir::new().unwrap();
+        let dir = if named { folder(tmp.path(), "Glass Orchard") } else { tmp.path().join(ARTIST).join("Unsorted") };
+        for (n, album) in (1..).zip(spellings) {
+            raw(&dir, n, album, YEAR, &[]);
+        }
+        if let Err(e) = ends_as(tmp.path(), want) {
+            failures.push(format!("named {named}, {spellings:?}: {e}"));
+        }
+    }
+    report(&failures, cases.len());
+}

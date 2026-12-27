@@ -1079,3 +1079,128 @@ fn two_whole_editions_stay_two() {
     }
     report(&failures, count);
 }
+
+/// Every change the fixes made, undone newest first, as Recent changes would.
+fn undo_everything(root: &Path) {
+    for batch in trash::batches(root) {
+        crate::tidy::undo(root, &batch.id).unwrap();
+    }
+}
+
+/// Each track's place and album name, for telling Undo put everything back.
+fn snapshot(root: &Path) -> Vec<(PathBuf, Option<String>)> {
+    library(root)
+        .into_iter()
+        .map(|p| {
+            let album =
+                album_tags::read(&p).ok().and_then(|r| r.values.get(&album_tags::Field::Album)?.first().cloned());
+            (p.strip_prefix(root).unwrap().to_path_buf(), album)
+        })
+        .collect()
+}
+
+/// Half an album imported as delune would, then the rest from an untargeted search
+/// (a Soulseek search, not aimed at the album) whose copy spells the album another way.
+/// The import puts it in a folder of its own; Fix all, or Fix in Split albums where it
+/// asks, makes it one album under the spelling most of its tracks have (the first
+/// half's on a tie), and Undo puts it back.
+#[test]
+fn half_and_the_rest_spelt_another_way() {
+    let mut failures = Vec::new();
+    let mut cases = 0;
+    let numbers = [Numbers::Tagged, Numbers::FromOne];
+    for spelt in ["Glass Orchrd", "Glass Orhcard", "Glass Orchardd", "Glass Ochard", "glass orchrd"] {
+        for (rest_name, first, later) in rests() {
+            for &rest_numbers in &numbers {
+                cases += 1;
+                let half = Copy::first();
+                let rest = Copy { album: spelt.into(), numbers: rest_numbers, ..Copy::first() };
+                let root = tempfile::tempdir().unwrap();
+                let staging = tempfile::tempdir().unwrap();
+                let result = (|| -> Result<(), String> {
+                    let root = root.path();
+                    first_half(root, staging.path(), &half, &first);
+                    let staged = rest.stage(&staging.path().join("rest"), &later);
+                    import(root, &staged, &ReleaseContext { source: "Soulseek".into(), ..ReleaseContext::default() })?;
+                    let folders: BTreeSet<PathBuf> =
+                        library(root).iter().filter_map(|p| p.parent().map(Path::to_path_buf)).collect();
+                    if folders.len() != 2 {
+                        return Err(format!("imported into {} folders", folders.len()));
+                    }
+                    let before = snapshot(root);
+                    fix_all(root)?;
+                    if outcome(root).albums.len() > 1 && press(root)? == 0 {
+                        return Err(format!("two albums, and nothing to press: {:?}", outcome(root)));
+                    }
+                    one_album(root, &first, &later)?;
+                    let names: BTreeSet<Option<String>> = snapshot(root).into_iter().map(|(_, a)| a).collect();
+                    // The spelling most tracks have; on a tie, the half that was there first.
+                    let want = if later.len() > first.len() { spelt } else { ALBUM };
+                    if names != BTreeSet::from([Some(want.to_owned())]) {
+                        return Err(format!("ends as {names:?}"));
+                    }
+                    undo_everything(root);
+                    if snapshot(root) != before {
+                        return Err("Undo didn't put it back".into());
+                    }
+                    Ok(())
+                })();
+                if let Err(e) = result {
+                    failures.push(format!("{spelt:?}, {rest_name}, {rest_numbers:?}: {e}"));
+                }
+            }
+        }
+    }
+    report(&failures, cases);
+}
+
+/// The same flow with another album that's only a letter or a number away: it stays
+/// two albums, and Split albums doesn't offer to make it one.
+#[test]
+fn half_and_another_album_a_letter_away_stay_two() {
+    let mut failures = Vec::new();
+    let pairs: [(&str, &str, Option<&str>, Option<&str>); 9] = [
+        ("Glass Orchard Vol. 1", "Glass Orchard Vol. 2", None, None),
+        ("Glass Orchard Vol. 2", "Glass Orchard Vol. 3", None, None),
+        ("Glass Orchard I", "Glass Orchard II", None, None),
+        ("Glass Orchard II", "Glass Orchard III", None, None),
+        ("Glass Orchard Part 1", "Glass Orchard Part 2", None, None),
+        ("Night Life", "Night Lite", None, None),
+        ("Hollow Man", "Hollow Men", None, None),
+        ("Glass Orchard", "Glass Orchrd", Some("2003"), None),
+        ("Glass Orchard", "Glass Orchrd", None, Some("Kite Union")),
+    ];
+    for (album, other, year, artist) in pairs {
+        let half = Copy { album: album.into(), ..Copy::first() };
+        let mut rest = Copy { album: other.into(), ..Copy::first() };
+        if let Some(y) = year {
+            (rest.year, rest.date) = (Some(y.into()), Some(y.into()));
+        }
+        if let Some(a) = artist {
+            (rest.album_artist, rest.artist) = (Some(a.into()), a.into());
+        }
+        let root = tempfile::tempdir().unwrap();
+        let staging = tempfile::tempdir().unwrap();
+        let result = (|| -> Result<(), String> {
+            let root = root.path();
+            let (first, later): (Vec<usize>, Vec<usize>) = ((0..6).collect(), (6..12).collect());
+            first_half(root, staging.path(), &half, &first);
+            let staged = rest.stage(&staging.path().join("rest"), &later);
+            import(root, &staged, &ReleaseContext { source: "Soulseek".into(), ..ReleaseContext::default() })?;
+            fix_all(root)?;
+            let after = outcome(root);
+            if after.albums.len() != 2 {
+                return Err(format!("{} albums", after.albums.len()));
+            }
+            let offered: Vec<_> = splits::scan(root).findings.into_iter().map(|f| f.folders).collect();
+            if !offered.is_empty() {
+                return Err(format!("Split albums offers {offered:?}"));
+            }
+            Ok(())
+        })();
+        if let Err(e) = result {
+            failures.push(format!("{album:?} and {other:?}: {e}"));
+        }
+    }
+    report(&failures, pairs.len());
+}
