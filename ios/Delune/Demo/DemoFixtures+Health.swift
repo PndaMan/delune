@@ -171,8 +171,22 @@ extension DemoFixtures {
         let folders = #"{"id":"punisher","artist":"Phoebe Bridgers","album":"Punisher","folders":["Phoebe Bridgers/Punisher (2020)","Phoebe Bridgers/Punisher [Disc 2]"],"tracks":11,"pieces":2,"differs":[],"blocked":null,"changes":[],"kind":"folders"}"#
         // Guests in the artist and no album artist: nothing here makes it one album.
         let guests = #"{"id":"donda","artist":"Kanye West","album":"Donda","folders":["Kanye West/Donda (2021)"],"tracks":27,"pieces":14,"differs":[],"blocked":"no-album-artist","changes":[]}"#
-        // Only on its own screen: Library's light says three.
-        let findings = [first, folders, second] + (DemoMode.screen == .librarySplitGuests ? [guests] : [])
+        // Spelt two ways with nothing to tell which: no fix of its own, one per name.
+        let orchard = "Kite Union/1998 - Glass Orchard", orchrd = "Kite Union/1998 - Glass Orchrd"
+        let retag = { (folder: String, numbers: ClosedRange<Int>, from: String, to: String) in
+            numbers.map { #"{"file":"\#(folder)/\#(String(format: "%02d", $0)).flac","changes":[{"tag":"album","from":["\#(from)"],"to":["\#(to)"]}]}"# }
+                .joined(separator: ",")
+        }
+        let keepRight = #"{"spelling":"Glass Orchard","into":"\#(orchard)","changes":[\#(retag(orchrd, 7...11, "Glass Orchrd", "Glass Orchard"))]}"#
+        let keepTypo = #"{"spelling":"Glass Orchrd","into":"\#(orchrd)","changes":[\#(retag(orchard, 1...6, "Glass Orchard", "Glass Orchrd"))]}"#
+        let spelt = #"{"id":"glass-orchard","artist":"Kite Union","album":"Glass Orchard","folders":["\#(orchard)","\#(orchrd)"],"tracks":11,"pieces":2,"differs":["album"],"blocked":null,"changes":[],"into":null,"asks":true,"spellings":["Glass Orchard","Glass Orchrd"],"plans":[\#(keepRight),\#(keepTypo)]}"#
+        // Only on their own screens: Library's light says three.
+        let own: [String] = switch DemoMode.screen {
+        case .librarySplitGuests: [guests]
+        case .librarySplitSpelt, .librarySplitSpeltPicked: [spelt]
+        default: []
+        }
+        let findings = [first, folders, second] + own
         return #"{"albums":412,"tracks":5120,"findings":[\#(findings.joined(separator: ","))],"checking":false,"checked_at":1765900000}"#
     }
 

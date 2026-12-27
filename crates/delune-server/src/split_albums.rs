@@ -16,7 +16,7 @@ use axum::{
 };
 use delune_core::api::{
     AlbumTag, ApiError, FixAllRequest, LibraryJob, LibraryJobKind, LibrarySplits, SplitBlocked, SplitFileChange,
-    SplitFinding, SplitFixRequest, SplitKind, SplitTagChange,
+    SplitFinding, SplitFixRequest, SplitKind, SplitPlan, SplitTagChange,
 };
 use delune_library::album_tags::Field;
 use delune_library::{health, splits};
@@ -67,24 +67,32 @@ fn shown(f: &splits::Finding) -> SplitFinding {
             splits::Blocked::TooBig => SplitBlocked::TooBig,
             splits::Blocked::NoAlbumArtist => SplitBlocked::NoAlbumArtist,
         }),
-        changes: f
-            .changes
-            .iter()
-            .map(|c| SplitFileChange {
-                file: c.file.clone(),
-                changes: c
-                    .changes
-                    .iter()
-                    .map(|t| SplitTagChange { tag: tag(t.field), from: t.from.clone(), to: t.to.clone() })
-                    .collect(),
-            })
-            .collect(),
+        changes: changes(&f.changes),
         kind: SplitKind::Tags,
         into: f.into.clone(),
         extra: f.extra.clone(),
         asks: f.asks,
         spellings: f.spellings.clone(),
+        plans: f
+            .plans
+            .iter()
+            .map(|p| SplitPlan { spelling: p.spelling.clone(), into: p.into.clone(), changes: changes(&p.changes) })
+            .collect(),
     }
+}
+
+fn changes(changes: &[splits::FileChange]) -> Vec<SplitFileChange> {
+    changes
+        .iter()
+        .map(|c| SplitFileChange {
+            file: c.file.clone(),
+            changes: c
+                .changes
+                .iter()
+                .map(|t| SplitTagChange { tag: tag(t.field), from: t.from.clone(), to: t.to.clone() })
+                .collect(),
+        })
+        .collect()
 }
 
 /// A folder split or mixed album from the library check, as a split album: the same
@@ -115,6 +123,7 @@ fn from_health(root: &std::path::Path, f: &health::Finding) -> SplitFinding {
         extra: Vec::new(),
         asks: false,
         spellings: Vec::new(),
+        plans: Vec::new(),
     }
 }
 

@@ -92,7 +92,7 @@ import Testing
         let folder = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appending(path: "Fixtures")
         let splits = try APIClient.decoder.decode(
             LibrarySplits.self, from: Data(contentsOf: folder.appending(path: "library-splits.json")))
-        let found = try #require(splits.findings.first)
+        let found = try #require(splits.findings.first { $0.spellings.isEmpty })
         #expect(album(found.albumRoute)?.title == "Wish You Were Here 50 [Explicit]")
         let storage = try APIClient.decoder.decode(
             LibraryStorage.self, from: Data(contentsOf: folder.appending(path: "library-storage.json")))

@@ -3735,9 +3735,23 @@ pub struct SplitFinding {
     #[serde(default)]
     pub asks: bool,
     /// Spelt two ways with nothing to tell which is right: the fix keeps the name
-    /// picked from these.
+    /// picked from these. `changes` and `into` stay empty; `plans` holds each name's fix.
     #[serde(default)]
     pub spellings: Vec<String>,
+    /// With `spellings`, what the fix does for each, in their order.
+    #[serde(default)]
+    pub plans: Vec<SplitPlan>,
+}
+
+/// What a fix of an album spelt two ways does when it keeps `spelling`: exactly this.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct SplitPlan {
+    pub spelling: String,
+    /// The folder every track ends up in.
+    pub into: Option<String>,
+    pub changes: Vec<SplitFileChange>,
 }
 
 /// Why an album shows as several in Navidrome.

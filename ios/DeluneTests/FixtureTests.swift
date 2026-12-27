@@ -56,11 +56,17 @@ import Testing
 
     @Test func splitAlbumsRead() throws {
         let splits = try decode(LibrarySplits.self, "library-splits.json")
-        let found = try #require(splits.findings.first)
-        #expect(found.album == "Wish You Were Here 50 [Explicit]")
+        let found = try #require(splits.findings.first { $0.album == "Wish You Were Here 50 [Explicit]" })
         #expect(found.pieces == 3)
         #expect(found.differs.contains(.releaseId))
         #expect(!found.changes.isEmpty)
+        #expect(found.spellings.isEmpty)
+        // Spelt two ways: no fix of its own shown, one per name.
+        let spelt = try #require(splits.findings.first { !$0.spellings.isEmpty })
+        #expect(spelt.spellings.count == 2)
+        #expect(spelt.changes.isEmpty)
+        #expect(spelt.plans.map(\.spelling) == spelt.spellings)
+        #expect(spelt.plans.allSatisfy { $0.into != nil && !$0.changes.isEmpty })
     }
 
     @Test func storageReads() throws {

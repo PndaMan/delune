@@ -88,16 +88,19 @@ pub struct Finding {
     /// The spelling someone picked, of `spellings`.
     #[serde(default)]
     pub keep: Option<String>,
-    /// Not yet: the tests ahead of the fix need it to build.
+    /// With `spellings`, the fix each would make, in their order; `changes` and `into`
+    /// stay empty until one is picked, so nothing previews a guess.
     #[serde(default)]
     pub plans: Vec<Plan>,
 }
 
-/// Not yet: the tests ahead of the fix need it to build.
+/// What a fix of an album spelt two ways does when it keeps `spelling`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Plan {
     pub spelling: String,
+    /// The folder every track ends up in.
     pub into: Option<String>,
+    /// Only tracks that change, only tags that change.
     pub changes: Vec<FileChange>,
 }
 
@@ -285,6 +288,20 @@ fn decided(tracks: &[(PathBuf, Read)], known: &Known) -> bool {
         || tracks.iter().filter_map(|(p, _)| p.parent()).all(|f| known.contains_key(f))
 }
 
+/// For one album spelt two ways with nothing to show which is its name, each spelling's
+/// own fix, the spellings in order.
+fn plans(root: &Path, tracks: &[(PathBuf, Read)], known: &Known) -> Vec<Plan> {
+    let spellings: BTreeSet<&str> = tracks.iter().filter_map(|(_, r)| first(&r.values, Field::Album)).collect();
+    spellings
+        .into_iter()
+        .filter_map(|spelling| {
+            let folder = tracks.iter().find(|(_, r)| first(&r.values, Field::Album) == Some(spelling))?.0.parent()?;
+            let planned = find_split(root, tracks, known, Some(folder))?;
+            Some(Plan { spelling: spelling.to_owned(), into: planned.into, changes: planned.changes })
+        })
+        .collect()
+}
+
 /// Work out one finding for these tracks, or `None` when they make one album.
 fn find_split(root: &Path, tracks: &[(PathBuf, Read)], known: &Known, into: Option<&Path>) -> Option<Finding> {
     let keys: BTreeSet<String> = tracks.iter().map(|(_, r)| album_tags::navidrome_key(r)).collect();
@@ -298,14 +315,8 @@ fn find_split(root: &Path, tracks: &[(PathBuf, Read)], known: &Known, into: Opti
     let (target, spelt) = target_of(tracks, known, into);
     let target = album_tags::normalise(target);
     // Nothing shows which spelling is the album's: whoever fixes it picks.
-    let spellings: Vec<String> = match &spelt {
-        Some(_) if into.is_none() && !decided(tracks, known) => tracks
-            .iter()
-            .filter_map(|(_, r)| first(&r.values, Field::Album))
-            .map(str::to_owned)
-            .collect::<BTreeSet<_>>()
-            .into_iter()
-            .collect(),
+    let plans = match &spelt {
+        Some(_) if into.is_none() && !decided(tracks, known) => plans(root, tracks, known),
         _ => Vec::new(),
     };
     let mut differs = BTreeSet::new();
@@ -367,6 +378,12 @@ fn find_split(root: &Path, tracks: &[(PathBuf, Read)], known: &Known, into: Opti
     let pieces = keys.len();
     let extra: Vec<String> = extras.iter().map(|p| relative(root, p)).collect();
     let asks = several && releases(tracks, false, known).len() > 1;
+    let spellings: Vec<String> = plans.iter().map(|p| p.spelling.clone()).collect();
+    // None shown before a name is picked.
+    let (album, changes, into) = match spellings.first() {
+        Some(name) => (name.clone(), Vec::new(), None),
+        None => (first(&target, Field::Album).unwrap_or_default().to_owned(), changes, into),
+    };
     Some(Finding {
         id: fingerprint(&paths),
         key: format!("split:{}", sorted.join("\u{1f}")),
@@ -374,7 +391,7 @@ fn find_split(root: &Path, tracks: &[(PathBuf, Read)], known: &Known, into: Opti
             .map(str::to_owned)
             .or_else(|| tracks.iter().find_map(|(_, r)| r.artist.clone()))
             .unwrap_or_default(),
-        album: first(&target, Field::Album).unwrap_or_default().to_owned(),
+        album,
         folders,
         files: tracks.iter().map(|(p, _)| relative(root, p)).collect(),
         pieces,
@@ -386,7 +403,7 @@ fn find_split(root: &Path, tracks: &[(PathBuf, Read)], known: &Known, into: Opti
         asks,
         spellings,
         keep: None,
-        plans: Vec::new(),
+        plans,
     })
 }
 
@@ -454,13 +471,20 @@ enum Years {
 }
 
 /// For two pieces spelt two ways: sure they're one album when their songs show it (a few
-/// songs in common, each with its own) or their numbers fill one tracklist; maybe, when
-/// nothing shows they aren't.
-fn typo_fill(a: &Piece, b: &Piece) -> crate::merge::Fill {
+/// songs in common, each with its own) or their numbers fill one tracklist, the one its
+/// track total names or, with delune's record of both (`recorded`), 1 to the last with no
+/// gap and no place twice; maybe, when nothing shows they aren't.
+fn typo_fill(a: &Piece, b: &Piece, recorded: bool) -> crate::merge::Fill {
     use crate::merge::Fill;
     match a.songs.fills_in(&b.songs) {
         Fill::No => Fill::No,
-        Fill::Yes if !a.songs.titles.is_disjoint(&b.songs.titles) || a.songs.one_tracklist(&b.songs) => Fill::Yes,
+        Fill::Yes
+            if !a.songs.titles.is_disjoint(&b.songs.titles)
+                || a.songs.one_tracklist(&b.songs)
+                || (recorded && a.songs.numbered_through(&b.songs)) =>
+        {
+            Fill::Yes
+        }
         _ => Fill::Unsure,
     }
 }
@@ -502,9 +526,9 @@ fn join_spelt(pieces: &[(usize, Piece)], groups: &mut Groups, passes: &[bool], k
                 let Some(years) = typo_apart(&pa, &pb) else { continue };
                 // Sure only when something shows which spelling is the album's: a
                 // release id on one side, or delune's record of which came first.
-                let decided = pa.songs.releases.is_empty() != pb.songs.releases.is_empty()
-                    || pa.folders.iter().chain(&pb.folders).all(|f| known.contains_key(f));
-                match typo_fill(&pa, &pb) {
+                let recorded = pa.folders.iter().chain(&pb.folders).all(|f| known.contains_key(f));
+                let decided = pa.songs.releases.is_empty() != pb.songs.releases.is_empty() || recorded;
+                match typo_fill(&pa, &pb, recorded) {
                     crate::merge::Fill::Yes if years == Years::Same && decided => groups.join(ra, rb),
                     crate::merge::Fill::Yes | crate::merge::Fill::Unsure if unsure => groups.join(ra, rb),
                     _ => {}
@@ -858,23 +882,22 @@ pub fn apply_in(root: &Path, finding: &Finding, batch: &str, describe: bool) -> 
         .collect::<Result<_, _>>()?;
     // Into the folder the finding named (what showed which spelling it takes was judged
     // when it was found), or for one whose name someone picks, that spelling's folder.
-    let into = if finding.spellings.is_empty() {
-        finding.into.as_ref().map(|f| root.join(f))
+    // For one whose name someone picks, exactly the plan shown for that name.
+    let (shown_changes, shown_into) = if finding.spellings.is_empty() {
+        (&finding.changes, &finding.into)
     } else {
         let keep = finding.keep.as_ref().filter(|k| finding.spellings.contains(k)).ok_or(ApplyError::Choose)?;
-        let folder = tracks
-            .iter()
-            .find(|(_, r)| first(&r.values, Field::Album) == Some(keep.as_str()))
-            .and_then(|(p, _)| p.parent())
-            .ok_or(ApplyError::Changed)?;
-        Some(folder.to_path_buf())
+        let plan = finding.plans.iter().find(|p| p.spelling == *keep).ok_or(ApplyError::Changed)?;
+        (&plan.changes, &plan.into)
     };
-    // The same reads give the same fix: the one that was shown (or, with a name picked,
-    // the one that name makes; the tracks are as they were, by the fingerprint).
+    if !shown_into.iter().all(|f| crate::trash::is_safe(f)) {
+        return Err(ApplyError::Changed);
+    }
+    let into = shown_into.as_ref().map(|f| root.join(f));
+    // The same reads give the same fix: the one that was shown (the tracks are as they
+    // were, by the fingerprint).
     let again = find_split(root, &tracks, &Known::new(), into.as_deref()).ok_or(ApplyError::Changed)?;
-    let differs = (finding.spellings.is_empty() && (again.changes != finding.changes || again.into != finding.into))
-        || again.extra != finding.extra;
-    if differs {
+    if again.changes != *shown_changes || again.into != *shown_into || again.extra != finding.extra {
         return Err(ApplyError::Changed);
     }
     let (target, _) = target_of(&tracks, &Known::new(), into.as_deref());

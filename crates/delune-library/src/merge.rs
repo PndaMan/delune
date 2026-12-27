@@ -470,6 +470,22 @@ impl Songs {
             })
     }
 
+    /// Whether the two number one tracklist with no track total to go by: every track
+    /// numbered, no place taken twice, and on each disc together they're 1 to its last
+    /// number, with no gap.
+    pub(crate) fn numbered_through(&self, other: &Self) -> bool {
+        let gaps = self.unnumbered + other.unnumbered + self.doubled + other.doubled;
+        if gaps > 0 || self.places.is_empty() || other.places.is_empty() || !self.places.is_disjoint(&other.places) {
+            return false;
+        }
+        let all: std::collections::BTreeSet<(u32, u32)> = self.places.union(&other.places).copied().collect();
+        let discs: std::collections::BTreeSet<u32> = all.iter().map(|(d, _)| *d).collect();
+        discs.into_iter().all(|disc| {
+            let numbers: Vec<u32> = all.iter().filter(|(d, _)| *d == disc).map(|(_, n)| *n).collect();
+            numbers.iter().zip(1..).all(|(n, want)| *n == want)
+        })
+    }
+
     /// Whether `other` fills in the album this holds, so they're pieces of one album:
     ///
     /// - no song in common, and both name one release (see `same_release`) or fit one

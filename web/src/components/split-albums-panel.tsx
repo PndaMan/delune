@@ -7,7 +7,7 @@ import { AlbumLink, CheckFailed, CheckingLine, StaleCheck } from "@/components/l
 import { Button } from "@/components/ui/button"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
 import { ApiError, errorText, toApiError } from "@/lib/api"
-import type { AlbumTag, LibraryJob, LibrarySplits, SplitFinding } from "@/lib/api.generated"
+import type { AlbumTag, LibraryJob, LibrarySplits, SplitFileChange, SplitFinding, SplitPlan } from "@/lib/api.generated"
 import { runJob } from "@/lib/library-jobs"
 import { useArtwork } from "@/lib/artwork"
 import { plural } from "@/lib/format"
@@ -262,9 +262,12 @@ function SplitRow({
               {fixing ? "Fixing" : "Fix"}
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end">
-              {finding.spellings.map((name) => (
-                <DropdownMenuItem key={name} onClick={() => onFix(name)}>
-                  {name}
+              {finding.plans.map((plan) => (
+                <DropdownMenuItem key={plan.spelling} onClick={() => onFix(plan.spelling)}>
+                  <span className="min-w-0">
+                    <span className="block truncate">{plan.spelling}</span>
+                    <span className="block truncate type-footnote text-muted-foreground">{planLine(plan)}</span>
+                  </span>
                 </DropdownMenuItem>
               ))}
             </DropdownMenuContent>
@@ -274,7 +277,7 @@ function SplitRow({
       {failed && <p className="mt-2 type-footnote text-destructive">{failed}</p>}
       {finding.blocked && <p className="mt-2 type-footnote text-muted-foreground">{BLOCKED[finding.blocked]}</p>}
       {finding.asks && !finding.blocked && (
-        <p className="mt-2 type-footnote text-muted-foreground">Maybe two albums of one name</p>
+        <p className="mt-2 type-footnote text-muted-foreground">{askLine(finding)}</p>
       )}
       {open && finding.kind !== "tags" && (
         <ul className="mt-3 space-y-0.5 type-footnote">
@@ -290,17 +293,53 @@ function SplitRow({
           ))}
         </ul>
       )}
-      {open && finding.kind === "tags" && (finding.into || finding.extra.length > 0) && (
+      {open && finding.kind === "tags" && finding.spellings.length === 0 && (
+        <Plan into={finding.into} extra={finding.extra} changes={finding.changes} />
+      )}
+      {open && finding.kind === "tags" && finding.spellings.length > 0 && <SpeltPlans finding={finding} />}
+    </li>
+  )
+}
+
+/** Why a finding waits for someone to press Fix. */
+export const askLine = (finding: SplitFinding) =>
+  finding.spellings.length > 0 ? "Spelt two ways" : "Maybe two albums of one name"
+
+/** What one name's fix does, in a line: how many tracks it retags, and where they all go. */
+const planLine = (plan: SplitPlan) =>
+  [plan.changes.length ? `Retags ${plural(plan.changes.length, "track")}` : null, plan.into?.split("/").at(-1)]
+    .filter(Boolean)
+    .join(", into ")
+
+/** An album spelt two ways: no fix of its own, each name's exactly as picking it does it. */
+export function SpeltPlans({ finding }: { finding: SplitFinding }) {
+  return (
+    <div className="mt-3 space-y-4">
+      {finding.plans.map((plan) => (
+        <section key={plan.spelling} className="min-w-0">
+          <p className="truncate type-footnote font-medium">{plan.spelling}</p>
+          <Plan into={plan.into} extra={finding.extra} changes={plan.changes} />
+        </section>
+      ))}
+    </div>
+  )
+}
+
+/** A fix as its dry run: the folder it all goes into, worse copies to the trash, each track's tag changes. */
+function Plan({ into, extra, changes }: { into: string | null; extra: string[]; changes: SplitFileChange[] }) {
+  return (
+    <>
+      {(into || extra.length > 0) && (
         <ul className="mt-3 space-y-0.5 type-footnote">
-          {finding.into && (
+          {into && (
             <li className="flex min-w-0 gap-2">
               <span className="shrink-0 text-q-lossless">Into</span>
-              <span className="truncate text-muted-foreground" title={finding.into}>
-                {finding.into}
+              <span className="truncate text-muted-foreground" title={into}>
+                {into}
               </span>
             </li>
           )}
-          {finding.extra.map((file) => (
+          {extra.map((file) => (
             <li key={file} className="flex min-w-0 gap-2">
               <span className="shrink-0 text-muted-foreground">Trash</span>
               <span className="truncate text-muted-foreground" title={file}>
@@ -310,27 +349,25 @@ function SplitRow({
           ))}
         </ul>
       )}
-      {open && finding.kind === "tags" && (
-        <ul className="mt-3 space-y-3 type-footnote">
-          {finding.changes.map((file) => (
-            <li key={file.file} className="min-w-0">
-              <p className="truncate font-medium" title={file.file}>
-                {file.file.split("/").at(-1)}
-              </p>
-              <ul className="mt-0.5 space-y-0.5">
-                {file.changes.map((change) => (
-                  <li key={change.tag} className="flex min-w-0 flex-wrap gap-x-2">
-                    <span className="text-muted-foreground">{TAG_NAME[change.tag]}</span>
-                    <s className="truncate text-muted-foreground">{values(change.from)}</s>
-                    <ArrowRight className="mt-0.5 size-3.5 shrink-0 text-muted-foreground" />
-                    <span className="truncate text-q-lossless">{values(change.to)}</span>
-                  </li>
-                ))}
-              </ul>
-            </li>
-          ))}
-        </ul>
-      )}
-    </li>
+      <ul className="mt-3 space-y-3 type-footnote">
+        {changes.map((file) => (
+          <li key={file.file} className="min-w-0">
+            <p className="truncate font-medium" title={file.file}>
+              {file.file.split("/").at(-1)}
+            </p>
+            <ul className="mt-0.5 space-y-0.5">
+              {file.changes.map((change) => (
+                <li key={change.tag} className="flex min-w-0 flex-wrap gap-x-2">
+                  <span className="text-muted-foreground">{TAG_NAME[change.tag]}</span>
+                  <s className="truncate text-muted-foreground">{values(change.from)}</s>
+                  <ArrowRight className="mt-0.5 size-3.5 shrink-0 text-muted-foreground" />
+                  <span className="truncate text-q-lossless">{values(change.to)}</span>
+                </li>
+              ))}
+            </ul>
+          </li>
+        ))}
+      </ul>
+    </>
   )
 }

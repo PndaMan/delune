@@ -297,6 +297,13 @@ struct SplitFileChange: Decodable, Sendable, Equatable, Identifiable {
 
 /// Why an album shows as several: tags that disagree, folders, or one folder holding another
 /// album's tracks.
+/// What a fix of an album spelt two ways does when it keeps `spelling`: exactly this.
+struct SplitPlan: Decodable, Sendable, Equatable {
+    var spelling: String
+    var into: String?
+    @Lossy var changes: [SplitFileChange]
+}
+
 enum SplitKind: String, Decodable, Sendable {
     case tags, folders, mixed, unknown
     init(from decoder: any Decoder) throws {
@@ -319,10 +326,12 @@ struct SplitFinding: Decodable, Sendable, Equatable, Identifiable, Hashable {
     /// Maybe one album, maybe two of one name: fixed only when someone picks it.
     var asks = false
     /// Spelt two ways with nothing to tell which is right: Fix keeps the name picked from these.
+    /// `changes` stays empty; `plans` holds what each name's fix does.
     var spellings: [String] = []
+    @Lossy var plans: [SplitPlan]
 
     enum CodingKeys: String, CodingKey {
-        case id, artist, album, folders, tracks, pieces, differs, blocked, changes, kind, asks, spellings
+        case id, artist, album, folders, tracks, pieces, differs, blocked, changes, kind, asks, spellings, plans
     }
 
     init(from decoder: any Decoder) throws {
@@ -339,6 +348,7 @@ struct SplitFinding: Decodable, Sendable, Equatable, Identifiable, Hashable {
         kind = try c.decodeIfPresent(SplitKind.self, forKey: .kind) ?? .tags
         asks = try c.decodeIfPresent(Bool.self, forKey: .asks) ?? false
         spellings = try c.decodeIfPresent([String].self, forKey: .spellings) ?? []
+        _plans = try c.decodeIfPresent(Lossy<SplitPlan>.self, forKey: .plans) ?? Lossy(wrappedValue: [])
     }
 
     init(id: String, artist: String, album: String, folders: [String], tracks: Int, pieces: Int,
@@ -353,7 +363,11 @@ struct SplitFinding: Decodable, Sendable, Equatable, Identifiable, Hashable {
         self.blocked = blocked
         self._changes = Lossy(wrappedValue: changes)
         self.kind = kind
+        self._plans = Lossy(wrappedValue: [])
     }
+
+    /// What picking `spelling` does.
+    func plan(_ spelling: String?) -> SplitPlan? { plans.first { $0.spelling == spelling } }
 
     static func == (a: Self, b: Self) -> Bool { a.id == b.id }
     func hash(into hasher: inout Hasher) { hasher.combine(id) }
