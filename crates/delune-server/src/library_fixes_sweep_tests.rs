@@ -741,7 +741,7 @@ async fn fix_all_merges_around_a_stray(in_moving: bool) {
     let scan = delune_library::health::scan(&world.library);
     let split = scan.findings.into_iter().find(|f| f.kind == delune_library::health::Kind::SplitAlbum).unwrap();
     let year = crate::tag_fixer::Proposal::year_for(&world.library, &kept, "2021");
-    let (_, ended) = begin(&world, move |progress| async move {
+    let (_, ended) = begin(&world.app, move |progress| async move {
         let root = progress.app_state().library.library_dir.clone().unwrap();
         let tags = year.into_iter().collect();
         crate::library_checks::fix_all_of(&progress, &root, Some(crate::library_jobs::Item::Health(split)), tags).await
@@ -764,8 +764,8 @@ fn admin() -> crate::accounts::CurrentUser {
     }
 }
 
-fn begin<F, Fut>(
-    world: &World,
+pub(crate) fn begin<F, Fut>(
+    app: &AppState,
     work: F,
 ) -> (delune_core::api::LibraryJob, tokio::sync::oneshot::Receiver<crate::library_jobs::Outcome>)
 where
@@ -778,12 +778,12 @@ where
         label: "A test".to_owned(),
         items: Vec::new(),
     };
-    crate::library_jobs::begin_watched(&world.app, &admin(), plan, work)
+    crate::library_jobs::begin_watched(app, &admin(), plan, work)
 }
 
 /// Run `slow` with its first write stuck past the job's limit: it fails, out of time, and the next job's write waits
 /// until the stuck one is done.
-async fn held_past_the_limit(world: &World, slow: impl Future<Output = String>) {
+pub(crate) async fn held_past_the_limit(app: &AppState, library: &Path, slow: impl Future<Output = String>) {
     use std::sync::Mutex;
     use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
     let log = Arc::new(Mutex::new(Vec::<&str>::new()));
@@ -791,7 +791,7 @@ async fn held_past_the_limit(world: &World, slow: impl Future<Output = String>) 
     let (released, calls) = (Arc::new(Mutex::new(released)), Arc::new(AtomicUsize::new(0)));
     let writes = log.clone();
     crate::library_jobs::test_hooks::on_write(
-        &world.library,
+        library,
         Arc::new(move || {
             if calls.fetch_add(1, SeqCst) == 0 {
                 writes.lock().unwrap().push("slow starts");
@@ -802,11 +802,11 @@ async fn held_past_the_limit(world: &World, slow: impl Future<Output = String>) 
             }
         }),
     );
-    world.app.library_health.jobs.set_limit(std::time::Duration::from_millis(300));
+    app.library_health.jobs.set_limit(std::time::Duration::from_millis(300));
     assert_eq!(slow.await, "The fix took too long.");
-    world.app.library_health.jobs.set_limit(std::time::Duration::ZERO);
-    let root = world.library.clone();
-    let (_, mut next) = begin(world, move |_| async move {
+    app.library_health.jobs.set_limit(std::time::Duration::ZERO);
+    let root = library.to_path_buf();
+    let (_, mut next) = begin(app, move |_| async move {
         let _ = tokio::task::spawn_blocking(move || crate::library_jobs::writing(&root)).await;
         Ok(crate::library_jobs::Done::default())
     });
@@ -829,7 +829,7 @@ async fn a_library_fix_past_its_limit_holds_the_library_until_its_write_is_done(
     let world = world();
     make(&world.library, Scenario::DuplicateTracks, "Pale Orchard");
     let id = findings(&world.fresh().await)[0]["id"].clone();
-    held_past_the_limit(&world, async {
+    held_past_the_limit(&world.app, &world.library, async {
         let (_, started) =
             world.call("POST", "/api/v1/library/health/fix", &world.admin, Some(json!({ "id": id }))).await;
         error_of(&world, &world.admin, &started).await
@@ -844,7 +844,7 @@ async fn an_undo_past_its_limit_holds_the_library_until_its_write_is_done() {
     let id = findings(&world.fresh().await)[0]["id"].clone();
     let (_, started) = world.call("POST", "/api/v1/library/health/fix", &world.admin, Some(json!({ "id": id }))).await;
     let batch = world.ended(&world.admin, &started).await["batch"].as_str().unwrap().to_owned();
-    held_past_the_limit(&world, async {
+    held_past_the_limit(&world.app, &world.library, async {
         let (_, started) =
             world.call("POST", &format!("/api/v1/library/trash/{batch}/restore"), &world.admin, None).await;
         error_of(&world, &world.admin, &started).await
@@ -874,8 +874,8 @@ async fn a_tags_fix_past_its_limit_holds_the_library_until_its_write_is_done() {
     let world = world();
     let folder = yearless(&world.library);
     let proposal = crate::tag_fixer::Proposal::year_for(&world.library, &folder, "2021").expect("a year to fill in");
-    held_past_the_limit(&world, async {
-        let (_, ended) = begin(&world, move |progress| async move {
+    held_past_the_limit(&world.app, &world.library, async {
+        let (_, ended) = begin(&world.app, move |progress| async move {
             let (app, root) = (progress.app_state(), progress.app_state().library.library_dir.clone().unwrap());
             crate::tag_fixer::apply(&progress, &app, root, proposal, "A year".to_owned(), "test").await
         });
@@ -889,8 +889,8 @@ async fn fix_all_past_its_limit_holds_the_library_until_its_tidy_is_done() {
     let world = world();
     make(&world.library, Scenario::DuplicateTracks, "Pale Orchard");
     let finding = delune_library::health::scan(&world.library).findings.remove(0);
-    held_past_the_limit(&world, async {
-        let (_, ended) = begin(&world, move |progress| async move {
+    held_past_the_limit(&world.app, &world.library, async {
+        let (_, ended) = begin(&world.app, move |progress| async move {
             let root = progress.app_state().library.library_dir.clone().unwrap();
             let item = Some(crate::library_jobs::Item::Health(finding));
             crate::library_checks::fix_all_of(&progress, &root, item, Vec::new()).await
@@ -905,8 +905,8 @@ async fn fix_all_past_its_limit_holds_the_library_until_its_tags_are_done() {
     let world = world();
     let folder = yearless(&world.library);
     let proposal = crate::tag_fixer::Proposal::year_for(&world.library, &folder, "2021").expect("a year to fill in");
-    held_past_the_limit(&world, async {
-        let (_, ended) = begin(&world, move |progress| async move {
+    held_past_the_limit(&world.app, &world.library, async {
+        let (_, ended) = begin(&world.app, move |progress| async move {
             let root = progress.app_state().library.library_dir.clone().unwrap();
             crate::library_checks::fix_all_of(&progress, &root, None, vec![proposal]).await
         });

@@ -1045,3 +1045,4 @@ fn tags_and_covers_fixes() {
 fn a_large_album_gets_its_tags_fixed_whole() {
     tag_case(TagCase::Everything, NAMES[3], 120, TagMode::Undo).unwrap();
 }
+

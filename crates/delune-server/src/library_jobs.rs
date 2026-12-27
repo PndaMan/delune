@@ -484,17 +484,47 @@ struct ItemDone {
 impl ItemDone {
     /// Why it isn't all done, when it isn't.
     fn short(&self) -> Option<Failed> {
-        let first = self.stuck.first()?;
+        if self.settled {
+            return None;
+        }
+        let Some(first) = self.stuck.first() else {
+            return Some(Failed::new("still-split", "Split albums still shows it as more than one. The rest is done."));
+        };
         let name = Path::new(first).file_name().map_or_else(|| first.clone(), |n| n.to_string_lossy().into_owned());
         let why = format!("{name} is tagged for another album and has no folder to go to. The rest is done.");
-        (!self.settled).then(|| Failed::new("stuck", why))
+        Some(Failed::new("stuck", why))
     }
+}
+
+/// Whether Split albums' own check finds the album in `folder` to be one album: what the person sees there.
+fn one_album_in(root: &Path, folder: &str) -> bool {
+    let files: Vec<String> = delune_library::album_tags::audio_in(&root.join(folder))
+        .iter()
+        .filter_map(|p| p.strip_prefix(root).ok().map(|p| p.to_string_lossy().into_owned()))
+        .collect();
+    let finding = splits::Finding {
+        id: String::new(),
+        key: String::new(),
+        artist: String::new(),
+        album: String::new(),
+        folders: vec![folder.to_owned()],
+        files,
+        pieces: 0,
+        differs: Vec::new(),
+        blocked: None,
+        changes: Vec::new(),
+    };
+    splits::recheck(root, &finding).is_none()
 }
 
 fn fix_one(root: &Path, item: &Item, batch: &str) -> Result<ItemDone, ItemError> {
     match item {
         Item::Health(f) => health::fix_in(root, f, batch, false)
-            .map(|fixed| ItemDone { settled: fixed.settles(f.kind), stuck: fixed.stuck })
+            .map(|fixed| {
+                // Fixed only when both checks agree: the library check, and Split albums for a split.
+                let shown_as_one = f.kind != health::Kind::SplitAlbum || f.folders.first().is_none_or(|kept| one_album_in(root, kept));
+                ItemDone { settled: fixed.settles(f.kind) && shown_as_one, stuck: fixed.stuck }
+            })
             .map_err(|e| match e {
                 health::FixError::Io(e) => ItemError::Fail(e.to_string()),
                 e @ health::FixError::FlagOnly => ItemError::Skip("flag-only", e.to_string()),

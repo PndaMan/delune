@@ -239,3 +239,27 @@ async fn removing_goes_through_the_trash_and_undo_puts_it_back() {
     assert_eq!((again["state"].as_str(), again["fixed"].as_u64()), (Some("done"), Some(0)));
     assert_eq!(std::fs::metadata(w.library.join("Burial/Untrue/01.flac")).unwrap().len(), 100);
 }
+
+#[tokio::test]
+async fn removing_past_the_limit_holds_the_library_until_the_files_are_moved() {
+    let w = world().await;
+    assert_eq!(ids(&w.unplayed(&w.sam).await), ["untrue"]);
+    crate::library_fixes_sweep_tests::held_past_the_limit(&w.app, &w.library, async {
+        let (_, started) = w.call("DELETE", "/api/v1/library/unplayed/untrue", &w.sam).await;
+        w.ended(&w.sam, &started).await["error"].as_str().unwrap_or_default().to_owned()
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn putting_back_past_the_limit_holds_the_library_until_the_files_are_back() {
+    let w = world().await;
+    assert_eq!(ids(&w.unplayed(&w.sam).await), ["untrue"]);
+    let (_, started) = w.call("DELETE", "/api/v1/library/unplayed/untrue", &w.sam).await;
+    let batch = w.ended(&w.sam, &started).await["batch"].as_str().unwrap().to_owned();
+    crate::library_fixes_sweep_tests::held_past_the_limit(&w.app, &w.library, async {
+        let (_, started) = w.call("POST", &format!("/api/v1/library/unplayed/undo/{batch}"), &w.sam).await;
+        w.ended(&w.sam, &started).await["error"].as_str().unwrap_or_default().to_owned()
+    })
+    .await;
+}
