@@ -103,13 +103,37 @@ struct Entry {
     /// Held while the job's files are being fetched, so its files only change once the
     /// last run has let go of them (see [`fill`]).
     run: Arc<tokio::sync::Mutex<()>>,
+    /// While `job.import_queued`: who tapped Import, so it goes in as them.
+    queued_by: Option<String>,
+    /// A waiting import goes in once the job is checked again: delune stopped, or the
+    /// library changed under it.
+    resume_import: bool,
+    /// The library changed under this waiting import once already: a second time, it
+    /// gives up rather than check again and again.
+    rechecked: bool,
+    /// How many times a waiting import was sent to be checked again, ever.
+    rechecks: u32,
 }
 
 impl Entry {
     fn new(job: DownloadJob, cancel: watch::Sender<bool>) -> Self {
-        Self { job, cancel, checked: None, slot: Slot::None, run: Arc::default() }
+        Self {
+            job,
+            cancel,
+            checked: None,
+            slot: Slot::None,
+            run: Arc::default(),
+            queued_by: None,
+            resume_import: false,
+            rechecked: false,
+            rechecks: 0,
+        }
     }
 }
+
+/// Imports waiting for a library fix, by job, with who asked: saved beside the jobs so
+/// a restart doesn't drop the tap.
+const IMPORT_QUEUE: &str = "import_queue";
 
 /// Where a job stands with the limit on downloads at once.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -126,6 +150,7 @@ impl Downloads {
     #[must_use]
     pub fn open(db: &Arc<Database>) -> Self {
         let jobs: Vec<DownloadJob> = db.load("jobs").unwrap_or_default();
+        let mut queue: std::collections::BTreeMap<String, String> = db.load(IMPORT_QUEUE).unwrap_or_default();
         let entries = jobs
             .into_iter()
             .map(|mut job| {
@@ -155,7 +180,14 @@ impl Downloads {
                     job.review = ReviewState::Waiting;
                 }
                 job.waiting_for_slot = None;
-                Entry::new(job, watch::channel(false).0)
+                // An import that was waiting for the library goes in once the job is
+                // checked again, if that check still allows it.
+                let queued_by = queue.remove(&job.id).filter(|_| job.import_queued && job.status == JobStatus::Ready);
+                job.import_queued = queued_by.is_some();
+                let mut entry = Entry::new(job, watch::channel(false).0);
+                entry.resume_import = queued_by.is_some();
+                entry.queued_by = queued_by;
+                entry
             })
             .collect::<Vec<_>>();
         if !entries.is_empty() {
@@ -305,7 +337,7 @@ impl Downloads {
             return false;
         }
         if let Some(db) = &self.store
-            && !db.save("jobs", &self.list())
+            && !(db.save("jobs", &self.list()) && db.save(IMPORT_QUEUE, &self.import_queue()))
         {
             self.dirty.store(true, Ordering::Relaxed);
         }
@@ -400,6 +432,10 @@ impl Downloads {
         let changed = self.lock().iter_mut().find(|e| e.job.id == id).map(|entry| {
             let before = entry.job.status;
             entry.job.status = JobStatus::Imported;
+            entry.job.import_queued = false;
+            entry.job.import_error = None;
+            entry.queued_by = None;
+            entry.resume_import = false;
             entry.job.imported_to = Some(folder.to_owned());
             entry.job.imported_at = Some(SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs()));
             // What the import wrote, from the plan it carried out.
@@ -451,6 +487,87 @@ impl Downloads {
             .iter()
             .find(|e| e.job.id == id && matches!(e.job.status, JobStatus::Queued | JobStatus::Downloading))
             .is_some_and(|e| e.cancel.send(true).is_ok())
+    }
+
+    /// Mark job `id` as waiting to be imported by `actor` once the library is free:
+    /// false if it already was, or there's no such job.
+    pub(crate) fn queue_import(&self, id: &str, actor: &str) -> bool {
+        let queued = self.lock().iter_mut().find(|e| e.job.id == id).is_some_and(|entry| {
+            if entry.job.import_queued {
+                return false;
+            }
+            entry.job.import_queued = true;
+            entry.job.import_error = None;
+            entry.queued_by = Some(actor.to_owned());
+            entry.rechecked = false;
+            true
+        });
+        self.changed();
+        queued
+    }
+
+    /// Job `id` is no longer waiting to be imported: it went in, or couldn't, and why
+    /// not when it couldn't.
+    pub(crate) fn unqueue_import(&self, id: &str, failed: Option<String>) {
+        if let Some(entry) = self.lock().iter_mut().find(|e| e.job.id == id) {
+            entry.job.import_queued = false;
+            entry.queued_by = None;
+            entry.resume_import = false;
+            if failed.is_some() {
+                entry.job.import_error = failed;
+            }
+        }
+        self.changed();
+    }
+
+    /// The library changed under job `id`'s waiting import: it goes in once the job is
+    /// checked again, if that check allows it. Once per tap.
+    pub(crate) fn import_after_recheck(&self, id: &str) {
+        let mut jobs = self.lock();
+        let Some(entry) = jobs.iter_mut().find(|e| e.job.id == id) else { return };
+        if entry.job.import_queued && entry.queued_by.is_some() && !entry.rechecked {
+            entry.rechecked = true;
+            entry.resume_import = true;
+            entry.rechecks += 1;
+        }
+    }
+
+    /// How many times job `id`'s waiting imports were sent to be checked again.
+    pub(crate) fn import_rechecks(&self, id: &str) -> u32 {
+        self.lock().iter().find(|e| e.job.id == id).map_or(0, |e| e.rechecks)
+    }
+
+    /// Someone tapped Import by hand: an old reason it didn't go in no longer stands.
+    pub(crate) fn clear_import_error(&self, id: &str) {
+        if let Some(entry) = self.lock().iter_mut().find(|e| e.job.id == id && e.job.import_error.is_some()) {
+            entry.job.import_error = None;
+            self.changed();
+        }
+    }
+
+    /// Who an import that was waiting when delune stopped is for, once: it's then
+    /// either carried on or given up.
+    pub(crate) fn take_resumed_import(&self, id: &str) -> Option<String> {
+        let mut jobs = self.lock();
+        let entry = jobs.iter_mut().find(|e| e.job.id == id && e.resume_import)?;
+        entry.resume_import = false;
+        entry.queued_by.clone()
+    }
+
+    /// Imports waiting for the library, by job, with who asked.
+    fn import_queue(&self) -> std::collections::BTreeMap<String, String> {
+        self.lock()
+            .iter()
+            .filter(|e| e.job.import_queued)
+            .filter_map(|e| Some((e.job.id.clone(), e.queued_by.clone()?)))
+            .collect()
+    }
+
+    /// Give job `id` what a check found, as if it had just been checked, for tests elsewhere.
+    #[cfg(test)]
+    pub(crate) fn set_checked(&self, id: &str, checked: Option<Checked>) {
+        let state = if checked.is_some() { ReviewState::Ready } else { ReviewState::Failed };
+        self.set_review(id, state, checked);
     }
 
     /// One job, as it is now.
@@ -618,6 +735,8 @@ pub fn begin_with(
         finding_another: false,
         last_line: None,
         target_album: request.target_album,
+        import_queued: false,
+        import_error: None,
     };
     let (cancel, cancel_rx) = watch::channel(false);
     app.downloads.lock().push(Entry::new(job.clone(), cancel));
@@ -684,6 +803,8 @@ pub(crate) fn begin_fetch(
         finding_another: false,
         last_line: None,
         target_album: None,
+        import_queued: false,
+        import_error: None,
     };
     let (cancel, cancelled) = watch::channel(false);
     app.downloads.lock().push(Entry::new(job.clone(), cancel));
@@ -965,7 +1086,7 @@ fn sweep(staging: &Path, kept: &std::collections::HashSet<String>, trimmed: &[(S
 }
 
 /// Check a finished job again, for example after the naming template changed.
-fn recheck(app: &AppState, job: &DownloadJob) {
+pub(crate) fn recheck(app: &AppState, job: &DownloadJob) {
     let context = ReleaseContext {
         artist: job.parent.clone(),
         album: job.title.clone(),
@@ -978,9 +1099,7 @@ fn recheck(app: &AppState, job: &DownloadJob) {
         let _settling = app.downloads.settle(&id);
         check_job(&app, &id, staging, context).await;
         // Fetched jobs and restarts come through here too.
-        if crate::hunts::checked(&app, &id).await {
-            crate::review::auto_import(&app, &id).await;
-        }
+        after_recheck(&app, &id).await;
     });
 }
 
@@ -995,6 +1114,17 @@ pub(crate) async fn check_again(app: &AppState, id: &str) {
     };
     let _settling = app.downloads.settle(id);
     check_job(app, id, staging_dir(&app.data_dir, id), context).await;
+}
+
+/// A job was checked again: an import someone tapped before a restart carries on if
+/// the check still allows it; otherwise it may import itself, as after any check.
+pub(crate) async fn after_recheck(app: &AppState, id: &str) {
+    let auto = crate::hunts::checked(app, id).await;
+    if let Some(actor) = app.downloads.take_resumed_import(id) {
+        crate::review::resume_import(app, id, &actor).await;
+    } else if auto {
+        crate::review::auto_import(app, id).await;
+    }
 }
 
 /// Check every album waiting in review again, so planned paths follow new naming settings.
@@ -2074,6 +2204,8 @@ mod tests {
             finding_another: false,
             last_line: None,
             target_album: None,
+            import_queued: false,
+            import_error: None,
         }];
         std::fs::write(dir.join("jobs.json"), serde_json::to_vec(&saved).unwrap()).unwrap();
 
@@ -2121,11 +2253,17 @@ mod tests {
                 finding_another: false,
                 last_line: None,
                 target_album: None,
+                import_queued: false,
+                import_error: None,
             },
             cancel: watch::channel(false).0,
             checked: None,
             slot: Slot::None,
             run: Arc::default(),
+            queued_by: None,
+            resume_import: false,
+            rechecked: false,
+            rechecks: 0,
         }
     }
 
