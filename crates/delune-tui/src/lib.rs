@@ -638,6 +638,7 @@ mod tests {
             looking_up: false,
             fallback_tried: false,
             integrations_tried: false,
+            integrations_waiting: Vec::new(),
             kept_options: Vec::new(),
             target_album: None,
             only_missing: false,
@@ -797,7 +798,9 @@ mod tests {
         press(&mut app, KeyCode::Char('j'));
         assert_eq!(press(&mut app, KeyCode::Char('c')), Action::None, "nothing to check before it's connected");
         assert!(app.notice.as_ref().is_some_and(|n| n.text.contains("Connect Qobuz")));
-        assert_eq!(press(&mut app, KeyCode::Char(' ')), Action::SwitchIntegration(delune_core::Provider::Qobuz, true));
+        app.notice = None;
+        assert_eq!(press(&mut app, KeyCode::Char(' ')), Action::None, "no switching on without a login");
+        assert!(app.notice.as_ref().is_some_and(|n| n.text.contains("Connect Qobuz")));
         press(&mut app, KeyCode::Char('G'));
         assert_eq!(app.list_selected, 2, "Soulseek and the two integrations");
 
@@ -835,6 +838,54 @@ mod tests {
         assert!(tasks::switched_notice(&deezer).contains("after Soulseek"));
         deezer.enabled = false;
         assert!(tasks::switched_notice(&deezer).contains("is off"));
+    }
+
+    #[test]
+    fn a_failed_check_shows_even_when_connected() {
+        use delune_core::api::{CredentialKind, Integration, IntegrationAccount, IntegrationArgs, IntegrationState};
+        let connected = Integration {
+            provider: delune_core::Provider::Deezer,
+            name: "Deezer".into(),
+            enabled: true,
+            state: IntegrationState::Connected,
+            credential_set: true,
+            account: Some(IntegrationAccount { account: "fake-user".into(), plan: None, lossless: Some(true) }),
+            checked_at: Some(1),
+            last_error: None,
+            credential_kind: CredentialKind::Line,
+            program: "/opt/delune-rip/delune-rip".into(),
+            args: IntegrationArgs::default(),
+            per_day: 20,
+            used_today: 0,
+            position: 1,
+            in_use: true,
+        };
+        assert_eq!(tasks::checked_notice(&connected), Ok("Deezer: Connected as fake-user · lossless".into()));
+        let broke = Integration { last_error: Some("Deezer stopped (exit 1).".into()), ..connected.clone() };
+        assert_eq!(tasks::checked_notice(&broke), Err("Deezer: Deezer stopped (exit 1).".into()));
+
+        // A login that never checked out says so, not "Not checked yet".
+        let unchecked = Integration {
+            state: IntegrationState::NotConnected,
+            account: None,
+            last_error: None,
+            checked_at: None,
+            ..connected.clone()
+        };
+        assert_eq!(app::integration_line(&unchecked), "Not checked yet");
+        let failed = Integration { last_error: Some("It broke.".into()), ..unchecked.clone() };
+        assert_eq!(app::integration_line(&failed), "Check failed");
+        let checked_once = Integration { checked_at: Some(1), ..unchecked };
+        assert_eq!(app::integration_line(&checked_once), "Check failed", "a check ran");
+        let bare = Integration { account: None, ..connected.clone() };
+        assert_eq!(app::integration_line(&bare), "Connected");
+        // Switched on but refused: hunts skip it.
+        let refused = Integration { state: IntegrationState::NeedsReconnect, ..connected };
+        assert_eq!(
+            app::integration_line(&refused),
+            "Needs reconnecting · On, but hunts skip it until it's reconnected"
+        );
+        assert_eq!(app::integration_line(&Integration { enabled: false, ..refused }), "Needs reconnecting");
     }
 
     #[test]

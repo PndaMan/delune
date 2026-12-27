@@ -14,6 +14,7 @@ import {
   type Integration,
   moved,
   rowStatus,
+  switchUsable,
   useCheckIntegration,
   useDisconnectIntegration,
   useIntegrations,
@@ -96,16 +97,8 @@ function IntegrationRow({
         <div className="min-w-0 flex-1">
           <p className={cn("type-body", !i.enabled && "text-muted-foreground")}>{i.name}</p>
           <p className={cn("type-footnote break-words", tone)}>{status.line}</p>
-          {status.note && (
-            <p
-              className={cn(
-                "type-footnote break-words",
-                status.tone === "ok" ? "text-muted-foreground" : "text-destructive",
-              )}
-            >
-              {status.note}
-            </p>
-          )}
+          {status.note && <p className="type-footnote break-words text-muted-foreground">{status.note}</p>}
+          {status.error && <p className="type-footnote break-words text-destructive">{status.error}</p>}
         </div>
         <Button
           variant="ghost"
@@ -128,7 +121,7 @@ function IntegrationRow({
         <Switch
           aria-label={`Use ${i.name}`}
           checked={i.enabled}
-          disabled={save.isPending || !i.credential_set}
+          disabled={save.isPending || !switchUsable(i)}
           onCheckedChange={(enabled) => save.mutate({ provider: i.provider, update: { enabled } })}
         />
       </div>

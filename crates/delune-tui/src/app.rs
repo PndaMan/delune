@@ -899,6 +899,15 @@ impl App {
                 self.say(format!("Connect {} in Settings → Integrations on the web or the iPhone.", item.name), true);
                 Action::None
             }
+            // The switch works with a login that doesn't need reconnecting, as on the web.
+            KeyCode::Char(' ') if !item.credential_set => {
+                self.say(format!("Connect {} first: it switches on once its login checks out.", item.name), true);
+                Action::None
+            }
+            KeyCode::Char(' ') if item.state == delune_core::api::IntegrationState::NeedsReconnect => {
+                self.say(format!("Reconnect {} in Settings → Integrations first.", item.name), true);
+                Action::None
+            }
             KeyCode::Char(' ') => Action::SwitchIntegration(item.provider, !item.enabled),
             _ => Action::None,
         }
@@ -1918,6 +1927,10 @@ pub fn is_link(query: &str) -> bool {
 pub fn integration_line(i: &delune_core::api::Integration) -> String {
     use delune_core::api::IntegrationState;
     match (&i.state, &i.account) {
+        // The admin's switch is kept, but hunts skip it until it's reconnected.
+        (IntegrationState::NeedsReconnect, _) if i.enabled => {
+            "Needs reconnecting · On, but hunts skip it until it's reconnected".to_owned()
+        }
         (IntegrationState::NeedsReconnect, _) => "Needs reconnecting".to_owned(),
         (IntegrationState::Connected, Some(account)) => {
             let mut parts = vec![format!("Connected as {}", account.account)];
@@ -1929,6 +1942,9 @@ pub fn integration_line(i: &delune_core::api::Integration) -> String {
             }
             parts.join(" · ")
         }
+        (IntegrationState::Connected, None) => "Connected".to_owned(),
+        // Saved but not connected: a check has run and gone wrong, or none has run yet.
+        _ if i.credential_set && (i.checked_at.is_some() || i.last_error.is_some()) => "Check failed".to_owned(),
         _ if i.credential_set => "Not checked yet".to_owned(),
         _ => "Not connected".to_owned(),
     }

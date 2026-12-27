@@ -152,7 +152,15 @@ pub fn draw_integrations(frame: &mut Frame<'_>, area: Rect, app: &App) -> Keys {
                     Line::from(Span::styled(format!("{}  {}", i.position + 1, i.name), fg(TEXT))),
                     Line::from(Span::styled(crate::app::integration_line(i), fg(color))),
                 ]),
-                Cell::from(Span::styled(switch, fg(if i.enabled { TEXT } else { FAINT }))),
+                // Greyed when it can't be used: no login, or it needs reconnecting.
+                Cell::from(Span::styled(
+                    switch,
+                    fg(if i.enabled && i.credential_set && i.state != IntegrationState::NeedsReconnect {
+                        TEXT
+                    } else {
+                        FAINT
+                    }),
+                )),
             ])
             .height(2)
         }))

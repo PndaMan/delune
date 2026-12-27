@@ -19,6 +19,20 @@ use crate::sse;
 
 pub type Sender = mpsc::UnboundedSender<Message>;
 
+/// What a check says: its error whenever it left one, even on a connected service;
+/// otherwise the state line, an error unless it's connected.
+pub fn checked_notice(checked: &delune_core::api::Integration) -> Result<String, String> {
+    if let Some(error) = &checked.last_error {
+        return Err(format!("{}: {error}", checked.name));
+    }
+    let line = crate::app::integration_line(checked);
+    if checked.state == delune_core::api::IntegrationState::Connected {
+        Ok(format!("{}: {line}", checked.name))
+    } else {
+        Err(format!("{}: {line}", checked.name))
+    }
+}
+
 /// Shared by every background task.
 #[derive(Clone)]
 pub struct Context {
@@ -250,14 +264,7 @@ pub fn perform(action: Action, cx: &Context) {
                         api::get::<Vec<delune_core::api::Integration>>(&cx.http, &cx.url("/api/v1/integrations")).await
                 {
                     let _ = cx.tx.send(Message::Integrations(all));
-                    let line = crate::app::integration_line(checked);
-                    let _ = cx.tx.send(Message::Notice(
-                        if checked.state == delune_core::api::IntegrationState::Connected {
-                            Ok(format!("{}: {line}", checked.name))
-                        } else {
-                            Err(format!("{}: {}", checked.name, checked.last_error.clone().unwrap_or(line)))
-                        },
-                    ));
+                    let _ = cx.tx.send(Message::Notice(checked_notice(checked)));
                     return;
                 }
                 checked.map(|c| format!("{} checked.", c.name))

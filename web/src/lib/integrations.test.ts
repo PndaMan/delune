@@ -4,7 +4,7 @@ import type { Integration } from "@/lib/api.generated"
 import { huntPlan, type PlanViewer } from "@/lib/hunt-plan"
 import { placeholderHunt } from "@/lib/hunt-starts"
 import { huntRequest } from "@/lib/hunts"
-import { argsFrom, moved, rowStatus, stateLine } from "@/lib/integrations"
+import { argsFrom, moved, rowStatus, stateLine, switchUsable } from "@/lib/integrations"
 import { PRESETS } from "@/lib/roles"
 
 const base: Integration = {
@@ -38,28 +38,56 @@ describe("integration state line", () => {
       "Connected as fake-user · Free · lossless not on this plan",
     )
   })
-  test("not connected, not checked, needs reconnecting", () => {
+  test("not connected, not checked, check failed, needs reconnecting", () => {
     expect(stateLine(base)).toBe("Not connected")
     expect(stateLine({ ...base, credential_set: true })).toBe("Not checked yet")
+    expect(stateLine({ ...base, credential_set: true, checked_at: 1, last_error: "It broke." })).toBe("Check failed")
+    expect(stateLine({ ...base, credential_set: true, checked_at: 1 })).toBe("Check failed")
+    expect(stateLine({ ...base, credential_set: true, last_error: "Not installed." })).toBe("Check failed")
+    expect(stateLine({ ...base, state: "connected", credential_set: true })).toBe("Connected")
     expect(stateLine({ ...base, state: "needs-reconnect", credential_set: true })).toBe("Needs reconnecting")
   })
 })
 
 describe("integration row status", () => {
   const account = { account: "fake-user", plan: "Premium", lossless: true }
-  test("needing reconnecting is said once", () => {
+  const connected = { ...base, state: "connected" as const, credential_set: true, account }
+  test("needing reconnecting says why, once, and that hunts skip it while it's on", () => {
     const last_error = "Deezer refused the login. Connect it again."
     const refused = { ...base, state: "needs-reconnect" as const, credential_set: true, last_error }
-    expect(rowStatus(refused)).toEqual({ line: "Needs reconnecting", tone: "bad", note: null })
+    expect(rowStatus(refused)).toEqual({
+      line: "Needs reconnecting",
+      tone: "bad",
+      note: "On, but hunts skip it until it's reconnected.",
+      error: last_error,
+    })
+    expect(rowStatus({ ...refused, enabled: false }).note).toBeNull()
   })
   test("a connected service switched off says hunts skip it", () => {
-    const off = { ...base, state: "connected" as const, credential_set: true, account, enabled: false }
+    const off = { ...connected, enabled: false }
     expect(rowStatus(off).note).toBe("Off. Hunts skip it.")
-    expect(rowStatus({ ...off, enabled: true }).note).toBeNull()
+    expect(rowStatus(connected)).toEqual({
+      line: "Connected as fake-user · Premium · lossless",
+      tone: "ok",
+      note: null,
+      error: null,
+    })
   })
-  test("a check that went wrong says why", () => {
+  test("a failed check on a connected service says why", () => {
+    const failed = { ...connected, last_error: "Deezer stopped (exit 1): check broke on deezer" }
+    expect(rowStatus(failed)).toMatchObject({ tone: "ok", error: failed.last_error })
+  })
+  test("a check that went wrong before it connected says so and why", () => {
     const failed = { ...base, credential_set: true, last_error: "The downloader didn't say which account it found." }
-    expect(rowStatus(failed)).toEqual({ line: "Not checked yet", tone: "muted", note: failed.last_error })
+    expect(rowStatus(failed)).toMatchObject({ line: "Check failed", tone: "bad", error: failed.last_error })
+  })
+})
+
+describe("integration switch", () => {
+  test("usable only with a login that doesn't need reconnecting", () => {
+    expect(switchUsable(base)).toBe(false)
+    expect(switchUsable({ ...base, credential_set: true })).toBe(true)
+    expect(switchUsable({ ...base, credential_set: true, state: "needs-reconnect" })).toBe(false)
   })
 })
 

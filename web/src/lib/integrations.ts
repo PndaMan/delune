@@ -37,24 +37,45 @@ export const HOW_TO: Partial<Record<Provider, string>> = {
 /** A service's state, in a line: "Connected as X · Premium · lossless" (iOS: IntegrationRows). */
 export function stateLine(i: Integration): string {
   if (i.state === "needs-reconnect") return "Needs reconnecting"
-  if (i.state !== "connected" || !i.account) return i.credential_set ? "Not checked yet" : "Not connected"
-  const parts = [`Connected as ${i.account.account}`]
-  if (i.account.plan) parts.push(i.account.plan)
-  if (i.account.lossless === true) parts.push("lossless")
-  if (i.account.lossless === false) parts.push("lossless not on this plan")
-  return parts.join(" · ")
+  if (i.state === "connected") {
+    if (!i.account) return "Connected"
+    const parts = [`Connected as ${i.account.account}`]
+    if (i.account.plan) parts.push(i.account.plan)
+    if (i.account.lossless === true) parts.push("lossless")
+    if (i.account.lossless === false) parts.push("lossless not on this plan")
+    return parts.join(" · ")
+  }
+  if (!i.credential_set) return "Not connected"
+  // Saved but not connected: a check has run and gone wrong, or none has run yet.
+  return i.checked_at !== null || i.last_error ? "Check failed" : "Not checked yet"
 }
 
+/** Whether the on/off switch can be used: there's a login, and it doesn't need reconnecting. */
+export const switchUsable = (i: Integration) => i.credential_set && i.state !== "needs-reconnect"
+
 /**
- * What a row says under the service's name: its state line, its tone, and at most one more line.
- * Needing reconnecting is said once (the server's reason would repeat it); a connected service an
- * admin switched off says hunts skip it.
+ * What a row says under the service's name: its state line and tone, at most one note, and the
+ * last check's or fetch's error, shown in red whatever the state. Needing reconnecting keeps the
+ * admin's switch (greyed, see `switchUsable`): hunts skip the service until it's reconnected.
  */
-export function rowStatus(i: Integration): { line: string; tone: "ok" | "bad" | "muted"; note: string | null } {
+export function rowStatus(i: Integration): {
+  line: string
+  tone: "ok" | "bad" | "muted"
+  note: string | null
+  error: string | null
+} {
   const line = stateLine(i)
-  if (i.state === "needs-reconnect") return { line, tone: "bad", note: null }
-  if (i.state === "connected") return { line, tone: "ok", note: i.enabled ? null : "Off. Hunts skip it." }
-  return { line, tone: "muted", note: i.last_error }
+  const error = i.last_error
+  if (i.state === "needs-reconnect") {
+    const note = i.enabled ? "On, but hunts skip it until it's reconnected." : null
+    return { line, tone: "bad", note, error }
+  }
+  if (i.state === "connected") {
+    const note = i.enabled ? null : "Off. Hunts skip it."
+    return { line, tone: "ok", note, error }
+  }
+  const failed = line === "Check failed"
+  return { line, tone: failed ? "bad" : "muted", note: null, error }
 }
 
 /** The order with `provider` moved `by` places (−1 up, 1 down), staying in bounds. */
