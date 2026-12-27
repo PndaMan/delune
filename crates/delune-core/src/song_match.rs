@@ -582,7 +582,7 @@ pub fn loose_words(title: &str) -> Vec<String> {
 }
 
 /// Whether two titles are the same song by main's tolerant rule, less its reviewed mistakes.
-/// "Glass Hours" and "Glass Hours [E]" are; "Night" and "Nightmare", or "Glass Hours" and
+/// "Glass Hours" and `Glass Hours [E]` are; "Night" and "Nightmare", or "Glass Hours" and
 /// "Glass Hours Again", aren't.
 #[must_use]
 pub fn loose_same(a: &str, b: &str) -> bool {
@@ -625,7 +625,7 @@ pub fn loose_same(a: &str, b: &str) -> bool {
 }
 
 /// A title with every bracket ("()", "[]", "{}") that doesn't name a version taken out:
-/// "Glass Hours {Explicit}" and "Glass Hours [E]" are both "Glass Hours". "(Live)", "(Bo Rix
+/// `Glass Hours {Explicit}` and `Glass Hours [E]` are both "Glass Hours". "(Live)", "(Bo Rix
 /// Remix)" and "(Part II)" stay, and so does a bracket with only a number ("(2)").
 #[must_use]
 pub fn bare_title(title: &str) -> String {
@@ -719,7 +719,7 @@ pub fn loose_title(file_name: &str) -> String {
 }
 
 /// How a title is a library song: 1 by the exact key, 2 the same once tag brackets are out
-/// ("{Explicit}" is "[E]"), 3 by main's tolerant match less its reviewed mistakes, 0 not.
+/// (`{Explicit}` is `[E]`), 3 by main's tolerant match less its reviewed mistakes, 0 not.
 /// `tiers` limits which are tried; `artists`: the album's artist, who can lead a tag-less title.
 #[must_use]
 pub fn song_match(title: &str, library: &str, artists: &[&str], tiers: &[u8]) -> u8 {
