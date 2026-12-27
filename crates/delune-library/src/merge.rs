@@ -286,7 +286,7 @@ fn is_edition_note(inner: &str) -> bool {
 }
 
 /// An album's name without its edition notes, year or format: "Glass Orchard (Deluxe
-/// Edition)", "Glass Orchard - 2011 Remaster" and "1998 - Glass Orchard [FLAC]" are all
+/// Edition)", "Glass Orchard - 2011 Remaster" and "1998 - Glass Orchard \[FLAC\]" are all
 /// `glassorchard`. Two pieces of one album may be tagged by different editions.
 #[must_use]
 pub fn base_album_key(name: &str) -> String {
