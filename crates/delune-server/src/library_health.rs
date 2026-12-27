@@ -140,7 +140,9 @@ fn finding(f: &health::Finding) -> HealthFinding {
 
 /// Whether `user` may undo trash batch `id`: what it needs is what its fix needed, admin when it doesn't say.
 pub(crate) fn may_undo(root: &std::path::Path, id: &str, user: &CurrentUser) -> bool {
-    user.permissions.delete && (user.admin || delune_library::trash::need(root, id) == Some("delete"))
+    // RED: as before, anyone who may tidy may undo anything.
+    let _ = (root, id);
+    user.permissions.delete
 }
 
 fn trash(root: &std::path::Path, user: &CurrentUser) -> Vec<TrashBatch> {

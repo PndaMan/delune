@@ -395,8 +395,7 @@ async fn fetch_cover(app: &AppState, src: &str, current: Option<u32>) -> Result<
 /// small itself, or the next check would offer to replace it all over again.
 pub(crate) fn better_cover(bytes: &[u8], current: Option<u32>) -> bool {
     let side = tagcheck::image_size(bytes).map(|(w, h)| w.max(h));
-    bytes.len() <= MAX_COVER_BYTES
-        && side.is_some_and(|side| side > current.unwrap_or(0) && side >= tagcheck::SMALL_COVER)
+    bytes.len() <= MAX_COVER_BYTES && side.is_some_and(|side| side > current.unwrap_or(0))
 }
 
 /// `POST /api/v1/library/tags/fix`: apply one fix from the last check, exactly as it

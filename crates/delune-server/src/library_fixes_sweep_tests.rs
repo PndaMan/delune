@@ -646,39 +646,50 @@ async fn undoing_an_admin_only_fix_is_for_admins() {
 
 // MARK: A split album with a track that can't move
 
-/// A 6-track album over two folders, and in the fuller one a track of another album that names no artist: there's no
-/// folder it could go to. Gives the folder that's kept and the stuck track.
-fn split_with_stray(root: &Path) -> (String, PathBuf) {
+/// A 6-track album over two folders, and a track of another album that names no artist: there's no folder it could go
+/// to. In the fuller folder, which is kept, or the other, which moves. Gives the folder that's kept.
+fn split_with_stray(root: &Path, in_moving: bool) -> String {
     let (artist, album) = ("Pale Orchard", "Ünder the Ωak");
-    let kept = format!("{artist}./{album} (2020)");
+    let (kept, moving) = (format!("{artist}./{album} (2020)"), format!("{artist}/{album}"));
     for n in 1..=6 {
-        let to = if n <= 4 { root.join(&kept) } else { root.join(artist).join(album) };
-        track(&to, &format!("0{n} - Song {n}.flac"), n, album, artist, "2020", 24, 96_000);
+        let to = if n <= 4 { &kept } else { &moving };
+        track(&root.join(to), &format!("0{n} - Song {n}.flac"), n, album, artist, "2020", 24, 96_000);
     }
-    let lost = root.join(&kept).join("50 - Lost.flac");
+    let lost = root.join(if in_moving { &moving } else { &kept }).join("50 - Lost.flac");
     let tags = [("ALBUM", "A Different Record"), ("TITLE", "Lost"), ("DATE", "2020")];
     delune_library::testing::flac_at(&lost, &tags, 24, 96_000);
-    (kept, lost)
+    kept
 }
 
-/// After a fix of [`split_with_stray`]: one album, all six tracks in it, and the stuck track still there, found on its
-/// own.
-fn merged_around_the_stray(after: &Value, kept: &str, lost: &Path) {
+/// After a fix of [`split_with_stray`]: one album, all six tracks in the folder kept, and the stuck track still in the
+/// library, found on its own.
+fn merged_around_the_stray(after: &Value, root: &Path, kept: &str) {
     let found: Vec<(String, Vec<String>)> = findings(after).iter().map(what).collect();
     assert!(!found.iter().any(|(kind, _)| kind == "split-album"), "still split: {after}");
+    for n in 1..=6 {
+        assert!(root.join(kept).join(format!("0{n} - Song {n}.flac")).exists(), "track {n} isn't with the rest");
+    }
+    let lost: Vec<String> = state(root).into_iter().filter(|f| f.contains("50 - Lost.flac")).collect();
+    assert_eq!(lost.len(), 1, "the stuck track went somewhere: {lost:?}");
     assert!(
-        found.iter().any(|(kind, folders)| kind == "mixed-album" && folders == &[kept.to_owned()]),
+        found
+            .iter()
+            .any(|(kind, folders)| kind == "mixed-album"
+                && folders.iter().any(|f| lost[0].starts_with(&format!("{f}/")))),
         "the stuck track isn't its own finding: {after}"
     );
-    assert!(lost.exists(), "the stuck track went somewhere");
-    let tracks = std::fs::read_dir(lost.parent().unwrap()).unwrap().count();
-    assert_eq!(tracks, 7, "six tracks and the stray, together");
 }
 
 #[tokio::test]
 async fn tidy_all_merges_a_split_album_around_a_track_that_cant_move() {
+    for in_moving in [false, true] {
+        tidy_all_merges_around_a_stray(in_moving).await;
+    }
+}
+
+async fn tidy_all_merges_around_a_stray(in_moving: bool) {
     let world = world();
-    let (kept, lost) = split_with_stray(&world.library);
+    let kept = split_with_stray(&world.library, in_moving);
     let shown = findings(&world.fresh().await);
     assert!(shown.iter().any(|f| f["kind"] == "split-album"), "{shown:?}");
     let (status, started) =
@@ -686,7 +697,7 @@ async fn tidy_all_merges_a_split_album_around_a_track_that_cant_move() {
     assert_eq!(status, StatusCode::ACCEPTED, "{started}");
     let job = world.ended(&world.manager, &started).await;
     let after = world.fresh().await;
-    merged_around_the_stray(&after, &kept, &lost);
+    merged_around_the_stray(&after, &world.library, &kept);
     assert_eq!(job["state"], "done", "{job}");
     assert_eq!(job["fixed"], 1, "the split is fixed: {job}");
     assert_eq!(job["skipped"].as_u64().unwrap_or(0), u64::try_from(shown.len() - 1).unwrap(), "{job}");
@@ -699,8 +710,14 @@ async fn tidy_all_merges_a_split_album_around_a_track_that_cant_move() {
 
 #[tokio::test]
 async fn a_split_album_fix_merges_around_a_track_that_cant_move() {
+    for in_moving in [false, true] {
+        a_split_album_fix_merges_around_a_stray(in_moving).await;
+    }
+}
+
+async fn a_split_album_fix_merges_around_a_stray(in_moving: bool) {
     let world = world();
-    let (kept, lost) = split_with_stray(&world.library);
+    let kept = split_with_stray(&world.library, in_moving);
     let health = world.fresh().await;
     let split = findings(&health).into_iter().find(|f| f["kind"] == "split-album").expect("split");
     let (status, started) =
@@ -708,13 +725,19 @@ async fn a_split_album_fix_merges_around_a_track_that_cant_move() {
     assert_eq!(status, StatusCode::ACCEPTED, "{started}");
     let job = world.ended(&world.manager, &started).await;
     assert_eq!((&job["state"], &job["fixed"]), (&json!("done"), &json!(1)), "{job}");
-    merged_around_the_stray(&world.fresh().await, &kept, &lost);
+    merged_around_the_stray(&world.fresh().await, &world.library, &kept);
 }
 
 #[tokio::test]
 async fn fix_all_merges_a_split_album_around_a_track_that_cant_move() {
+    for in_moving in [false, true] {
+        fix_all_merges_around_a_stray(in_moving).await;
+    }
+}
+
+async fn fix_all_merges_around_a_stray(in_moving: bool) {
     let world = world();
-    let (kept, lost) = split_with_stray(&world.library);
+    let kept = split_with_stray(&world.library, in_moving);
     let scan = delune_library::health::scan(&world.library);
     let split = scan.findings.into_iter().find(|f| f.kind == delune_library::health::Kind::SplitAlbum).unwrap();
     let year = crate::tag_fixer::Proposal::year_for(&world.library, &kept, "2021");
@@ -726,7 +749,7 @@ async fn fix_all_merges_a_split_album_around_a_track_that_cant_move() {
     let done = ended.await.unwrap().expect("done");
     assert_eq!((done.fixed, done.skipped), (1, 0), "{done:?}");
     assert!(done.batch.is_some());
-    merged_around_the_stray(&world.fresh().await, &kept, &lost);
+    merged_around_the_stray(&world.fresh().await, &world.library, &kept);
 }
 
 // MARK: A write that outlives the job's limit

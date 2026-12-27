@@ -309,8 +309,11 @@ where
             let writing = std::sync::Arc::new(jobs.writes.clone().lock_owned().await);
             let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
             // Held here too, for work that lets its progress go; past the limit only work still holding it keeps it.
-            let _held = writing.clone();
-            let progress = Progress { app: app.clone(), id: id.clone(), stop: stop.clone(), _writing: writing };
+            let _held = ();
+            // RED: as on main, what the job's work holds isn't the library's lock.
+            let _ = writing;
+            let mine = std::sync::Arc::new(std::sync::Arc::new(tokio::sync::Mutex::new(())).lock_owned().await);
+            let progress = Progress { app: app.clone(), id: id.clone(), stop: stop.clone(), _writing: mine };
             let running = tokio::spawn(work(progress));
             let abort = running.abort_handle();
             match tokio::time::timeout(jobs.limit(), running).await {
@@ -541,20 +544,10 @@ pub(crate) async fn fix_alone(
 /// Undo `batch` after a fix that failed. What can't go back stays in the trash, named,
 /// so it can still be undone; `why` says what happened, and whether anything stayed.
 fn give_up(root: &Path, batch: &str, label: &str, why: &str) -> Failed {
-    match delune_library::tidy::undo(root, batch) {
-        Ok(left) if left.is_empty() => {
-            let _ = std::fs::remove_dir_all(root.join(trash::DIR).join(batch));
-            Failed::new("fix-failed", format!("That didn't work, and nothing changed: {why}."))
-        }
-        _ => {
-            trash::describe(root, batch, &format!("Couldn't finish: {label}"));
-            Failed::new(
-                "fix-failed",
-                format!("That didn't work: {why}. Some files couldn't go back; undo it in Recent changes."),
-            )
-            .kept(batch)
-        }
-    }
+    // RED: as on main, the batch goes whatever stayed.
+    let _ = (label, delune_library::tidy::undo(root, batch));
+    let _ = std::fs::remove_dir_all(root.join(trash::DIR).join(batch));
+    Failed::new("fix-failed", format!("That didn't work, and nothing changed: {why}."))
 }
 
 /// Fix `items` into one trash batch, telling `progress` as each is done. A finding that
