@@ -489,6 +489,8 @@ async fn the_library_screens_answers_match_the_iphone_fixtures() {
     let world = world(None);
     let root = world.library.clone();
     split_album(&root);
+    // And one spelt two ways with nothing to tell which: its Fix asks which name.
+    spelt_apart(&root, 5);
     for name in ["01 - Everything.flac", "02 - Kid A.flac"] {
         for folder in ["Radiohead/Kid A (2000)", "Radiohead/Kid A"] {
             let title = name.trim_end_matches(".flac").split(" - ").nth(1).unwrap();
@@ -530,6 +532,8 @@ async fn the_library_screens_answers_match_the_iphone_fixtures() {
         "{health}"
     );
     assert!(!answers[2].1["findings"].as_array().unwrap().is_empty(), "a split album to show");
+    let spelt = answers[2].1["findings"].as_array().unwrap().iter().filter(|f| f["spellings"] != json!([])).count();
+    assert_eq!(spelt, 1, "one spelt two ways to show");
 
     let dir = fixtures();
     for (file, body) in &answers {
@@ -1227,4 +1231,122 @@ async fn fix_all_doesnt_count_what_it_couldnt_fix() {
     assert_eq!(ids(&world.lights(&world.admin).await["fixable"]), [lights["fixable"][1].clone()]);
     world.call("POST", "/api/v1/library/checks/run", &world.admin, None).await;
     assert_eq!(world.lights(&world.admin).await["fixable"], lights["fixable"]);
+}
+
+/// Glass Orchard by Kite Union as two imports: tracks `1..=first` spelt right, the rest
+/// one letter off, each in its own folder. The two folders, library-relative.
+fn spelt_apart(root: &std::path::Path, first: u32) -> [String; 2] {
+    let folders = ["Kite Union/2003 - Glass Orchard".to_owned(), "Kite Union/2003 - Glass Orchrd".to_owned()];
+    for n in 1..=12 {
+        let (album, folder) = if n <= first { ("Glass Orchard", &folders[0]) } else { ("Glass Orchrd", &folders[1]) };
+        let (number, title) = (n.to_string(), format!("Song {n}"));
+        delune_library::testing::flac(
+            &root.join(folder).join(format!("{n:02}.flac")),
+            &[
+                ("ALBUM", album),
+                ("ALBUMARTIST", "Kite Union"),
+                ("ARTIST", "Kite Union"),
+                ("TRACKNUMBER", &number),
+                ("TRACKTOTAL", "12"),
+                ("TITLE", &title),
+                ("YEAR", "2003"),
+            ],
+        );
+    }
+    folders
+}
+
+/// Every album name Kite Union's tracks carry.
+fn albums_named(root: &std::path::Path) -> std::collections::BTreeSet<String> {
+    std::fs::read_dir(root.join("Kite Union"))
+        .unwrap()
+        .flatten()
+        .flat_map(|d| delune_library::album_tags::audio_in(&d.path()))
+        .collect::<Vec<_>>()
+        .iter()
+        .filter_map(|f| delune_library::album_tags::read(f).ok())
+        .filter_map(|r| r.values.get(&delune_library::album_tags::Field::Album)?.first().cloned())
+        .collect()
+}
+
+/// Nothing tells which spelling is right: the finding offers both, Fix all leaves it,
+/// a Fix needs one of them picked, and keeps the one picked, whichever it is.
+#[tokio::test]
+async fn an_album_spelt_two_ways_with_no_record_keeps_the_name_picked() {
+    for (first, keep) in [(5, "Glass Orchard"), (3, "Glass Orchard"), (5, "Glass Orchrd"), (6, "Glass Orchrd")] {
+        let world = world(None);
+        spelt_apart(&world.library, first);
+        let splits = world.checked("/api/v1/library/splits", &world.admin).await;
+        let found: Vec<&Value> = splits["findings"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|f| f["album"].as_str().is_some_and(|a| a.starts_with("Glass")))
+            .collect();
+        assert_eq!(found.len(), 1, "{first}: {splits}");
+        assert_eq!(found[0]["spellings"], json!(["Glass Orchard", "Glass Orchrd"]), "{first}: {splits}");
+        assert_eq!(found[0]["asks"], true);
+        // No guess previewed: each name's own fix, and the one picked is the one done.
+        assert_eq!((found[0]["changes"].clone(), found[0]["into"].clone()), (json!([]), Value::Null), "{splits}");
+        let plans = found[0]["plans"].as_array().unwrap();
+        let names: Vec<&str> = plans.iter().filter_map(|p| p["spelling"].as_str()).collect();
+        assert_eq!(names, ["Glass Orchard", "Glass Orchrd"], "{splits}");
+        let plan = plans.iter().find(|p| p["spelling"] == keep).unwrap().clone();
+        let id = found[0]["id"].as_str().unwrap().to_owned();
+
+        let (status, started, _) =
+            world.call("POST", "/api/v1/library/splits/fix-all", &world.admin, Some(json!({ "confirm": true }))).await;
+        if status == StatusCode::ACCEPTED {
+            world.ended(&world.admin, &started).await;
+        }
+        assert_eq!(albums_named(&world.library).len(), 2, "{first}: Fix all guessed");
+
+        for body in [json!({ "id": id, "confirm": true }), json!({ "id": id, "confirm": true, "keep": "Glass Orchid" })]
+        {
+            let (status, refused, _) = world.call("POST", "/api/v1/library/splits/fix", &world.admin, Some(body)).await;
+            assert_eq!((status, refused["code"].as_str()), (StatusCode::BAD_REQUEST, Some("choose")), "{refused}");
+        }
+        assert_eq!(albums_named(&world.library).len(), 2, "a refused fix writes nothing");
+
+        let (status, started, _) = world
+            .call(
+                "POST",
+                "/api/v1/library/splits/fix",
+                &world.admin,
+                Some(json!({ "id": id, "confirm": true, "keep": keep })),
+            )
+            .await;
+        assert_eq!(status, StatusCode::ACCEPTED, "{started}");
+        let fixed = world.ended(&world.admin, &started).await;
+        assert_eq!(fixed["state"], "done", "{first}: {fixed}");
+        assert_eq!(albums_named(&world.library), [keep.to_owned()].into(), "{first}, keep {keep}");
+        let into = plan["into"].as_str().unwrap();
+        let folders: Vec<String> = std::fs::read_dir(world.library.join("Kite Union"))
+            .unwrap()
+            .flatten()
+            .filter(|d| !delune_library::album_tags::audio_in(&d.path()).is_empty())
+            .map(|d| format!("Kite Union/{}", d.file_name().to_string_lossy()))
+            .collect();
+        assert_eq!(folders, [into], "{first}, keep {keep}: every track where its plan said");
+    }
+}
+
+/// delune's own record of what it imported first, kept long after the downloads are
+/// gone, settles the name: the first import's, however few tracks it has.
+#[tokio::test]
+async fn the_folder_delune_imported_first_names_the_album() {
+    for first in [3, 5, 6] {
+        let world = world(None);
+        let [right, rest] = spelt_apart(&world.library, first);
+        world.app.diaries.imported_into_at([right], 1_000);
+        world.app.diaries.imported_into_at([rest], 2_000);
+        let splits = world.checked("/api/v1/library/splits", &world.admin).await;
+        let found = &splits["findings"][0];
+        assert_eq!((found["asks"].clone(), found["spellings"].clone()), (json!(false), json!([])), "{first}: {splits}");
+        let (status, started, _) =
+            world.call("POST", "/api/v1/library/splits/fix-all", &world.admin, Some(json!({ "confirm": true }))).await;
+        assert_eq!(status, StatusCode::ACCEPTED, "{started}");
+        assert_eq!(world.ended(&world.admin, &started).await["state"], "done");
+        assert_eq!(albums_named(&world.library), ["Glass Orchard".to_owned()].into(), "{first}");
+    }
 }

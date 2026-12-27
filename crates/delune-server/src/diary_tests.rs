@@ -619,6 +619,26 @@ async fn an_imported_files_rating_never_reaches_navidrome() {
     assert!(w.sent().is_empty());
 }
 
+/// When delune first imported into a folder is kept with the diary's file record: it
+/// outlasts a restart, and a later import into the same folder doesn't move it.
+#[test]
+fn the_first_import_into_a_folder_is_remembered_for_good() {
+    let db = std::sync::Arc::new(crate::store::Database::in_memory());
+    let diaries = crate::diary::Diaries::open(&db);
+    diaries.imported_into_at(["Kite Union/2003 - Glass Orchard".to_owned()], 1_000);
+    diaries.imported_into_at(
+        ["Kite Union/2003 - Glass Orchard".to_owned(), "Kite Union/2003 - Glass Orchrd".to_owned()],
+        2_000,
+    );
+    diaries.imported_into([String::new()]);
+    let reopened = crate::diary::Diaries::open(&db);
+    assert_eq!(
+        reopened.import_times(),
+        [("Kite Union/2003 - Glass Orchard".to_owned(), 1_000), ("Kite Union/2003 - Glass Orchrd".to_owned(), 2_000)]
+            .into()
+    );
+}
+
 /// An upgrade gave a song a new file name, so Navidrome knows it as a new song with no
 /// rating. The better copy took the old one's rating, which makes it the library's own
 /// (`ours`): it reaches Navidrome under the new name, though the folder is one delune

@@ -3031,6 +3031,15 @@ export type SplitFinding = {
    * Maybe one album, maybe two of one name: fixed only when someone picks it.
    */
   asks: boolean
+  /**
+   * Spelt two ways with nothing to tell which is right: the fix keeps the name
+   * picked from these. `changes` and `into` stay empty; `plans` holds each name's fix.
+   */
+  spellings: Array<string>
+  /**
+   * With `spellings`, what the fix does for each, in their order.
+   */
+  plans: Array<SplitPlan>
 }
 
 export type SplitFixRequest = {
@@ -3039,6 +3048,10 @@ export type SplitFixRequest = {
    * Must be `true`: the fix rewrites tags in the library's files.
    */
   confirm: boolean
+  /**
+   * One of the finding's `spellings`, when it has them: the name it keeps.
+   */
+  keep: string | null
 }
 
 export type SplitFixed = {
@@ -3054,6 +3067,15 @@ export type SplitFixed = {
 }
 
 export type SplitKind = "tags" | "folders" | "mixed"
+
+export type SplitPlan = {
+  spelling: string
+  /**
+   * The folder every track ends up in.
+   */
+  into: string | null
+  changes: Array<SplitFileChange>
+}
 
 export type SplitTagChange = { tag: AlbumTag; from: Array<string>; to: Array<string> }
 

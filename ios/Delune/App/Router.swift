@@ -560,7 +560,8 @@ final class Router {
             openPeopleDemoScreen(screen)
         case .libraryHub, .libraryHubReading, .libraryHubClear, .libraryHubFailed, .libraryHubFixing, .libraryHubBroken,
              .libraryHubOlder, .libraryHubMember, .libraryHubLargeText, .libraryDuplicates, .libraryMixedQuality, .libraryTags, .libraryStorage, .librarySplits, .librarySplit,
-             .librarySplitGuests, .libraryUnplayed, .libraryDuplicatesPartial, .libraryFixing:
+             .librarySplitGuests, .librarySplitSpelt, .librarySplitSpeltPicked, .libraryUnplayed, .libraryDuplicatesPartial,
+             .libraryFixing:
             go(.settings)
             if screen == .libraryFixing { LibraryJobs.shared.pretend(["dup-kid-a"]) }
             if screen == .libraryHubFixing { LibraryJobs.shared.pretend([LibraryChecksModel.fixAllID], CheckProgress(done: 5, total: 12)) }
@@ -572,6 +573,7 @@ final class Router {
             case .librarySplits: [.libraryHub, .splitAlbums]
             case .librarySplit: [.libraryHub, .splitAlbums, .splitAlbum("wywh")]
             case .librarySplitGuests: [.libraryHub, .splitAlbums, .splitAlbum("donda")]
+            case .librarySplitSpelt, .librarySplitSpeltPicked: [.libraryHub, .splitAlbums, .splitAlbum("glass-orchard")]
             case .libraryUnplayed: [.libraryHub, .unplayed]
             default: [.libraryHub]
             }

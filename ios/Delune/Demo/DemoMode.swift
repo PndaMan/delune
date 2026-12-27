@@ -158,6 +158,8 @@ enum DemoScreen: String, CaseIterable, Sendable {
          libraryTags = "library-tags",
          libraryStorage = "library-storage", librarySplits = "library-splits", librarySplit = "library-split",
          librarySplitGuests = "library-split-guests",
+         // Spelt two ways: the two names asked for, and the fix of the one picked.
+         librarySplitSpelt = "library-split-spelt", librarySplitSpeltPicked = "library-split-spelt-picked",
          libraryUnplayed = "library-unplayed",
          // Duplicates while its first check reads the library, and a row that's fixing.
          libraryDuplicatesPartial = "library-duplicates-partial", libraryFixing = "library-fixing"

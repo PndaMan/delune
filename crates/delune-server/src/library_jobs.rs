@@ -527,6 +527,9 @@ fn one_album_in(root: &Path, folder: &str) -> bool {
         into: None,
         extra: Vec::new(),
         asks: false,
+        spellings: Vec::new(),
+        keep: None,
+        plans: Vec::new(),
     };
     splits::recheck(root, &finding).is_none()
 }
@@ -553,6 +556,7 @@ fn fix_one(root: &Path, item: &Item, batch: &str) -> Result<ItemDone, ItemError>
                 splits::ApplyError::Failed(why) => ItemError::Fail(why),
                 e @ splits::ApplyError::Blocked => ItemError::Skip("blocked", e.to_string()),
                 e @ splits::ApplyError::Changed => ItemError::Skip("changed", e.to_string()),
+                e @ splits::ApplyError::Choose => ItemError::Skip("choose", e.to_string()),
             }),
     }
 }

@@ -180,22 +180,46 @@ pub fn look(root: &Path, dir: &Path) -> Option<Look> {
             *by_key.entry(album_key(album)).or_default() += 1;
         }
     }
-    let main_key = by_key
+    let majority = by_key
         .iter()
         .max_by_key(|(k, n)| (**n, **k == folder_key, std::cmp::Reverse((*k).clone())))
         .map_or_else(|| folder_key.clone(), |(k, _)| k.clone());
-
-    let (members, others): (Vec<_>, Vec<_>) =
-        tracks.iter().partition(|(_, id)| id.album.as_deref().is_none_or(|a| album_key(a) == main_key));
+    // Most tracks misspelling the album the folder is named for: the folder's spelling
+    // wins, and of the misspelt tracks those that fit it join it. A track that spells the
+    // folder's name is never respelt.
+    let spelling = |key: &str| tracks.iter().find_map(|(_, id)| id.album.as_deref().filter(|a| album_key(a) == key));
+    let backed = by_key.contains_key(&folder_key)
+        && matches!((spelling(&folder_key), spelling(&majority)), (Some(f), Some(m)) if f == m || crate::typo::misspelt(f, m));
+    let main_key = if backed { &folder_key } else { &majority };
+    let (mut members, others): (Vec<&(PathBuf, Identity)>, Vec<_>) =
+        tracks.iter().partition(|(_, id)| id.album.as_deref().is_none_or(|a| album_key(a) == *main_key));
+    let mut reads: Vec<(PathBuf, crate::album_tags::Read)> =
+        members.iter().filter_map(|(p, _)| crate::album_tags::read(p).ok().map(|r| (p.clone(), r))).collect();
+    // A track whose album is a misspelling of this one is this album's, retagged in place.
+    let candidates: Vec<&(PathBuf, Identity)> = others
+        .iter()
+        .copied()
+        .filter(|(_, id)| id.album.as_deref().is_none_or(|a| album_key(a) != folder_key))
+        .collect();
+    let misspelled = crate::typo::misspellings(&reads, &candidates, backed);
     // The album's tags come whole from one of its tracks: the one whose Navidrome album
     // most of them are in. Every track that says anything else gets that set.
-    let reads: Vec<(PathBuf, crate::album_tags::Read)> =
-        members.iter().filter_map(|(p, _)| crate::album_tags::read(p).ok().map(|r| (p.clone(), r))).collect();
     let only_reads: Vec<crate::album_tags::Read> = reads.iter().map(|(_, r)| r.clone()).collect();
-    let mut tags = crate::album_tags::reference(&only_reads);
+    // The folder's own spelling, case and all, when it names this album.
+    let named =
+        dir.file_name().and_then(|n| n.to_str()).map(crate::merge::album_name).filter(|n| album_key(n) == *main_key);
+    let mut tags = crate::album_tags::reference_named(&only_reads, named);
     let album = most_common(members.iter().filter_map(|(_, id)| id.album.as_deref()))
         .or_else(|| dir.file_name().and_then(|n| n.to_str()).map(str::to_owned))
         .unwrap_or_default();
+    let (taken, others): (Vec<_>, Vec<_>) = others.into_iter().partition(|(p, _)| misspelled.contains(p));
+    for track in taken {
+        if let Ok(read) = crate::album_tags::read(&track.0) {
+            reads.push((track.0.clone(), read));
+        }
+        members.push(track);
+    }
+    reads.sort_by(|a, b| a.0.cmp(&b.0));
     tags.entry(Field::Album).or_insert_with(|| vec![album.clone()]);
     if let std::collections::btree_map::Entry::Vacant(slot) = tags.entry(Field::AlbumArtist) {
         let artists: Vec<String> = members.iter().filter_map(|(_, id)| album_artist(id)).collect();
@@ -447,7 +471,9 @@ pub fn tidy(root: &Path, dir: &Path, batch: &str) -> io::Result<Tidied> {
             crate::album_tags::audio_in(home).into_iter().filter(|p| crate::album_tags::read(p).is_ok()).collect();
         let reads: Vec<crate::album_tags::Read> =
             files.iter().filter_map(|p| crate::album_tags::read(p).ok()).collect();
-        let tags = crate::album_tags::reference(&reads);
+        let mut tags = crate::album_tags::reference(&reads);
+        // The track that joined may be the only one naming its release: it keeps it.
+        crate::album_tags::keep_release(&mut tags, &reads);
         crate::album_tags::harmonise(root, &files, &tags, batch).map_err(io::Error::other)?;
     }
     if !look.retag.is_empty() {

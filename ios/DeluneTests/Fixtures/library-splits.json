@@ -1,9 +1,444 @@
 {
-  "albums": 4,
-  "checked_at": 1798361691,
+  "albums": 6,
+  "checked_at": 1798410377,
   "checking": false,
   "error": null,
   "findings": [
+    {
+      "album": "Glass Orchrd / Glass Orchard",
+      "artist": "Kite Union",
+      "asks": true,
+      "blocked": null,
+      "changes": [],
+      "differs": [
+        "album",
+        "date"
+      ],
+      "extra": [],
+      "folders": [
+        "Kite Union/2003 - Glass Orchrd",
+        "Kite Union/2003 - Glass Orchard"
+      ],
+      "id": "19d812745d2a790dc54acdae",
+      "into": null,
+      "kind": "tags",
+      "pieces": 2,
+      "plans": [
+        {
+          "changes": [
+            {
+              "changes": [
+                {
+                  "from": [],
+                  "tag": "date",
+                  "to": [
+                    "2003"
+                  ]
+                }
+              ],
+              "file": "Kite Union/2003 - Glass Orchard/01.flac"
+            },
+            {
+              "changes": [
+                {
+                  "from": [],
+                  "tag": "date",
+                  "to": [
+                    "2003"
+                  ]
+                }
+              ],
+              "file": "Kite Union/2003 - Glass Orchard/02.flac"
+            },
+            {
+              "changes": [
+                {
+                  "from": [],
+                  "tag": "date",
+                  "to": [
+                    "2003"
+                  ]
+                }
+              ],
+              "file": "Kite Union/2003 - Glass Orchard/03.flac"
+            },
+            {
+              "changes": [
+                {
+                  "from": [],
+                  "tag": "date",
+                  "to": [
+                    "2003"
+                  ]
+                }
+              ],
+              "file": "Kite Union/2003 - Glass Orchard/04.flac"
+            },
+            {
+              "changes": [
+                {
+                  "from": [],
+                  "tag": "date",
+                  "to": [
+                    "2003"
+                  ]
+                }
+              ],
+              "file": "Kite Union/2003 - Glass Orchard/05.flac"
+            },
+            {
+              "changes": [
+                {
+                  "from": [
+                    "Glass Orchrd"
+                  ],
+                  "tag": "album",
+                  "to": [
+                    "Glass Orchard"
+                  ]
+                },
+                {
+                  "from": [],
+                  "tag": "date",
+                  "to": [
+                    "2003"
+                  ]
+                }
+              ],
+              "file": "Kite Union/2003 - Glass Orchrd/06.flac"
+            },
+            {
+              "changes": [
+                {
+                  "from": [
+                    "Glass Orchrd"
+                  ],
+                  "tag": "album",
+                  "to": [
+                    "Glass Orchard"
+                  ]
+                },
+                {
+                  "from": [],
+                  "tag": "date",
+                  "to": [
+                    "2003"
+                  ]
+                }
+              ],
+              "file": "Kite Union/2003 - Glass Orchrd/07.flac"
+            },
+            {
+              "changes": [
+                {
+                  "from": [
+                    "Glass Orchrd"
+                  ],
+                  "tag": "album",
+                  "to": [
+                    "Glass Orchard"
+                  ]
+                },
+                {
+                  "from": [],
+                  "tag": "date",
+                  "to": [
+                    "2003"
+                  ]
+                }
+              ],
+              "file": "Kite Union/2003 - Glass Orchrd/08.flac"
+            },
+            {
+              "changes": [
+                {
+                  "from": [
+                    "Glass Orchrd"
+                  ],
+                  "tag": "album",
+                  "to": [
+                    "Glass Orchard"
+                  ]
+                },
+                {
+                  "from": [],
+                  "tag": "date",
+                  "to": [
+                    "2003"
+                  ]
+                }
+              ],
+              "file": "Kite Union/2003 - Glass Orchrd/09.flac"
+            },
+            {
+              "changes": [
+                {
+                  "from": [
+                    "Glass Orchrd"
+                  ],
+                  "tag": "album",
+                  "to": [
+                    "Glass Orchard"
+                  ]
+                },
+                {
+                  "from": [],
+                  "tag": "date",
+                  "to": [
+                    "2003"
+                  ]
+                }
+              ],
+              "file": "Kite Union/2003 - Glass Orchrd/10.flac"
+            },
+            {
+              "changes": [
+                {
+                  "from": [
+                    "Glass Orchrd"
+                  ],
+                  "tag": "album",
+                  "to": [
+                    "Glass Orchard"
+                  ]
+                },
+                {
+                  "from": [],
+                  "tag": "date",
+                  "to": [
+                    "2003"
+                  ]
+                }
+              ],
+              "file": "Kite Union/2003 - Glass Orchrd/11.flac"
+            },
+            {
+              "changes": [
+                {
+                  "from": [
+                    "Glass Orchrd"
+                  ],
+                  "tag": "album",
+                  "to": [
+                    "Glass Orchard"
+                  ]
+                },
+                {
+                  "from": [],
+                  "tag": "date",
+                  "to": [
+                    "2003"
+                  ]
+                }
+              ],
+              "file": "Kite Union/2003 - Glass Orchrd/12.flac"
+            }
+          ],
+          "into": "Kite Union/2003 - Glass Orchard",
+          "spelling": "Glass Orchard"
+        },
+        {
+          "changes": [
+            {
+              "changes": [
+                {
+                  "from": [
+                    "Glass Orchard"
+                  ],
+                  "tag": "album",
+                  "to": [
+                    "Glass Orchrd"
+                  ]
+                },
+                {
+                  "from": [],
+                  "tag": "date",
+                  "to": [
+                    "2003"
+                  ]
+                }
+              ],
+              "file": "Kite Union/2003 - Glass Orchard/01.flac"
+            },
+            {
+              "changes": [
+                {
+                  "from": [
+                    "Glass Orchard"
+                  ],
+                  "tag": "album",
+                  "to": [
+                    "Glass Orchrd"
+                  ]
+                },
+                {
+                  "from": [],
+                  "tag": "date",
+                  "to": [
+                    "2003"
+                  ]
+                }
+              ],
+              "file": "Kite Union/2003 - Glass Orchard/02.flac"
+            },
+            {
+              "changes": [
+                {
+                  "from": [
+                    "Glass Orchard"
+                  ],
+                  "tag": "album",
+                  "to": [
+                    "Glass Orchrd"
+                  ]
+                },
+                {
+                  "from": [],
+                  "tag": "date",
+                  "to": [
+                    "2003"
+                  ]
+                }
+              ],
+              "file": "Kite Union/2003 - Glass Orchard/03.flac"
+            },
+            {
+              "changes": [
+                {
+                  "from": [
+                    "Glass Orchard"
+                  ],
+                  "tag": "album",
+                  "to": [
+                    "Glass Orchrd"
+                  ]
+                },
+                {
+                  "from": [],
+                  "tag": "date",
+                  "to": [
+                    "2003"
+                  ]
+                }
+              ],
+              "file": "Kite Union/2003 - Glass Orchard/04.flac"
+            },
+            {
+              "changes": [
+                {
+                  "from": [
+                    "Glass Orchard"
+                  ],
+                  "tag": "album",
+                  "to": [
+                    "Glass Orchrd"
+                  ]
+                },
+                {
+                  "from": [],
+                  "tag": "date",
+                  "to": [
+                    "2003"
+                  ]
+                }
+              ],
+              "file": "Kite Union/2003 - Glass Orchard/05.flac"
+            },
+            {
+              "changes": [
+                {
+                  "from": [],
+                  "tag": "date",
+                  "to": [
+                    "2003"
+                  ]
+                }
+              ],
+              "file": "Kite Union/2003 - Glass Orchrd/06.flac"
+            },
+            {
+              "changes": [
+                {
+                  "from": [],
+                  "tag": "date",
+                  "to": [
+                    "2003"
+                  ]
+                }
+              ],
+              "file": "Kite Union/2003 - Glass Orchrd/07.flac"
+            },
+            {
+              "changes": [
+                {
+                  "from": [],
+                  "tag": "date",
+                  "to": [
+                    "2003"
+                  ]
+                }
+              ],
+              "file": "Kite Union/2003 - Glass Orchrd/08.flac"
+            },
+            {
+              "changes": [
+                {
+                  "from": [],
+                  "tag": "date",
+                  "to": [
+                    "2003"
+                  ]
+                }
+              ],
+              "file": "Kite Union/2003 - Glass Orchrd/09.flac"
+            },
+            {
+              "changes": [
+                {
+                  "from": [],
+                  "tag": "date",
+                  "to": [
+                    "2003"
+                  ]
+                }
+              ],
+              "file": "Kite Union/2003 - Glass Orchrd/10.flac"
+            },
+            {
+              "changes": [
+                {
+                  "from": [],
+                  "tag": "date",
+                  "to": [
+                    "2003"
+                  ]
+                }
+              ],
+              "file": "Kite Union/2003 - Glass Orchrd/11.flac"
+            },
+            {
+              "changes": [
+                {
+                  "from": [],
+                  "tag": "date",
+                  "to": [
+                    "2003"
+                  ]
+                }
+              ],
+              "file": "Kite Union/2003 - Glass Orchrd/12.flac"
+            }
+          ],
+          "into": "Kite Union/2003 - Glass Orchrd",
+          "spelling": "Glass Orchrd"
+        }
+      ],
+      "spellings": [
+        "Glass Orchard",
+        "Glass Orchrd"
+      ],
+      "tracks": 12
+    },
     {
       "album": "Wish You Were Here 50 [Explicit]",
       "artist": "Pink Floyd",
@@ -55,13 +490,15 @@
       "folders": [
         "Pink Floyd/Wish You Were Here 50 [Explicit]"
       ],
-      "id": "836e23b5d8aee25ac096cb72",
+      "id": "5dd9b1610d4fd3e1f708ff5a",
       "into": null,
       "kind": "tags",
       "pieces": 3,
+      "plans": [],
+      "spellings": [],
       "tracks": 4
     }
   ],
   "progress": null,
-  "tracks": 8
+  "tracks": 20
 }

@@ -26,6 +26,7 @@ pub mod tagcheck;
 pub mod testing;
 pub mod tidy;
 pub mod trash;
+pub mod typo;
 pub mod verify;
 
 #[cfg(test)]
@@ -35,5 +36,7 @@ mod hit_rate_tests;
 
 #[cfg(test)]
 mod half_album_tests;
+#[cfg(test)]
+mod half_album_typo_tests;
 
 pub use naming::{MultiDisc, NamingOptions, Template, TemplateError, TrackFields, Whitespace};

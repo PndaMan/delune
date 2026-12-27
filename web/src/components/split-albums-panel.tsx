@@ -5,8 +5,9 @@ import { useState } from "react"
 import { Cover } from "@/components/cover"
 import { AlbumLink, CheckFailed, CheckingLine, StaleCheck } from "@/components/library-check-state"
 import { Button } from "@/components/ui/button"
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
 import { ApiError, errorText, toApiError } from "@/lib/api"
-import type { AlbumTag, LibraryJob, LibrarySplits, SplitFinding } from "@/lib/api.generated"
+import type { AlbumTag, LibraryJob, LibrarySplits, SplitFileChange, SplitFinding, SplitPlan } from "@/lib/api.generated"
 import { runJob } from "@/lib/library-jobs"
 import { useArtwork } from "@/lib/artwork"
 import { plural } from "@/lib/format"
@@ -81,6 +82,9 @@ function useSplits() {
 const listTags = (tags: AlbumTag[]) => tags.map((t) => TAG_NAME[t]).join(", ")
 const values = (v: string[]) => (v.length ? v.join("; ") : "none")
 
+/** A Fix pressed: on an album spelt two ways, with the name picked. */
+type Pressed = { finding: SplitFinding; keep?: string }
+
 /** Albums Navidrome shows as several, and the tags that make one again. */
 export function SplitAlbumsPanel() {
   const splits = useSplits()
@@ -94,24 +98,24 @@ export function SplitAlbumsPanel() {
       void client.invalidateQueries({ queryKey: KEY })
     }
   }
-  const fix = useOptimisticStart<SplitFinding, LibraryJob, LibrarySplits>({
+  const fix = useOptimisticStart<Pressed, LibraryJob, LibrarySplits>({
     queryKey: [...KEY],
     // A job on the server. One that changed since the check is checked again by itself, and
     // leaves the list when it's one album already.
-    start: async (finding) => {
+    start: async ({ finding, keep }) => {
       try {
-        return await runJob("POST", "/library/splits/fix", { id: finding.id, confirm: true })
+        return await runJob("POST", "/library/splits/fix", { id: finding.id, confirm: true, keep: keep ?? null })
       } catch (e) {
         if (e instanceof ApiError && e.code === "changed") void recheckOne(finding.id)
         throw e
       }
     },
     show: () => (data) => data,
-    key: (finding) => finding.id,
-    label: (finding) => finding.album,
+    key: ({ finding }) => finding.id,
+    label: ({ finding, keep }) => keep ?? finding.album,
     quiet: true,
     alsoRefresh: [{ queryKey: ["library", "health"] }],
-    onSuccess: (_, finding) => toast(`${finding.album} is one album again`),
+    onSuccess: (_, { finding, keep }) => toast(`${keep ?? finding.album} is one album again`),
   })
   const starts = useStarts<LibrarySplits>([...KEY])
   const [confirmAll, setConfirmAll] = useState(false)
@@ -194,7 +198,7 @@ export function SplitAlbumsPanel() {
                 admin={me.admin}
                 fixing={fixingAll || start?.state === "starting"}
                 failed={start?.state === "failed" ? (start.reason ?? "That didn't work.") : null}
-                onFix={() => fix.mutate(finding)}
+                onFix={(keep) => fix.mutate({ finding, keep })}
               />
             )
           })}
@@ -215,18 +219,22 @@ function SplitRow({
   admin: boolean
   fixing: boolean
   failed: string | null
-  onFix: () => void
+  onFix: (keep?: string) => void
 }) {
   const [open, setOpen] = useState(false)
-  const art = useArtwork(finding.artist, finding.album)
+  // Spelt two ways: the name its title shows, the one hovered in Fix's menu or picked.
+  const [named, setNamed] = useState<string | null>(null)
+  const [picked, setPicked] = useState<string | null>(null)
+  const lookup = finding.spellings[0] ?? finding.album
+  const art = useArtwork(finding.artist, lookup)
   return (
     <li className="py-4">
       <div className="flex items-center gap-3">
-        <AlbumLink artist={finding.artist} title={finding.album} className="shrink-0 rounded-lg">
-          <Cover src={art.data?.thumb ?? null} alt={finding.album} className="cover-small" />
+        <AlbumLink artist={finding.artist} title={lookup} className="shrink-0 rounded-lg">
+          <Cover src={art.data?.thumb ?? null} alt={lookup} className="cover-small" />
         </AlbumLink>
         <button type="button" className="min-w-0 flex-1 text-left" onClick={() => setOpen(!open)} aria-expanded={open}>
-          <p className="truncate type-body font-medium">{finding.album}</p>
+          <p className="truncate type-body font-medium">{rowTitle(finding, named)}</p>
           <p className="truncate type-footnote text-muted-foreground">
             {finding.artist}, shows as {finding.pieces}
           </p>
@@ -244,17 +252,45 @@ function SplitRow({
           className={cn("size-4 shrink-0 text-muted-foreground transition-transform", open && "rotate-180")}
           aria-hidden
         />
-        {admin && !finding.blocked && (
-          <Button variant="outline" size="sm" onClick={onFix} disabled={fixing}>
+        {admin && !finding.blocked && finding.spellings.length === 0 && (
+          <Button variant="outline" size="sm" onClick={() => onFix()} disabled={fixing}>
             {fixing && <Spinner />}
             {fixing ? "Fixing" : "Fix"}
           </Button>
+        )}
+        {admin && !finding.blocked && finding.spellings.length > 0 && (
+          // Nothing tells which spelling is right: Fix asks which name to keep.
+          <DropdownMenu onOpenChange={(isOpen) => !isOpen && setNamed(picked)}>
+            <DropdownMenuTrigger disabled={fixing} render={<Button variant="outline" size="sm" />}>
+              {fixing && <Spinner />}
+              {fixing ? "Fixing" : "Fix"}
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end">
+              {finding.plans.map((plan) => (
+                <DropdownMenuItem
+                  key={plan.spelling}
+                  onMouseEnter={() => setNamed(plan.spelling)}
+                  onFocus={() => setNamed(plan.spelling)}
+                  onClick={() => {
+                    setPicked(plan.spelling)
+                    setNamed(plan.spelling)
+                    onFix(plan.spelling)
+                  }}
+                >
+                  <span className="min-w-0">
+                    <span className="block truncate">{plan.spelling}</span>
+                    <span className="block truncate type-footnote text-muted-foreground">{planLine(plan)}</span>
+                  </span>
+                </DropdownMenuItem>
+              ))}
+            </DropdownMenuContent>
+          </DropdownMenu>
         )}
       </div>
       {failed && <p className="mt-2 type-footnote text-destructive">{failed}</p>}
       {finding.blocked && <p className="mt-2 type-footnote text-muted-foreground">{BLOCKED[finding.blocked]}</p>}
       {finding.asks && !finding.blocked && (
-        <p className="mt-2 type-footnote text-muted-foreground">Maybe two albums of one name</p>
+        <p className="mt-2 type-footnote text-muted-foreground">{askLine(finding)}</p>
       )}
       {open && finding.kind !== "tags" && (
         <ul className="mt-3 space-y-0.5 type-footnote">
@@ -270,17 +306,57 @@ function SplitRow({
           ))}
         </ul>
       )}
-      {open && finding.kind === "tags" && (finding.into || finding.extra.length > 0) && (
+      {open && finding.kind === "tags" && finding.spellings.length === 0 && (
+        <Plan into={finding.into} extra={finding.extra} changes={finding.changes} />
+      )}
+      {open && finding.kind === "tags" && finding.spellings.length > 0 && <SpeltPlans finding={finding} />}
+    </li>
+  )
+}
+
+/** A row's title: spelt two ways, the name hovered or picked, else both names as the server sends them. */
+export const rowTitle = (finding: SplitFinding, named: string | null) =>
+  named && finding.spellings.includes(named) ? named : finding.album
+
+/** Why a finding waits for someone to press Fix. */
+export const askLine = (finding: SplitFinding) =>
+  finding.spellings.length > 0 ? "Spelt two ways" : "Maybe two albums of one name"
+
+/** What one name's fix does, in a line: how many tracks it retags, and where they all go. */
+const planLine = (plan: SplitPlan) =>
+  [plan.changes.length ? `Retags ${plural(plan.changes.length, "track")}` : null, plan.into?.split("/").at(-1)]
+    .filter(Boolean)
+    .join(", into ")
+
+/** An album spelt two ways: no fix of its own, each name's exactly as picking it does it. */
+export function SpeltPlans({ finding }: { finding: SplitFinding }) {
+  return (
+    <div className="mt-3 space-y-4">
+      {finding.plans.map((plan) => (
+        <section key={plan.spelling} className="min-w-0">
+          <p className="truncate type-footnote font-medium">{plan.spelling}</p>
+          <Plan into={plan.into} extra={finding.extra} changes={plan.changes} />
+        </section>
+      ))}
+    </div>
+  )
+}
+
+/** A fix as its dry run: the folder it all goes into, worse copies to the trash, each track's tag changes. */
+function Plan({ into, extra, changes }: { into: string | null; extra: string[]; changes: SplitFileChange[] }) {
+  return (
+    <>
+      {(into || extra.length > 0) && (
         <ul className="mt-3 space-y-0.5 type-footnote">
-          {finding.into && (
+          {into && (
             <li className="flex min-w-0 gap-2">
               <span className="shrink-0 text-q-lossless">Into</span>
-              <span className="truncate text-muted-foreground" title={finding.into}>
-                {finding.into}
+              <span className="truncate text-muted-foreground" title={into}>
+                {into}
               </span>
             </li>
           )}
-          {finding.extra.map((file) => (
+          {extra.map((file) => (
             <li key={file} className="flex min-w-0 gap-2">
               <span className="shrink-0 text-muted-foreground">Trash</span>
               <span className="truncate text-muted-foreground" title={file}>
@@ -290,27 +366,25 @@ function SplitRow({
           ))}
         </ul>
       )}
-      {open && finding.kind === "tags" && (
-        <ul className="mt-3 space-y-3 type-footnote">
-          {finding.changes.map((file) => (
-            <li key={file.file} className="min-w-0">
-              <p className="truncate font-medium" title={file.file}>
-                {file.file.split("/").at(-1)}
-              </p>
-              <ul className="mt-0.5 space-y-0.5">
-                {file.changes.map((change) => (
-                  <li key={change.tag} className="flex min-w-0 flex-wrap gap-x-2">
-                    <span className="text-muted-foreground">{TAG_NAME[change.tag]}</span>
-                    <s className="truncate text-muted-foreground">{values(change.from)}</s>
-                    <ArrowRight className="mt-0.5 size-3.5 shrink-0 text-muted-foreground" />
-                    <span className="truncate text-q-lossless">{values(change.to)}</span>
-                  </li>
-                ))}
-              </ul>
-            </li>
-          ))}
-        </ul>
-      )}
-    </li>
+      <ul className="mt-3 space-y-3 type-footnote">
+        {changes.map((file) => (
+          <li key={file.file} className="min-w-0">
+            <p className="truncate font-medium" title={file.file}>
+              {file.file.split("/").at(-1)}
+            </p>
+            <ul className="mt-0.5 space-y-0.5">
+              {file.changes.map((change) => (
+                <li key={change.tag} className="flex min-w-0 flex-wrap gap-x-2">
+                  <span className="text-muted-foreground">{TAG_NAME[change.tag]}</span>
+                  <s className="truncate text-muted-foreground">{values(change.from)}</s>
+                  <ArrowRight className="mt-0.5 size-3.5 shrink-0 text-muted-foreground" />
+                  <span className="truncate text-q-lossless">{values(change.to)}</span>
+                </li>
+              ))}
+            </ul>
+          </li>
+        ))}
+      </ul>
+    </>
   )
 }

@@ -100,24 +100,49 @@ struct SplitAlbumView: View {
     @Environment(AppModel.self) private var app
     @Environment(\.dismiss) private var dismiss
     @State private var confirming = false
+    /// Spelt two ways: which name to keep is asked first, and only then is its fix shown.
+    @State private var choosing = false
+    @State private var picked: String?
+    @State private var demoOpened = false
     private var model: SplitAlbumsModel { .shared }
     private var jobs: LibraryJobs { .shared }
 
     var body: some View {
         let finding = model.finding(id)
-        SettingsPage(finding?.album ?? "Split album") {
+        let plan = finding?.plan(picked)
+        SettingsPage(finding?.title(picked: picked) ?? "Split album") {
             if let finding {
                 header(finding).titleRow()
                 if let blocked = finding.blocked {
                     Text(blocked.reason).font(.plex(.footnote)).foregroundStyle(.inkSecondary).titleRow()
                 } else if finding.asks {
-                    Text("Maybe two albums of one name").font(.plex(.footnote)).foregroundStyle(.inkSecondary).titleRow()
+                    HStack {
+                        Text(finding.spellings.isEmpty ? "Maybe two albums of one name" : "Spelt two ways")
+                            .font(.plex(.footnote))
+                            .foregroundStyle(.inkSecondary)
+                        Spacer(minLength: Spacing.xs)
+                        // A name picked: it can be picked again before the fix.
+                        if plan != nil {
+                            Button("Change") { choosing = true }
+                                .font(.plex(.footnote, weight: .semibold))
+                                .foregroundStyle(.brand)
+                        }
+                    }
+                    .titleRow()
                 }
                 if let reason = jobs.reason(finding.id) {
                     Text(reason).font(.plex(.footnote)).foregroundStyle(.danger).titleRow()
                 }
+                if let plan, let into = plan.into {
+                    Section {
+                        SettingsLabel(title: into, systemImage: "folder").flatListRow()
+                    } header: {
+                        SettingsHeader(plan.spelling)
+                    }
+                }
                 if finding.kind == .tags {
-                    ForEach(finding.changes) { file in
+                    // Spelt two ways: nothing until a name is picked, then exactly that name's fix.
+                    ForEach(finding.spellings.isEmpty ? finding.changes : plan?.changes ?? []) { file in
                         Section {
                             ForEach(file.changes) { change in changeRow(change).flatListRow() }
                         } header: {
@@ -138,25 +163,38 @@ struct SplitAlbumView: View {
         .task { if model.report == nil { await model.load(app) } }
         // Fixed somewhere else, or gone after a check: back to the list rather than a dead end.
         .onChange(of: finding == nil) { _, gone in if gone, model.report != nil { dismiss() } }
-        .confirmationDialog(confirmTitle(finding), isPresented: $confirming, titleVisibility: .visible) {
-            Button("Make it one album") {
-                if let finding { fix(finding) }
+        // Nothing tells which spelling is right: just the two names.
+        .confirmationDialog("", isPresented: $choosing, titleVisibility: .hidden) {
+            ForEach(finding?.spellings ?? [], id: \.self) { name in
+                Button(name) { picked = name }
             }
+        }
+        .confirmationDialog(confirmTitle(finding, plan), isPresented: $confirming, titleVisibility: .visible) {
+            Button("Make it one album") {
+                if let finding { fix(finding, keep: plan?.spelling) }
+            }
+        }
+        .onChange(of: finding?.id, initial: true) {
+            guard !demoOpened, finding?.spellings.isEmpty == false else { return }
+            demoOpened = true
+            if DemoMode.screen == .librarySplitSpelt { choosing = true }
+            if DemoMode.screen == .librarySplitSpeltPicked { picked = finding?.spellings.last }
         }
     }
 
-    private func confirmTitle(_ finding: SplitFinding?) -> String {
+    private func confirmTitle(_ finding: SplitFinding?, _ plan: SplitPlan?) -> String {
         guard let finding else { return "" }
+        let changes = finding.spellings.isEmpty ? finding.changes.count : plan?.changes.count ?? 0
         return finding.kind == .tags
-            ? "Retag \(Format.plural(finding.changes.count, "track"))?"
+            ? "Retag \(Format.plural(changes, "track"))?"
             : "Move \(Format.plural(finding.tracks, "track")) into one folder?"
     }
 
     /// Starts the fix, then shows the next split in this page's place, or goes back when it was
     /// the last one.
-    private func fix(_ finding: SplitFinding) {
+    private func fix(_ finding: SplitFinding, keep: String? = nil) {
         let next = SplitAlbumsModel.next(after: finding.id, in: model.report?.findings ?? [], skipping: jobs.isFixing)
-        model.fix(finding, app)
+        model.fix(finding, keep: keep, app)
         let path = SettingsNavigation.shared
         if let next, !path.path.isEmpty {
             path.path.removeLast()
@@ -180,7 +218,9 @@ struct SplitAlbumView: View {
             }
             Spacer(minLength: Spacing.xs)
             if app.me?.admin == true && finding.blocked == nil {
-                Button(fixing ? "Fixing" : "Fix") { confirming = true }
+                Button(fixing ? "Fixing" : "Fix") {
+                    if finding.spellings.isEmpty || finding.plan(picked) != nil { confirming = true } else { choosing = true }
+                }
                     .font(.plex(.bodyMedium))
                     .buttonStyle(.glassProminent)
                     .disabled(fixing)

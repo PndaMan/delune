@@ -206,6 +206,7 @@ fn main() {
         AlbumTag,
         SplitTagChange,
         SplitFileChange,
+        SplitPlan,
         SplitBlocked,
         SplitFinding,
         LibrarySplits,

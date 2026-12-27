@@ -334,6 +334,7 @@ fn joins_by_itself(root: &Path, finding: &splits::Finding, imported: &HashSet<&s
     // One that would put a copy of a song in the trash, or may be two albums, waits for an admin.
     if finding.blocked.is_some()
         || finding.asks
+        || !finding.spellings.is_empty()
         || !finding.extra.is_empty()
         || !finding.files.iter().all(|f| trash::is_safe(f))
     {
@@ -398,12 +399,13 @@ async fn join_pass(app: &AppState) -> Ran {
         return Ran::Done { batches: Vec::new(), left: Vec::new() };
     }
     let ignored = crate::library_health::ignored(app);
+    let imports = crate::split_albums::imports(app);
     let looked = tokio::task::spawn_blocking({
         let root = root.clone();
         move || -> Result<Vec<Join>, String> {
             crate::background::readable(&root)?;
             let imported: HashSet<&str> = imported.iter().map(String::as_str).collect();
-            let scan = splits::scan(&root);
+            let scan = splits::scan_known(&root, &imports, &|_, _| {});
             Ok(scan
                 .findings
                 .iter()

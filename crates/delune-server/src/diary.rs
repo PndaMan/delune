@@ -111,6 +111,10 @@ struct FileSync {
     /// better copies that took the rating of the one they replaced.
     #[serde(default)]
     ours: BTreeSet<String>,
+    /// When delune first imported into each of those folders (Unix seconds). Never
+    /// pruned: Split albums goes by it to tell which of two spellings came first.
+    #[serde(default)]
+    imported_at: BTreeMap<String, u64>,
     #[serde(default)]
     last_run: u64,
 }
@@ -166,10 +170,27 @@ impl Diaries {
 
     /// Remember library folders (relative) that delune imported downloads into.
     pub fn imported_into(&self, folders: impl IntoIterator<Item = String>) {
+        self.imported_into_at(folders, now());
+    }
+
+    /// [`Self::imported_into`] at `at` (Unix seconds); the first time a folder is told
+    /// of is the one kept.
+    pub(crate) fn imported_into_at(&self, folders: impl IntoIterator<Item = String>, at: u64) {
         let folders: Vec<String> = folders.into_iter().filter(|f| !f.is_empty()).collect();
         if !folders.is_empty() {
-            self.with_files(|sync| sync.imported.extend(folders));
+            self.with_files(|sync| {
+                for folder in &folders {
+                    sync.imported_at.entry(folder.clone()).or_insert(at);
+                }
+                sync.imported.extend(folders);
+            });
         }
+    }
+
+    /// When delune first imported into each library folder (relative), as far back as
+    /// the record goes.
+    pub fn import_times(&self) -> BTreeMap<String, u64> {
+        self.files.lock().unwrap_or_else(PoisonError::into_inner).imported_at.clone()
     }
 
     /// Files (relative) that took the library's own rating when they replaced a copy:

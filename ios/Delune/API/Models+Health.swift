@@ -297,6 +297,13 @@ struct SplitFileChange: Decodable, Sendable, Equatable, Identifiable {
 
 /// Why an album shows as several: tags that disagree, folders, or one folder holding another
 /// album's tracks.
+/// What a fix of an album spelt two ways does when it keeps `spelling`: exactly this.
+struct SplitPlan: Decodable, Sendable, Equatable {
+    var spelling: String
+    var into: String?
+    @Lossy var changes: [SplitFileChange]
+}
+
 enum SplitKind: String, Decodable, Sendable {
     case tags, folders, mixed, unknown
     init(from decoder: any Decoder) throws {
@@ -318,9 +325,13 @@ struct SplitFinding: Decodable, Sendable, Equatable, Identifiable, Hashable {
     var kind: SplitKind = .tags
     /// Maybe one album, maybe two of one name: fixed only when someone picks it.
     var asks = false
+    /// Spelt two ways with nothing to tell which is right: Fix keeps the name picked from these.
+    /// `changes` stays empty; `plans` holds what each name's fix does.
+    var spellings: [String] = []
+    @Lossy var plans: [SplitPlan]
 
     enum CodingKeys: String, CodingKey {
-        case id, artist, album, folders, tracks, pieces, differs, blocked, changes, kind, asks
+        case id, artist, album, folders, tracks, pieces, differs, blocked, changes, kind, asks, spellings, plans
     }
 
     init(from decoder: any Decoder) throws {
@@ -336,6 +347,8 @@ struct SplitFinding: Decodable, Sendable, Equatable, Identifiable, Hashable {
         _changes = try c.decode(Lossy<SplitFileChange>.self, forKey: .changes)
         kind = try c.decodeIfPresent(SplitKind.self, forKey: .kind) ?? .tags
         asks = try c.decodeIfPresent(Bool.self, forKey: .asks) ?? false
+        spellings = try c.decodeIfPresent([String].self, forKey: .spellings) ?? []
+        _plans = try c.decodeIfPresent(Lossy<SplitPlan>.self, forKey: .plans) ?? Lossy(wrappedValue: [])
     }
 
     init(id: String, artist: String, album: String, folders: [String], tracks: Int, pieces: Int,
@@ -350,7 +363,15 @@ struct SplitFinding: Decodable, Sendable, Equatable, Identifiable, Hashable {
         self.blocked = blocked
         self._changes = Lossy(wrappedValue: changes)
         self.kind = kind
+        self._plans = Lossy(wrappedValue: [])
     }
+
+    /// What picking `spelling` does.
+    func plan(_ spelling: String?) -> SplitPlan? { plans.first { $0.spelling == spelling } }
+
+    /// Its title: spelt two ways, the name picked, or both names (as the server sends them,
+    /// the one more tracks have first) until one is.
+    func title(picked: String?) -> String { plan(picked)?.spelling ?? album }
 
     static func == (a: Self, b: Self) -> Bool { a.id == b.id }
     func hash(into hasher: inout Hasher) { hasher.combine(id) }
@@ -428,7 +449,7 @@ struct ListenBrainzAccount: Decodable, Sendable, Equatable {
 }
 
 private struct IdBody: Encodable, Sendable { var id: String }
-private struct ConfirmBody: Encodable, Sendable { var id: String; var confirm: Bool }
+private struct SplitFixBody: Encodable, Sendable { var id: String; var confirm: Bool; var keep: String? }
 private struct FixAllBody: Encodable, Sendable { var ids: [String]; var confirm: Bool }
 private struct TokenBody: Encodable, Sendable { var token: String }
 
@@ -511,8 +532,8 @@ extension DeluneAPI {
     }
 
     /// Admins only: rewrites the tracks' album tags (or merges the folders) exactly as shown.
-    func fixSplit(_ id: String) async throws -> LibraryJob {
-        try await send("POST", "/library/splits/fix", body: ConfirmBody(id: id, confirm: true))
+    func fixSplit(_ id: String, keep: String? = nil) async throws -> LibraryJob {
+        try await send("POST", "/library/splits/fix", body: SplitFixBody(id: id, confirm: true, keep: keep))
     }
 
     /// Admins only: every split album listed (or these), as one job with one Undo.

@@ -222,6 +222,13 @@ fn is_decoration(inner: &str) -> bool {
 /// or ripper adds: `2022 - USB`, `USB (2022)` and `USB [FLAC]` are all `usb`.
 #[must_use]
 pub fn album_key(name: &str) -> String {
+    title_key(album_name(name))
+}
+
+/// An album's name from a folder name, as written, without the year or format a
+/// template or ripper adds: `1998 - Glass Orchard [FLAC]` is `Glass Orchard`.
+#[must_use]
+pub fn album_name(name: &str) -> &str {
     let mut s = name.trim();
     if let Some((head, rest)) = s.split_once(" - ")
         && head.len() == 4
@@ -242,7 +249,7 @@ pub fn album_key(name: &str) -> String {
         }
         s = &t[..open];
     }
-    title_key(s)
+    s.trim()
 }
 
 /// Words that make a bracketed or trailing part of an album name a note about the
@@ -437,7 +444,7 @@ impl Songs {
 
     /// Whether the two fit one tracklist: every track numbered, no place taken twice,
     /// both name the same track total for each disc and every place is within it.
-    fn one_tracklist(&self, other: &Self) -> bool {
+    pub(crate) fn one_tracklist(&self, other: &Self) -> bool {
         let gaps = self.unnumbered + other.unnumbered + self.doubled + other.doubled;
         if gaps > 0 || self.places.is_empty() || other.places.is_empty() {
             return false;
@@ -461,6 +468,22 @@ impl Songs {
                 }
                 _ => false,
             })
+    }
+
+    /// Whether the two number one tracklist with no track total to go by: every track
+    /// numbered, no place taken twice, and on each disc together they're 1 to its last
+    /// number, with no gap.
+    pub(crate) fn numbered_through(&self, other: &Self) -> bool {
+        let gaps = self.unnumbered + other.unnumbered + self.doubled + other.doubled;
+        if gaps > 0 || self.places.is_empty() || other.places.is_empty() || !self.places.is_disjoint(&other.places) {
+            return false;
+        }
+        let all: std::collections::BTreeSet<(u32, u32)> = self.places.union(&other.places).copied().collect();
+        let discs: std::collections::BTreeSet<u32> = all.iter().map(|(d, _)| *d).collect();
+        discs.into_iter().all(|disc| {
+            let numbers: Vec<u32> = all.iter().filter(|(d, _)| *d == disc).map(|(_, n)| *n).collect();
+            numbers.iter().zip(1..).all(|(n, want)| *n == want)
+        })
     }
 
     /// Whether `other` fills in the album this holds, so they're pieces of one album:
