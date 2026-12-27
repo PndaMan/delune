@@ -507,6 +507,7 @@ mod tests {
             avatar: None,
             token: None,
             external: None,
+            integrations: Vec::new(),
         });
         assert_eq!(press(&mut app, KeyCode::Char('i')), Action::None);
         assert!(app.confirm.is_none());
@@ -636,6 +637,7 @@ mod tests {
             free_declined: Vec::new(),
             looking_up: false,
             fallback_tried: false,
+            integrations_tried: false,
             kept_options: Vec::new(),
             target_album: None,
             only_missing: false,
@@ -679,6 +681,7 @@ mod tests {
             avatar: None,
             token: None,
             external: None,
+            integrations: Vec::new(),
         });
         assert_eq!(press(&mut app, KeyCode::Char('b')), Action::None, "not without the right to download");
         assert!(app.current_notice().is_some_and(|n| n.bad));
@@ -727,6 +730,7 @@ mod tests {
             avatar: None,
             token: None,
             external: None,
+            integrations: Vec::new(),
         });
         assert_eq!(press(&mut app, KeyCode::Char('a')), Action::None);
         assert_eq!(app.requests_to_decide(), 0);
@@ -899,6 +903,7 @@ mod tests {
                 avatar: None,
                 token: None,
                 external: None,
+                integrations: Vec::new(),
             });
             app.begin_search(url);
             app.on_search_event(SearchEvent::Resolved {

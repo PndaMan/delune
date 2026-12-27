@@ -219,7 +219,7 @@ impl Metadata {
     }
 
     /// A placeholder's value; empty when unknown.
-    fn value(&self, key: &str) -> String {
+    pub(crate) fn value(&self, key: &str) -> String {
         match key {
             "kind" => if self.is_track() { "track" } else { "album" }.to_owned(),
             "artist" => self.artist.clone().unwrap_or_default(),
@@ -260,13 +260,19 @@ impl Metadata {
 /// looks like a placeholder stays as it is.
 #[must_use]
 pub fn fill(template: &str, value: impl Fn(&str) -> Option<String>) -> String {
+    fill_keys(template, PLACEHOLDERS, value)
+}
+
+/// [`fill`], knowing only the placeholders in `keys`.
+#[must_use]
+pub fn fill_keys(template: &str, keys: &[&str], value: impl Fn(&str) -> Option<String>) -> String {
     let mut out = String::with_capacity(template.len());
     let mut rest = template;
     while let Some(open) = rest.find('{') {
         out.push_str(&rest[..open]);
         let after = &rest[open + 1..];
         match after.find('}').map(|close| (close, &after[..close])) {
-            Some((close, key)) if PLACEHOLDERS.contains(&key) => {
+            Some((close, key)) if keys.contains(&key) => {
                 out.push_str(&value(key).unwrap_or_default());
                 rest = &after[close + 1..];
             }
@@ -617,7 +623,7 @@ fn loggable_url(text: &str) -> String {
 
 /// Arguments as they may be logged: anything that looks like a credential, the
 /// value after a flag that names one, and web addresses past their host are hidden.
-fn loggable_args(arguments: &[String]) -> Vec<String> {
+pub(crate) fn loggable_args(arguments: &[String]) -> Vec<String> {
     let mut out = Vec::with_capacity(arguments.len());
     let mut hide_next = false;
     for argument in arguments {
@@ -1457,7 +1463,7 @@ async fn test_command(settings: &ExternalSource) -> ExternalTest {
 }
 
 /// Where `program` is: a path as given, or the first match on `PATH`.
-fn find_program(program: &str) -> Option<PathBuf> {
+pub(crate) fn find_program(program: &str) -> Option<PathBuf> {
     let runnable = |path: &Path| {
         let Ok(meta) = std::fs::metadata(path) else { return false };
         #[cfg(unix)]
@@ -1697,7 +1703,7 @@ fn shown_name(settings: &ExternalSource) -> String {
 }
 
 /// Whether anything is in `folder`, at any depth.
-fn has_files(folder: &Path) -> bool {
+pub(crate) fn has_files(folder: &Path) -> bool {
     let Ok(entries) = std::fs::read_dir(folder) else { return false };
     entries.filter_map(Result::ok).any(|e| {
         let path = e.path();

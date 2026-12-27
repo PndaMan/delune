@@ -180,7 +180,7 @@ async fn fake_navidrome(users: &[(&str, bool)]) -> (String, Shared) {
 
 /// Everything logged while it's held, on this test's thread (which runs its tasks too).
 #[derive(Clone, Default)]
-struct Logs(Arc<Mutex<Vec<u8>>>);
+pub(crate) struct Logs(Arc<Mutex<Vec<u8>>>);
 
 impl std::io::Write for Logs {
     fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
@@ -193,7 +193,7 @@ impl std::io::Write for Logs {
 }
 
 impl Logs {
-    fn capture() -> (Self, tracing::subscriber::DefaultGuard) {
+    pub(crate) fn capture() -> (Self, tracing::subscriber::DefaultGuard) {
         // With only one subscriber alive, tracing decides whether a log line is wanted
         // by the thread that first meets it, and other tests' threads want nothing. A
         // second one that lives forever makes it ask every subscriber instead.
@@ -213,27 +213,27 @@ impl Logs {
         (logs, guard)
     }
 
-    fn text(&self) -> String {
+    pub(crate) fn text(&self) -> String {
         String::from_utf8_lossy(&self.0.lock().unwrap()).into_owned()
     }
 }
 
 // ---- The world ----------------------------------------------------------------------
 
-struct World {
-    app: AppState,
-    router: axum::Router,
+pub(crate) struct World {
+    pub(crate) app: AppState,
+    pub(crate) router: axum::Router,
     fake: Shared,
     /// Navidrome admin, and delune's own Navidrome account; Eve is another admin.
-    ada: String,
+    pub(crate) ada: String,
     /// A manager; Mia is another.
-    max: String,
+    pub(crate) max: String,
     /// Members.
-    sam: String,
-    ann: String,
+    pub(crate) sam: String,
+    pub(crate) ann: String,
 }
 
-async fn world() -> World {
+pub(crate) async fn world() -> World {
     let users = [("ada", true), ("eve", true), ("max", false), ("mia", false), ("sam", false), ("ann", false)];
     let (url, fake) = fake_navidrome(&users).await;
     let credentials = delune_navidrome::Credentials { username: "ada".into(), password: "x".into() };
@@ -266,7 +266,13 @@ async fn world() -> World {
 }
 
 impl World {
-    async fn call(&self, method: &str, uri: &str, token: Option<&str>, body: Option<Value>) -> (StatusCode, String) {
+    pub(crate) async fn call(
+        &self,
+        method: &str,
+        uri: &str,
+        token: Option<&str>,
+        body: Option<Value>,
+    ) -> (StatusCode, String) {
         let mut request = Request::builder().method(method).uri(uri).header("content-type", "application/json");
         if let Some(token) = token {
             request = request.header("authorization", format!("Bearer {token}"));
@@ -278,12 +284,12 @@ impl World {
         (status, String::from_utf8_lossy(&bytes).into_owned())
     }
 
-    async fn json(&self, method: &str, uri: &str, token: &str, body: Option<Value>) -> (StatusCode, Value) {
+    pub(crate) async fn json(&self, method: &str, uri: &str, token: &str, body: Option<Value>) -> (StatusCode, Value) {
         let (status, text) = self.call(method, uri, Some(token), body).await;
         (status, serde_json::from_str(&text).unwrap_or_default())
     }
 
-    async fn status(&self, method: &str, uri: &str, token: &str, body: Value) -> StatusCode {
+    pub(crate) async fn status(&self, method: &str, uri: &str, token: &str, body: Value) -> StatusCode {
         self.call(method, uri, Some(token), Some(body)).await.0
     }
 
@@ -300,7 +306,7 @@ impl World {
     }
 
     /// Wait for the background work signing in starts.
-    async fn until(&self, done: impl Fn(&Self) -> bool) {
+    pub(crate) async fn until(&self, done: impl Fn(&Self) -> bool) {
         for _ in 0..200 {
             if done(self) {
                 return;
@@ -704,7 +710,7 @@ fn test_password() -> String {
     format!("test-{}", std::process::id())
 }
 
-fn temp_dir(name: &str) -> std::path::PathBuf {
+pub(crate) fn temp_dir(name: &str) -> std::path::PathBuf {
     let dir = std::env::temp_dir().join(format!("delune-live-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();

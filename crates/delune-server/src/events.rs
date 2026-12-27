@@ -42,6 +42,8 @@ pub enum Topic {
     Automation,
     ImportOptions,
     External,
+    /// Integrations: their logins' state and order.
+    Integrations,
     /// Album hunts.
     Hunts,
     /// Someone's Explore picks.
@@ -78,6 +80,7 @@ impl Topic {
             Self::Automation => "automation",
             Self::ImportOptions => "import-options",
             Self::External => "external",
+            Self::Integrations => "integrations",
             Self::Hunts => "hunts",
             Self::Explore => "explore",
             Self::Progress => "progress",

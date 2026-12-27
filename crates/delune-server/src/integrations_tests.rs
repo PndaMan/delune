@@ -1,0 +1,429 @@
+//! Integrations over HTTP, against a stand-in downloader program: the login reaches
+//! the program and nothing else, refusals and misses move on to the next service in
+//! the admin's order, and fetches go one at a time.
+
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::time::Duration;
+
+use axum::http::StatusCode;
+use delune_core::Provider;
+use delune_core::api::{Hunt, HuntStatus, JobStatus, NotificationKind};
+use serde_json::{Value, json};
+
+use crate::AppState;
+use crate::settings_rules::{Logs, World, temp_dir, world};
+
+/// Obvious fakes; none of these is anyone's login.
+const DEEZER_LOGIN: &str = "fake-arl-0123456789abcdef";
+const QOBUZ_LOGIN: &str = "12345:fake-qobuz-token";
+const TIDAL_LOGIN: &str = "fake-tidal-token-abc";
+
+/// A stand-in for the downloader program. It writes what it was asked (and the
+/// login it saw in its environment) to `calls.txt`, and behaves per service as the
+/// files next to it say: `<service>.fetch` holds an exit code or `files`,
+/// `<service>.check` replaces the check's last line, `<service>.refresh` makes it
+/// print a refreshed login.
+fn downloader(dir: &Path) -> PathBuf {
+    let script = format!(
+        r#"#!/bin/sh
+dir="{dir}"
+action="$1"; provider="$2"
+printf '%s %s %s %s\n' "$action" "$provider" "$DELUNE_PROVIDER" "$DELUNE_CREDENTIAL" >> "$dir/calls.txt"
+case "$action" in
+check)
+  if [ -f "$dir/$provider.refresh" ]; then echo "{{\"credential\":\"$(cat "$dir/$provider.refresh")\"}}"; fi
+  if [ -f "$dir/$provider.check" ]; then cat "$dir/$provider.check"; exit 0; fi
+  echo "{{\"account\":\"fake-$provider-user\",\"plan\":\"Premium\",\"lossless\":true}}";;
+fetch)
+  out=""
+  while [ $# -gt 0 ]; do [ "$1" = "--out" ] && out="$2"; shift; done
+  code=$(cat "$dir/$provider.fetch" 2>/dev/null || echo files)
+  if [ "$code" = files ]; then
+    echo "start $provider" >> "$dir/turns.txt"
+    sleep 0.3
+    echo flac > "$out/01 Track.flac"
+    echo "end $provider" >> "$dir/turns.txt"
+    exit 0
+  fi
+  echo "said something on $provider"
+  exit "$code";;
+login)
+  echo '{{"open":"https://link.example.com/device","code":"ABCD-1234"}}'
+  sleep 0.3
+  echo '{{"credential":"{TIDAL_LOGIN}"}}';;
+esac
+"#,
+        dir = dir.display()
+    );
+    let path = dir.join("delune-rip");
+    std::fs::write(&path, script).unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt as _;
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    path
+}
+
+async fn world_in(dir: &Path) -> World {
+    let mut w = world().await;
+    // Deezer can't be reached: the barcode and ISRCs are just left out.
+    let endpoints = crate::explore::sources::Endpoints { deezer: "http://127.0.0.1:9".into(), ..Default::default() };
+    let explore = Arc::new(crate::explore::Explore::with(&w.app.db, endpoints, None));
+    let integrations = Arc::new(crate::integrations::Integrations::open(&w.app.db, dir));
+    w.app = AppState { data_dir: dir.to_path_buf(), explore, integrations, ..w.app.clone() };
+    w.router = crate::router(w.app.clone());
+    // Hunts hear about their downloads through this.
+    crate::notifications::start(&w.app);
+    w
+}
+
+fn calls(dir: &Path) -> Vec<String> {
+    std::fs::read_to_string(dir.join("calls.txt")).unwrap_or_default().lines().map(str::to_owned).collect()
+}
+
+async fn connect(w: &World, provider: &str, program: &Path, login: &str) -> Value {
+    let body = json!({ "enabled": true, "program": program.display().to_string(), "credential": login });
+    let (status, answer) = w.json("PUT", &format!("/api/v1/integrations/{provider}"), &w.ada, Some(body)).await;
+    assert_eq!(status, StatusCode::OK, "{answer}");
+    answer
+}
+
+fn waiting(id: &str) -> Hunt {
+    Hunt { deezer_id: Some(7), ..crate::quotas::tests::hunt(id, "sam", 0, HuntStatus::Watching) }
+}
+
+#[tokio::test]
+async fn the_login_reaches_the_program_and_nothing_else() {
+    let dir = temp_dir("integrations-secret");
+    let program = downloader(&dir);
+    let (logs, _guard) = Logs::capture();
+    let w = world_in(&dir).await;
+
+    // Only people who manage settings.
+    for who in [&w.sam, &w.max] {
+        assert_eq!(w.call("GET", "/api/v1/integrations", Some(who), None).await.0, StatusCode::FORBIDDEN);
+        let body = json!({ "credential": DEEZER_LOGIN });
+        let (status, _) = w.call("PUT", "/api/v1/integrations/deezer", Some(who), Some(body)).await;
+        assert_eq!(status, StatusCode::FORBIDDEN);
+    }
+    assert!(!w.app.integrations.view(Provider::Deezer).credential_set, "nothing was saved");
+    // Only the four services.
+    let (status, _) = w.call("PUT", "/api/v1/integrations/spotify", Some(&w.ada), Some(json!({}))).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+
+    let saved = connect(&w, "deezer", &program, DEEZER_LOGIN).await;
+    assert_eq!(saved["state"], "connected", "{saved}");
+    assert_eq!(saved["account"]["account"], "fake-deezer-user");
+    assert_eq!(saved["account"]["lossless"], true);
+    assert_eq!(saved["credential_set"], true);
+    // It reached the program, in its environment only.
+    assert_eq!(calls(&dir), [format!("check deezer deezer {DEEZER_LOGIN}")]);
+
+    let (_, listed) = w.call("GET", "/api/v1/integrations", Some(&w.ada), None).await;
+    let (_, me) = w.call("GET", "/api/v1/session", Some(&w.ada), None).await;
+    let (_, sources) = w.call("GET", "/api/v1/sources", Some(&w.ada), None).await;
+    let (_, check) = w.call("POST", "/api/v1/integrations/deezer/check", Some(&w.ada), None).await;
+    for text in [saved.to_string(), listed.clone(), me.clone(), sources, check] {
+        assert!(!text.contains(DEEZER_LOGIN), "{text}");
+    }
+    let me: Value = serde_json::from_str(&me).unwrap();
+    assert_eq!(me["integrations"], json!([{ "provider": "deezer", "name": "Deezer" }]));
+    let (_, sam) = w.json("GET", "/api/v1/session", &w.sam, None).await;
+    assert_eq!(sam["integrations"], json!([]), "only for people who may fetch with them");
+
+    // A hunt's fetch gets it too, and its job holds none of it.
+    w.app.hunts.insert(waiting("h1"));
+    crate::hunts::fall_back(&w.app, "h1").await;
+    let job_id = w.app.hunts.get("h1").unwrap().download_id.expect("handed to Deezer");
+    w.until(|w| w.app.downloads.get(&job_id).is_some_and(|j| j.status == JobStatus::Ready)).await;
+    let job = serde_json::to_string(&w.app.downloads.get(&job_id).unwrap()).unwrap();
+    assert!(!job.contains(DEEZER_LOGIN), "{job}");
+    assert!(calls(&dir).last().unwrap().starts_with("fetch deezer deezer "), "{:?}", calls(&dir));
+
+    // Disconnecting forgets it.
+    let (status, gone) = w.json("DELETE", "/api/v1/integrations/deezer/credential", &w.ada, None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!((gone["state"].as_str(), gone["credential_set"].as_bool()), (Some("not-connected"), Some(false)));
+    assert!(w.app.integrations.credential(Provider::Deezer).is_none());
+
+    let logged = logs.text();
+    assert!(logged.contains("integration"), "something was logged: {logged}");
+    assert!(!logged.contains(DEEZER_LOGIN), "{logged}");
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[tokio::test]
+async fn a_refused_login_and_a_miss_move_on_to_the_next_service() {
+    let dir = temp_dir("integrations-chain");
+    let program = downloader(&dir);
+    let (logs, _guard) = Logs::capture();
+    let w = world_in(&dir).await;
+    for (provider, login) in [("deezer", DEEZER_LOGIN), ("qobuz", QOBUZ_LOGIN), ("tidal", TIDAL_LOGIN)] {
+        connect(&w, provider, &program, login).await;
+    }
+    std::fs::write(dir.join("deezer.fetch"), "77").unwrap();
+    std::fs::write(dir.join("qobuz.fetch"), "3").unwrap();
+
+    w.app.hunts.insert(waiting("h1"));
+    crate::hunts::fall_back(&w.app, "h1").await;
+    crate::hunts::fall_back(&w.app, "h1").await;
+    let hunt = w.app.hunts.get("h1").unwrap();
+    assert!(hunt.integrations_tried);
+    assert_eq!(hunt.attempts.len(), 1, "once per hunt: {:?}", hunt.attempts);
+    let job_id = hunt.download_id.clone().unwrap();
+    w.until(|w| w.app.downloads.get(&job_id).is_some_and(|j| j.status == JobStatus::Ready)).await;
+
+    let fetches: Vec<String> = calls(&dir).into_iter().filter(|c| c.starts_with("fetch")).collect();
+    let services: Vec<&str> = fetches.iter().map(|c| c.split(' ').nth(1).unwrap()).collect();
+    assert_eq!(services, ["deezer", "qobuz", "tidal"], "in the saved order, stopping at the first with files");
+    let job = w.app.downloads.get(&job_id).unwrap();
+    assert_eq!(job.files.len(), 1, "{job:?}");
+
+    // 77: needs reconnecting, and the admins hear about it in plain words.
+    let deezer = w.app.integrations.view(Provider::Deezer);
+    assert_eq!(deezer.state, delune_core::api::IntegrationState::NeedsReconnect);
+    assert!(!deezer.in_use, "hunts stop using it");
+    for admin in ["ada", "eve"] {
+        let inbox = w.app.notifications.inbox(admin);
+        let told = inbox.items.iter().find(|n| n.kind == NotificationKind::ServerProblem).expect(admin);
+        assert_eq!(
+            format!("{} {}", told.title, told.detail.as_deref().unwrap_or_default()),
+            "Deezer login expired. Reconnect it in Settings → Integrations."
+        );
+    }
+    assert!(w.app.notifications.inbox("sam").items.iter().all(|n| n.kind != NotificationKind::ServerProblem));
+    // 3 said nothing anyone has to act on.
+    assert_eq!(w.app.integrations.view(Provider::Qobuz).state, delune_core::api::IntegrationState::Connected);
+
+    let logged = logs.text();
+    for login in [DEEZER_LOGIN, QOBUZ_LOGIN, TIDAL_LOGIN] {
+        assert!(!logged.contains(login), "{logged}");
+    }
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[tokio::test]
+async fn when_every_service_misses_the_hunt_says_so_and_waits() {
+    let dir = temp_dir("integrations-miss");
+    let program = downloader(&dir);
+    let w = world_in(&dir).await;
+    connect(&w, "deezer", &program, DEEZER_LOGIN).await;
+    connect(&w, "qobuz", &program, QOBUZ_LOGIN).await;
+    std::fs::write(dir.join("deezer.fetch"), "3").unwrap();
+    std::fs::write(dir.join("qobuz.fetch"), "3").unwrap();
+    w.app.hunts.insert(waiting("h1"));
+    crate::hunts::fall_back(&w.app, "h1").await;
+    let job_id = w.app.hunts.get("h1").unwrap().download_id.unwrap();
+    w.until(|w| w.app.downloads.get(&job_id).is_some_and(|j| j.status == JobStatus::Failed)).await;
+    w.until(|w| w.app.hunts.get("h1").is_some_and(|h| h.status == HuntStatus::Watching)).await;
+    let hunt = w.app.hunts.get("h1").unwrap();
+    assert_eq!(hunt.message.as_deref(), Some("Not on Deezer or Qobuz."));
+    assert_eq!(w.app.downloads.get(&job_id).unwrap().status, JobStatus::Failed);
+
+    // The outside downloader, as a fallback, goes after them, once.
+    let tool = json!({
+        "enabled": true, "mode": "command", "program": "sh", "name": "Getter",
+        "arguments": ["-c", "echo nothing found", "delune", "{url}", "{output}"], "fallback": true,
+    });
+    assert_eq!(w.status("PUT", "/api/v1/external", &w.ada, tool).await, StatusCode::OK);
+    w.app.hunts.insert(waiting("h2"));
+    crate::hunts::fall_back(&w.app, "h2").await;
+    w.until(|w| w.app.hunts.get("h2").is_some_and(|h| h.attempts.len() == 2)).await;
+    let hunt = w.app.hunts.get("h2").unwrap();
+    let by: Vec<&str> = hunt.attempts.iter().filter_map(|a| a.external.as_deref()).collect();
+    assert_eq!(by, ["Deezer or Qobuz", "Getter"]);
+    assert!(hunt.integrations_tried && hunt.fallback_tried);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[tokio::test]
+async fn the_order_follows_the_saved_policy_with_soulseek_first() {
+    let dir = temp_dir("integrations-order");
+    let program = downloader(&dir);
+    let w = world_in(&dir).await;
+    connect(&w, "deezer", &program, DEEZER_LOGIN).await;
+    connect(&w, "qobuz", &program, QOBUZ_LOGIN).await;
+    // Enabled but never connected: not used.
+    let (status, _) = w.json("PUT", "/api/v1/integrations/tidal", &w.ada, Some(json!({ "enabled": true }))).await;
+    assert_eq!(status, StatusCode::OK);
+
+    let order = json!({ "order": ["qobuz", "tidal", "deezer", "youtube-music"] });
+    assert_eq!(w.status("PUT", "/api/v1/integrations/order", &w.sam, order.clone()).await, StatusCode::FORBIDDEN);
+    let (status, listed) = w.json("PUT", "/api/v1/integrations/order", &w.ada, Some(order)).await;
+    assert_eq!(status, StatusCode::OK, "{listed}");
+    let names: Vec<&str> = listed.as_array().unwrap().iter().map(|i| i["provider"].as_str().unwrap()).collect();
+    assert_eq!(names, ["qobuz", "tidal", "deezer", "youtube-music"]);
+    let bad = json!({ "order": ["soulseek", "qobuz"] });
+    assert_eq!(w.status("PUT", "/api/v1/integrations/order", &w.ada, bad).await, StatusCode::BAD_REQUEST);
+
+    let (_, sources) = w.json("GET", "/api/v1/sources", &w.ada, None).await;
+    let order_of = |p: &str| sources.as_array().unwrap().iter().find(|s| s["provider"] == p).unwrap()["order"].clone();
+    assert_eq!(order_of("soulseek"), 1);
+    assert_eq!(order_of("qobuz"), 2);
+    assert_eq!(order_of("deezer"), 3);
+    assert_eq!(order_of("tidal"), Value::Null, "not connected");
+    let saved: delune_core::SourcePolicy = w.app.db.load("source-policy").unwrap();
+    assert_eq!(saved.search_order(), [Provider::Soulseek, Provider::Qobuz, Provider::Deezer]);
+
+    // A hunt tries them in that order.
+    std::fs::write(dir.join("qobuz.fetch"), "3").unwrap();
+    w.app.hunts.insert(waiting("h1"));
+    crate::hunts::fall_back(&w.app, "h1").await;
+    let job_id = w.app.hunts.get("h1").unwrap().download_id.unwrap();
+    w.until(|w| w.app.downloads.get(&job_id).is_some_and(|j| j.status == JobStatus::Ready)).await;
+    let services: Vec<String> = calls(&dir)
+        .into_iter()
+        .filter(|c| c.starts_with("fetch"))
+        .map(|c| c.split(' ').nth(1).unwrap().to_owned())
+        .collect();
+    assert_eq!(services, ["qobuz", "deezer"]);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[tokio::test]
+async fn one_fetch_runs_at_a_time() {
+    let dir = temp_dir("integrations-turns");
+    let program = downloader(&dir);
+    let w = world_in(&dir).await;
+    connect(&w, "deezer", &program, DEEZER_LOGIN).await;
+    for id in ["h1", "h2", "h3"] {
+        w.app.hunts.insert(waiting(id));
+    }
+    tokio::join!(
+        crate::hunts::fall_back(&w.app, "h1"),
+        crate::hunts::fall_back(&w.app, "h2"),
+        crate::hunts::fall_back(&w.app, "h3"),
+    );
+    let jobs: Vec<String> =
+        ["h1", "h2", "h3"].iter().map(|id| w.app.hunts.get(id).unwrap().download_id.unwrap()).collect();
+    w.until(|w| jobs.iter().all(|j| w.app.downloads.get(j).is_some_and(|j| j.status == JobStatus::Ready))).await;
+    let turns = std::fs::read_to_string(dir.join("turns.txt")).unwrap();
+    let turns: Vec<&str> = turns.lines().collect();
+    assert_eq!(turns.len(), 6);
+    for pair in turns.chunks(2) {
+        assert!(pair[0].starts_with("start") && pair[1].starts_with("end"), "they overlapped: {turns:?}");
+    }
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[tokio::test]
+async fn the_daily_limit_is_per_service() {
+    let dir = temp_dir("integrations-limit");
+    let program = downloader(&dir);
+    let w = world_in(&dir).await;
+    connect(&w, "deezer", &program, DEEZER_LOGIN).await;
+    let greedy = json!({ "per_day": 5000 });
+    assert_eq!(w.status("PUT", "/api/v1/integrations/deezer", &w.ada, greedy).await, StatusCode::BAD_REQUEST);
+    let (_, saved) = w.json("PUT", "/api/v1/integrations/deezer", &w.ada, Some(json!({ "per_day": 1 }))).await;
+    assert_eq!(saved["per_day"], 1);
+    w.app.hunts.insert(waiting("h1"));
+    w.app.hunts.insert(waiting("h2"));
+    crate::hunts::fall_back(&w.app, "h1").await;
+    let job_id = w.app.hunts.get("h1").unwrap().download_id.unwrap();
+    w.until(|w| w.app.downloads.get(&job_id).is_some_and(|j| j.status == JobStatus::Ready)).await;
+    assert_eq!(w.app.integrations.view(Provider::Deezer).used_today, 1);
+    // Used up today: the second hunt isn't handed over, and keeps waiting.
+    crate::hunts::fall_back(&w.app, "h2").await;
+    let second = w.app.hunts.get("h2").unwrap();
+    assert_eq!((second.status, second.download_id.as_deref()), (HuntStatus::Watching, None));
+    assert_eq!(calls(&dir).iter().filter(|c| c.starts_with("fetch")).count(), 1);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[tokio::test]
+async fn a_check_without_its_json_is_a_clear_error() {
+    let dir = temp_dir("integrations-badcheck");
+    let program = downloader(&dir);
+    let w = world_in(&dir).await;
+    std::fs::write(dir.join("deezer.check"), "Logged in, probably\n").unwrap();
+    let saved = connect(&w, "deezer", &program, DEEZER_LOGIN).await;
+    assert_eq!(saved["state"], "not-connected", "{saved}");
+    assert_eq!(saved["last_error"], "The downloader didn't say which account it found.");
+    // A plan without lossless is said, not refused.
+    std::fs::write(dir.join("deezer.check"), r#"{"account":"fake-deezer-user","plan":"Free","lossless":false}"#)
+        .unwrap();
+    let (_, checked) = w.json("POST", "/api/v1/integrations/deezer/check", &w.ada, None).await;
+    assert_eq!(checked["state"], "connected", "{checked}");
+    assert_eq!(checked["account"]["lossless"], false);
+    assert_eq!(checked["last_error"], Value::Null);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[tokio::test]
+async fn a_refreshed_login_is_kept_and_never_logged() {
+    let dir = temp_dir("integrations-refresh");
+    let program = downloader(&dir);
+    let (logs, _guard) = Logs::capture();
+    let w = world_in(&dir).await;
+    let fresh = "fake-refreshed-tidal-token";
+    std::fs::write(dir.join("tidal.refresh"), fresh).unwrap();
+    let saved = connect(&w, "tidal", &program, TIDAL_LOGIN).await;
+    assert_eq!(saved["state"], "connected", "{saved}");
+    assert_eq!(w.app.integrations.credential(Provider::Tidal).as_deref(), Some(fresh));
+    // The next run gets the new one.
+    std::fs::remove_file(dir.join("tidal.refresh")).unwrap();
+    let (_, checked) = w.json("POST", "/api/v1/integrations/tidal/check", &w.ada, None).await;
+    assert_eq!(calls(&dir).last().unwrap(), &format!("check tidal tidal {fresh}"));
+    for text in [saved.to_string(), checked.to_string(), logs.text()] {
+        assert!(!text.contains(fresh) && !text.contains(TIDAL_LOGIN), "{text}");
+    }
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[tokio::test]
+async fn sign_in_with_tidal_shows_the_link_and_code_then_keeps_the_login() {
+    let dir = temp_dir("integrations-login");
+    let program = downloader(&dir);
+    let (logs, _guard) = Logs::capture();
+    let w = world_in(&dir).await;
+    let body = json!({ "enabled": true, "program": program.display().to_string() });
+    assert_eq!(w.status("PUT", "/api/v1/integrations/tidal", &w.ada, body).await, StatusCode::OK);
+    // Deezer has no sign-in flow.
+    assert_eq!(w.call("POST", "/api/v1/integrations/deezer/login", Some(&w.ada), None).await.0, StatusCode::CONFLICT);
+    assert_eq!(w.call("POST", "/api/v1/integrations/tidal/login", Some(&w.sam), None).await.0, StatusCode::FORBIDDEN);
+
+    let (status, started) = w.json("POST", "/api/v1/integrations/tidal/login", &w.ada, None).await;
+    assert_eq!(status, StatusCode::OK, "{started}");
+    assert_eq!(started["state"], "waiting");
+    assert_eq!(started["open"], "https://link.example.com/device");
+    assert_eq!(started["code"], "ABCD-1234");
+    for _ in 0..300 {
+        let (_, polled) = w.json("GET", "/api/v1/integrations/tidal/login", &w.ada, None).await;
+        if polled["state"] != "waiting" {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    let (_, done) = w.json("GET", "/api/v1/integrations/tidal/login", &w.ada, None).await;
+    assert_eq!(done["state"], "done", "{done}");
+    assert_eq!(w.app.integrations.credential(Provider::Tidal).as_deref(), Some(TIDAL_LOGIN));
+    assert_eq!(w.app.integrations.view(Provider::Tidal).state, delune_core::api::IntegrationState::Connected);
+    assert!(!logs.text().contains(TIDAL_LOGIN));
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[tokio::test]
+async fn fetch_with_one_service_by_hand() {
+    let dir = temp_dir("integrations-hand");
+    let program = downloader(&dir);
+    let w = world_in(&dir).await;
+    connect(&w, "qobuz", &program, QOBUZ_LOGIN).await;
+    w.app.hunts.insert(waiting("h1"));
+    let uri = "/api/v1/hunts/h1/integrations/qobuz";
+    assert_eq!(w.call("POST", uri, Some(&w.sam), None).await.0, StatusCode::FORBIDDEN);
+    let (status, _) = w.call("POST", "/api/v1/hunts/h1/integrations/tidal", Some(&w.ada), None).await;
+    assert_eq!(status, StatusCode::CONFLICT, "not connected");
+    // Admins can hand anyone's waiting hunt over, as with the outside downloader.
+    let (status, hunt) = w.json("POST", uri, &w.ada, None).await;
+    assert_eq!(status, StatusCode::OK, "{hunt}");
+    assert_eq!(hunt["status"], "downloading");
+    assert_eq!(hunt["attempts"][0]["external"], "Qobuz");
+    let job_id = hunt["download_id"].as_str().unwrap().to_owned();
+    w.until(|w| w.app.downloads.get(&job_id).is_some_and(|j| j.status == JobStatus::Ready)).await;
+    assert_eq!(w.app.downloads.get(&job_id).unwrap().username, "Qobuz");
+    let fetched = calls(&dir).into_iter().find(|c| c.starts_with("fetch")).unwrap();
+    assert!(fetched.starts_with("fetch qobuz qobuz "), "{fetched}");
+    let _ = std::fs::remove_dir_all(dir);
+}
