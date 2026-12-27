@@ -749,7 +749,7 @@ async fn finish_fetch(app: &AppState, id: &str, ending: Result<Option<crate::ext
     .unwrap_or_default();
     let status = crate::external::status_of(found.len(), &outcome);
     let last_line = match &ending {
-        Ok(Some(ending)) if found.is_empty() => ending.last_line.clone(),
+        Ok(Some(ending)) if found.is_empty() => ending.said.clone(),
         _ => None,
     };
     let reason = match &outcome {
