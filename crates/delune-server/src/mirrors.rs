@@ -761,6 +761,18 @@ mod tests {
 
     /// A library song credited to several artists is each one's, whatever splits them.
     #[test]
+    fn a_short_title_is_not_a_longer_one() {
+        for (title, theirs) in
+            [("Love", "Love song"), ("Harbor Rain", "Rain"), ("Rain", "Harbor Rain"), ("Moon", "Paper Moon")]
+        {
+            let mine = song("1", theirs, "Velvet Harbor", "Glass Hours");
+            assert!(!fits(&mine, &wanted(title, "Velvet Harbor", None)), "{title:?} against {theirs:?}");
+        }
+        let mine = song("1", "Glass Hours (Official Audio)", "Velvet Harbor", "Glass Hours");
+        assert!(fits(&mine, &wanted("Glass Hours", "Velvet Harbor", None)), "a decoration only");
+    }
+
+    #[test]
     fn every_credit_separator() {
         let credits = [
             "Velvet Harbor, Bo Rix",

@@ -51,7 +51,7 @@ import Testing
     struct Oracle: Decodable {
         var pairs: [Pair]
         struct Pair: Decodable {
-            /// 1 owned, 0 not, 2 either (a whole extra word that may be an artist).
+            /// 1 owned, 0 not.
             var file: String, library: String, owned: Int
             init(from decoder: Decoder) throws {
                 var row = try decoder.unkeyedContainer()
@@ -73,7 +73,7 @@ import Testing
     @Test func theOracleHolds() {
         #expect(Self.oracle.pairs.count > 10000)
         var wrong: [String] = []
-        for pair in Self.oracle.pairs where pair.owned != 2 {
+        for pair in Self.oracle.pairs {
             let missing = LibraryCopy.missing([file(pair.file)], in: holding([pair.library]))
             if missing.isEmpty != (pair.owned == 1) { wrong.append("\(pair.file) against \(pair.library)") }
         }

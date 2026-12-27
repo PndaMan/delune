@@ -966,6 +966,44 @@ mod tests {
     }
 
     #[test]
+    fn a_short_title_is_not_a_longer_one() {
+        for (a, b) in
+            [("Love", "Love Song"), ("Harbor Rain", "Rain"), ("Moon", "Paper Moon"), ("Flares", "Northern Flares")]
+        {
+            assert_eq!(song_match(a, b, &["Velvet Harbor"], ALL_TIERS), 0, "{a:?} against {b:?}");
+            assert_eq!(song_match(b, a, &["Velvet Harbor"], ALL_TIERS), 0, "{b:?} against {a:?}");
+        }
+        assert_eq!(file_match("01 Rain.flac", "Harbor Rain", &["Velvet Harbor", "Glass Hours"]), 0);
+        assert_eq!(file_match("01 Harbor Rain.flac", "Rain", &["Velvet Harbor", "Glass Hours"]), 0);
+        // Decorations only: still the song.
+        for file in
+            ["Track01 Rain.flac", "01 Rain (Official Audio).flac", "01 Rain [CAT-0123].flac", "01 Rain ft Bo Rix.flac"]
+        {
+            assert!(file_match(file, "Rain", &["Velvet Harbor", "Glass Hours"]) > 0, "{file:?}");
+        }
+    }
+
+    #[test]
+    fn a_note_word_hides_no_version() {
+        for tag in [
+            " (Clean Harbor Remix)",
+            " (Live - Remastered 2011)",
+            " (Mono Remix)",
+            " (Explicit Remix)",
+            " (Re-Recorded)",
+            " (Intro)",
+            " (8D Audio)",
+            " II",
+        ] {
+            let title = format!("Glass Hours{tag}");
+            assert_eq!(song_match(&title, "Glass Hours", &[], ALL_TIERS), 0, "{title:?}");
+            assert_eq!(song_match("Glass Hours", &title, &[], ALL_TIERS), 0, "{title:?}");
+        }
+        assert_eq!(song_match("Glass Hours (Remastered 2011)", "Glass Hours", &[], ALL_TIERS), 1);
+        assert_eq!(song_match("Glass Hours (Album Version)", "Glass Hours", &[], ALL_TIERS), 1);
+    }
+
+    #[test]
     fn other_recordings_never_match_through_a_tag() {
         let artists = ["Velvet Harbor"];
         for recording in

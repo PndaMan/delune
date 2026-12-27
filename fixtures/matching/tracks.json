@@ -52285,7 +52285,13 @@
    "id": "suffix-word",
    "library": "Flares",
    "file": "01 Northern Flares.flac",
-   "owned": true
+   "owned": false
+  },
+  {
+   "id": "prefix-word",
+   "library": "Harbor Rain",
+   "file": "01 Rain.flac",
+   "owned": false
   },
   {
    "id": "part-numbers",
@@ -85571,7 +85577,7 @@
    "id": "va-flares",
    "library": "Flares",
    "file": "01 - Other Guy - Northern Flares.flac",
-   "owned": true
+   "owned": false
   },
   {
    "artist": "Various Artists",
@@ -86039,6 +86045,32 @@
     "02 Velvet Noon.flac"
    ],
    "missing": []
+  },
+  {
+   "id": "short-title-inside-long",
+   "library": [
+    "Harbor Rain"
+   ],
+   "files": [
+    "01 Rain.flac",
+    "05 Harbor Rain.flac"
+   ],
+   "missing": [
+    "01 Rain.flac"
+   ]
+  },
+  {
+   "id": "exact-before-loose",
+   "library": [
+    "Glass Hours"
+   ],
+   "files": [
+    "01 Glass Hours (Official Audio).flac",
+    "02 Glass Hours.flac"
+   ],
+   "missing": [
+    "01 Glass Hours (Official Audio).flac"
+   ]
   },
   {
    "id": "nothing-owned",

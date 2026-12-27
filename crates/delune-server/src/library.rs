@@ -476,6 +476,20 @@ mod tests {
     }
 
     #[test]
+    fn a_short_title_is_not_a_longer_one() {
+        for (theirs, title) in
+            [("Love", "Love song"), ("Harbor Rain", "Rain"), ("Rain", "Harbor Rain"), ("Moon", "Paper Moon")]
+        {
+            let have = library(LibraryState::InLibrary, &[theirs]);
+            assert!(!has_whole(&have, &listed(&[title]), None), "{title:?} against {theirs:?}");
+        }
+        // The exact match first, whichever track comes first.
+        let have = library(LibraryState::InLibrary, &["Glass Hours (Official Audio)", "Glass Hours"]);
+        assert!(has_whole(&have, &listed(&["Glass Hours (Official Audio)", "Glass Hours"]), None));
+        assert!(has_whole(&have, &listed(&["Glass Hours", "Glass Hours (Official Audio)"]), None));
+    }
+
+    #[test]
     fn an_album_links_to_its_page_in_navidrome() {
         assert_eq!(
             album_link(Some("https://music.example.com/".into()), "al-1").as_deref(),

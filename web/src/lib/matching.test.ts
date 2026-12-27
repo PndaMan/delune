@@ -65,13 +65,14 @@ const ownedNow = (file: string, title: string) => ownership(folder([file]), libr
  * may go missing.
  */
 const MAINS_MISTAKES: Record<string, string> = {
-  "longer-title": '"Night" owned "Nightmare": a longer title is another song.',
+  "longer-title": '"Night" owned "Nightmare" and "Rain" owned "Harbor Rain": a longer title is another song.',
   "shorter-title": '"Nightmare" owned "Night".',
   "part-number": '"Tide" owned "Tide Pt. 2".',
   "version-word-main-missed": '"(Reprise)" and "(Interlude)" are other recordings; main knew only some version words.',
   "other-recording": '"Glass Hours" owned "Glass Hours (MTV Unplugged)" and "(Sped Up)": other recordings.',
   "recording-word-title": '"Glass Hours (Live)" owned a song named "Live".',
   "other-song": "A title inside another song's name with a tag.",
+  "note-hides-version": '"(Mono Remix)", "(Live - Remastered 2011)" and "(Intro)" are other recordings, a note word beside them or not.',
 }
 
 describe("the oracle", () => {
@@ -101,7 +102,7 @@ describe("the oracle", () => {
 
   test("every pair is what a person means", () => {
     const wrong = oracle.pairs
-      .filter(([file, title, owned]) => owned !== 2 && ownedNow(file, title) !== (owned === 1))
+      .filter(([file, title, owned]) => ownedNow(file, title) !== (owned === 1))
       .map(([file, title, owned]) => `${file} against ${title}: ${owned ? "owned" : "not owned"}`)
     expect(wrong.slice(0, 30)).toEqual([])
     expect(wrong.length).toBe(0)

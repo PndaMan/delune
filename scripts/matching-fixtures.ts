@@ -263,8 +263,9 @@ const extraTracks: TrackCase[] = [
   { id: "prefix-word-1", library: "Night", file: "01 Nightmare.flac", owned: false },
   { id: "prefix-word-2", library: "Glow", file: "01 Glowing.flac", owned: false },
   { id: "prefix-word-3", library: "Homeward", file: "01 Home.flac", owned: false },
-  // A whole extra word can be an artist ("Other Guy Flares"): main's tolerant match keeps it.
-  { id: "suffix-word", library: "Flares", file: "01 Northern Flares.flac", owned: true },
+  // A plain extra word is another song: "Northern Flares" isn't "Flares".
+  { id: "suffix-word", library: "Flares", file: "01 Northern Flares.flac", owned: false },
+  { id: "prefix-word", library: "Harbor Rain", file: "01 Rain.flac", owned: false },
   { id: "part-numbers", library: "Tide, Pt. 1", file: "01 Tide, Pt. 2.flac", owned: false },
   { id: "track-numbers", library: "Track 1", file: "02 Track 2.flac", owned: false },
   { id: "intro-outro", library: "Intro", file: "01 Outro.flac", owned: false },
@@ -333,7 +334,7 @@ tracks.push(
   // Never by a part of the name.
   { ...COMPILATION, id: "va-night", library: "Night", file: "01 - Other Guy - Nightmare.flac", owned: false },
   { ...COMPILATION, id: "va-night-after", library: "Night", file: "01 Nightmare - Other Guy.flac", owned: false },
-  { ...COMPILATION, id: "va-flares", library: "Flares", file: "01 - Other Guy - Northern Flares.flac", owned: true },
+  { ...COMPILATION, id: "va-flares", library: "Flares", file: "01 - Other Guy - Northern Flares.flac", owned: false },
   { ...COMPILATION, id: "va-live-middle", library: "Song Title", file: "01 Song Title - Live - Other Guy.flac", owned: false },
   // The third judge's probes: decorations main's looser match let through.
   { id: "judge3-24-96", library: "Glass Hours", file: "01 - Glass Hours [24-96].flac", owned: true },
@@ -441,6 +442,19 @@ const folders: FolderCase[] = [
     library: ["Glass Hours", "Northern Static", "Sundial", "Velvet Noon"],
     files: ["01 Sundial.flac", "02 Velvet Noon.flac"],
     missing: [],
+  },
+  // An exact match before a tolerant one, whichever file comes first.
+  {
+    id: "short-title-inside-long",
+    library: ["Harbor Rain"],
+    files: ["01 Rain.flac", "05 Harbor Rain.flac"],
+    missing: ["01 Rain.flac"],
+  },
+  {
+    id: "exact-before-loose",
+    library: ["Glass Hours"],
+    files: ["01 Glass Hours (Official Audio).flac", "02 Glass Hours.flac"],
+    missing: ["01 Glass Hours (Official Audio).flac"],
   },
   {
     id: "nothing-owned",
@@ -590,6 +604,15 @@ const OTHER_DECOR: [string, string][] = [
   [" Pt. 2", "part-number"],
   [", Part 2", "part-number"],
   [" (Part II)", "part-number"],
+  // A note word beside a version word hides nothing.
+  [" (Clean Harbor Remix)", "note-hides-version"],
+  [" (Live - Remastered 2011)", "note-hides-version"],
+  [" (Mono Remix)", "note-hides-version"],
+  [" (Explicit Remix)", "note-hides-version"],
+  [" (Re-Recorded)", "note-hides-version"],
+  [" (Intro)", "note-hides-version"],
+  [" (8D Audio)", "note-hides-version"],
+  [" II", "note-hides-version"],
 ]
 
 /** Every way a shared file is named around its title. `dashes`: the form breaks a "-" in the title. */
@@ -624,35 +647,37 @@ const FORMS: [string, (t: string) => string, { dashes?: boolean; loose?: boolean
 const EXTENSIONS = ["flac", "mp3", "MP3", "m4a", "opus", "FLAC"]
 
 /** Titles that hold another title: main's substring rule owned these. */
-/** `owned`: a whole extra word can be an artist ("Other Guy Flares"), so main's match keeps those. */
-const OTHER_TITLES: [string, string, boolean][] = [
-  ["Night", "Nightmare", false],
-  ["Glow", "Glowing", false],
-  ["Flares", "Northern Flares", true],
-  ["Home", "Homeward", false],
-  ["Copper", "Copper Weather", true],
-  ["Tide, Pt. 1", "Tide, Pt. 2", false],
+/** A short title inside a longer one, in a word or as whole words: never the same song. */
+const OTHER_TITLES: [string, string][] = [
+  ["Night", "Nightmare"],
+  ["Glow", "Glowing"],
+  ["Flares", "Northern Flares"],
+  ["Home", "Homeward"],
+  ["Copper", "Copper Weather"],
+  ["Tide, Pt. 1", "Tide, Pt. 2"],
+  ["Rain", "Harbor Rain"],
+  ["Kestrel", "Kestrel Song"],
+  ["Lanterns", "Paper Lanterns"],
+  ["Glass Hours", "Glass Hours II"],
+  ["Salt & Ember", "Salt & Ember Waltz"],
+  ["Little Ash", "Little Ash Falling"],
 ]
 
-type Pair = [file: string, library: string, owned: 0 | 1 | 2, main: 0 | 1, reason: string]
+type Pair = [file: string, library: string, owned: 0 | 1, main: 0 | 1, reason: string]
 const pairs: Pair[] = []
 const seen = new Set<string>()
 const mainOwns = (file: string, library: string) =>
   main.sameTitle(main.titleKey(main.parseTrackName(file).title), main.titleKey(library))
 let n = 0
 type Form = (typeof FORMS)[number]
-/**
- * `owned` "main" (2 in the file): a whole extra word that may be an artist ("Northern Flares"
- * against "Flares"). Nothing is asked of these but what main owned.
- */
-function pair(forms: Form[], form: number, title: string, library: string, owned: boolean | "main", reason: string) {
+function pair(forms: Form[], form: number, title: string, library: string, owned: boolean, reason: string) {
   const [, shape, rules] = forms[form % forms.length]
   if (rules?.dashes && title.includes("-")) return
   const file = `${shape(title)}.${EXTENSIONS[n++ % EXTENSIONS.length]}`
   if (seen.has(file + "\u0000" + library)) return
   seen.add(file + "\u0000" + library)
   const main = mainOwns(file, library)
-  pairs.push([file, library, owned === "main" ? 2 : owned ? 1 : 0, main ? 1 : 0, reason])
+  pairs.push([file, library, owned ? 1 : 0, main ? 1 : 0, reason])
 }
 
 /** main's tolerance needs four letters of a Latin title: "ひかり [E]" isn't for it. */
@@ -684,11 +709,11 @@ for (const base of BASES) {
     }
   }
 }
-for (const [short, long, owned] of OTHER_TITLES) {
+for (const [short, long] of OTHER_TITLES) {
   for (let form = 0; form < FORMS.length; form++) {
     for (const decor of ["", " (Remastered)", " [FLAC]", " (feat. Bo Rix)", " [E]"]) {
-      pair(FORMS, form, long + decor, short, owned ? "main" : false, owned ? "" : "longer-title")
-      pair(FORMS, form, short + decor, long, owned ? "main" : false, owned ? "" : "shorter-title")
+      pair(FORMS, form, long + decor, short, false, "longer-title")
+      pair(FORMS, form, short + decor, long, false, "shorter-title")
     }
   }
 }
