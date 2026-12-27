@@ -1,4 +1,4 @@
-//! Wishlist, Requests and History: one list each, newest first.
+//! Wishlist, Requests and History: one list each, newest first. Integrations, in the order hunts try them.
 
 use ratatui::{
     Frame,
@@ -123,4 +123,34 @@ pub fn draw_history(frame: &mut Frame<'_>, area: Rect, app: &App) -> Keys {
         .collect();
     table(frame, area, rows, app.list_selected);
     vec![("enter", "open")]
+}
+
+pub fn draw_integrations(frame: &mut Frame<'_>, area: Rect, app: &App) -> Keys {
+    let area = area.inner(Margin::new(1, 0));
+    let Some(items) = app.integrations.as_ref().filter(|items| !items.is_empty()) else {
+        empty(frame, area, "Integrations are for people who manage settings", &[]);
+        return vec![("1", "search")];
+    };
+    use delune_core::api::IntegrationState;
+    let rows = items
+        .iter()
+        .map(|i| {
+            let color = match i.state {
+                IntegrationState::Connected => OK,
+                IntegrationState::NeedsReconnect => ERR,
+                IntegrationState::NotConnected => MUTED,
+            };
+            let switch = if i.enabled { "On" } else { "Off" };
+            Row::new([
+                Cell::from(vec![
+                    Line::from(Span::styled(format!("{}  {}", i.position + 1, i.name), fg(TEXT))),
+                    Line::from(Span::styled(crate::app::integration_line(i), fg(color))),
+                ]),
+                Cell::from(Span::styled(switch, fg(if i.enabled { TEXT } else { FAINT }))),
+            ])
+            .height(2)
+        })
+        .collect();
+    table(frame, area, rows, app.list_selected);
+    vec![("c", "check"), ("1", "Soulseek always comes first")]
 }

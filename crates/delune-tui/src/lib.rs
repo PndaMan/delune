@@ -748,6 +748,55 @@ mod tests {
     }
 
     #[test]
+    fn integrations_list_their_state_and_check_with_c() {
+        use delune_core::api::{CredentialKind, Integration, IntegrationAccount, IntegrationArgs, IntegrationState};
+        use ratatui::{Terminal, backend::TestBackend};
+        let integration = |provider: delune_core::Provider, name: &str, position: usize| Integration {
+            provider,
+            name: name.into(),
+            enabled: false,
+            state: IntegrationState::NotConnected,
+            credential_set: false,
+            account: None,
+            checked_at: None,
+            last_error: None,
+            credential_kind: CredentialKind::Line,
+            program: "/opt/delune-rip/delune-rip".into(),
+            args: IntegrationArgs::default(),
+            per_day: 20,
+            used_today: 0,
+            position,
+            in_use: false,
+        };
+        let deezer = Integration {
+            enabled: true,
+            state: IntegrationState::Connected,
+            credential_set: true,
+            account: Some(IntegrationAccount {
+                account: "fake-user".into(),
+                plan: Some("Premium".into()),
+                lossless: Some(false),
+            }),
+            in_use: true,
+            ..integration(delune_core::Provider::Deezer, "Deezer", 1)
+        };
+        let mut app = App::new("x");
+        app.on_message(Message::Integrations(vec![deezer, integration(delune_core::Provider::Qobuz, "Qobuz", 2)]));
+        press(&mut app, KeyCode::F(7));
+        assert_eq!(app.screen, app::Screen::Integrations, "F7, even from the search box");
+        assert_eq!(press(&mut app, KeyCode::Char('c')), Action::CheckIntegration(delune_core::Provider::Deezer));
+        press(&mut app, KeyCode::Char('j'));
+        assert_eq!(press(&mut app, KeyCode::Char('c')), Action::None, "nothing to check before it's connected");
+        assert!(app.notice.as_ref().is_some_and(|n| n.text.contains("Connect Qobuz")));
+
+        let mut terminal = Terminal::new(TestBackend::new(100, 20)).unwrap();
+        terminal.draw(|frame| ui::draw(frame, &app)).unwrap();
+        let screen: String = terminal.backend().buffer().content().iter().map(ratatui::buffer::Cell::symbol).collect();
+        assert!(screen.contains("Connected as fake-user · Premium · lossless not on this plan"), "{screen}");
+        assert!(screen.contains("Not connected"));
+    }
+
+    #[test]
     fn hunts_lead_downloads_and_offer_their_closest_copies() {
         use delune_core::api::HuntStatus;
         use ratatui::{Terminal, backend::TestBackend};

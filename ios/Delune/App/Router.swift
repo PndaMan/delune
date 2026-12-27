@@ -178,6 +178,7 @@ enum Destination: Equatable, Sendable {
         case "server": .server
         case "connections": .connections
         case "sources": .sources
+        case "integrations": .integrations
         case "services": .services
         case "health": .health
         // The library check is the Library page now.

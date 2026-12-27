@@ -113,6 +113,8 @@ struct Me: Codable, Sendable, Equatable {
     var token: String?
     /// The outside downloader, for people who may fetch with it. Older servers leave it out.
     var external: ExternalDownloader? = nil
+    /// Integrations switched on and connected, in order ("Fetch with Deezer"). Older servers leave it out.
+    var integrations: [IntegrationDownloader]? = nil
 }
 
 /// The server's outside downloader, as `/session` shows it (`Fetch with <name>`).

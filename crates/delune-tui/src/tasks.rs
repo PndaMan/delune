@@ -241,6 +241,23 @@ pub fn perform(action: Action, cx: &Context) {
                     .await
                     .map(|()| if approve { "Approved.".into() } else { "Declined.".into() })
             }
+            Action::CheckIntegration(provider) => {
+                let path = format!("/api/v1/integrations/{}/check", provider_slug(provider));
+                let checked = api::call::<delune_core::api::Integration>(&cx.http, Method::POST, &cx.url(&path), None).await;
+                if let Ok(checked) = &checked
+                    && let Ok(all) = api::get::<Vec<delune_core::api::Integration>>(&cx.http, &cx.url("/api/v1/integrations")).await
+                {
+                    let _ = cx.tx.send(Message::Integrations(all));
+                    let line = crate::app::integration_line(checked);
+                    let _ = cx.tx.send(Message::Notice(if checked.state == delune_core::api::IntegrationState::Connected {
+                        Ok(format!("{}: {line}", checked.name))
+                    } else {
+                        Err(format!("{}: {}", checked.name, checked.last_error.clone().unwrap_or(line)))
+                    }));
+                    return;
+                }
+                checked.map(|c| format!("{} checked.", c.name))
+            }
             Action::RemoveRequest(id) => {
                 api::send(&cx.http, Method::DELETE, &cx.url(&format!("/api/v1/requests/{id}")), None)
                     .await
@@ -328,6 +345,7 @@ async fn refresh_jobs(cx: Context) {
     let hunts = cx.url("/api/v1/hunts");
     let wishlist = cx.url("/api/v1/wishlist");
     let requests = cx.url("/api/v1/requests");
+    let integrations = cx.url("/api/v1/integrations");
     loop {
         if let Ok(jobs) = cx.settle(api::get::<Vec<DownloadJob>>(&cx.http, &url).await)
             && cx.tx.send(Message::Jobs(jobs)).is_err()
@@ -347,6 +365,11 @@ async fn refresh_jobs(cx: Context) {
         }
         if let Ok(found) = api::get::<Vec<MusicRequest>>(&cx.http, &requests).await
             && cx.tx.send(Message::Requests(found)).is_err()
+        {
+            return;
+        }
+        if let Ok(found) = api::get::<Vec<delune_core::api::Integration>>(&cx.http, &integrations).await
+            && cx.tx.send(Message::Integrations(found)).is_err()
         {
             return;
         }
@@ -468,4 +491,9 @@ pub fn playlist_notice(made: &NavidromePlaylist) -> String {
         0 => "Playlist made.".to_owned(),
         n => format!("Playlist made, {n} missing."),
     }
+}
+
+/// The service's name in addresses: `deezer`, `youtube-music`.
+fn provider_slug(provider: delune_core::Provider) -> String {
+    serde_json::to_value(provider).ok().and_then(|v| v.as_str().map(str::to_owned)).unwrap_or_default()
 }

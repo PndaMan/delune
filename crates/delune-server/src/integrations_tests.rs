@@ -427,3 +427,33 @@ async fn fetch_with_one_service_by_hand() {
     assert!(fetched.starts_with("fetch qobuz qobuz "), "{fetched}");
     let _ = std::fs::remove_dir_all(dir);
 }
+
+/// Settings → Integrations as the iPhone decodes it (`ios/DeluneTests/Fixtures/integrations.json`):
+/// a change in shape fails here until the fixture and the app's test on it are updated.
+/// `DELUNE_WRITE_FIXTURES=1` writes it afresh.
+#[tokio::test]
+async fn the_integrations_answer_matches_the_iphone_fixture() {
+    let dir = temp_dir("integrations-fixture");
+    let program = downloader(&dir);
+    let w = world_in(&dir).await;
+    connect(&w, "deezer", &program, DEEZER_LOGIN).await;
+    let (_, live) = w.json("GET", "/api/v1/integrations", &w.ada, None).await;
+    // What changes from run to run, made steady.
+    let mut live = live;
+    for item in live.as_array_mut().unwrap() {
+        item["program"] = json!("/opt/delune-rip/delune-rip");
+        if !item["checked_at"].is_null() {
+            item["checked_at"] = json!(1_798_329_600);
+        }
+    }
+    let path = crate::library_health_tests::fixtures().join("integrations.json");
+    if std::env::var_os("DELUNE_WRITE_FIXTURES").is_some() {
+        std::fs::write(&path, serde_json::to_string_pretty(&live).unwrap() + "\n").unwrap();
+    }
+    let saved: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+    let mut differences = Vec::new();
+    crate::library_health_tests::shape_differences(&live, &saved, "integrations", &mut differences);
+    assert!(differences.is_empty(), "{differences:?}; DELUNE_WRITE_FIXTURES=1 writes it afresh");
+    assert!(!saved.to_string().contains(DEEZER_LOGIN));
+    let _ = std::fs::remove_dir_all(dir);
+}

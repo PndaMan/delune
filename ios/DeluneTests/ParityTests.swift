@@ -19,6 +19,20 @@ import Testing
         #expect(verses == [["a", "b"], ["c"]])
     }
 
+    @Test func integrationStateLines() {
+        var deezer = DemoFixtures.demoIntegrations[0]
+        #expect(IntegrationText.state(deezer) == "Connected as demo-listener · Premium · lossless")
+        deezer.account?.lossless = false
+        #expect(IntegrationText.state(deezer) == "Connected as demo-listener · Premium · lossless not on this plan")
+        deezer.state = "needs-reconnect"
+        #expect(IntegrationText.state(deezer) == "Needs reconnecting")
+        let qobuz = DemoFixtures.demoIntegrations[1]
+        #expect(IntegrationText.state(qobuz) == "Not connected")
+        #expect(IntegrationText.moved(["deezer", "qobuz", "tidal"], "qobuz", by: -1) == ["qobuz", "deezer", "tidal"])
+        #expect(IntegrationText.moved(["deezer", "qobuz"], "deezer", by: -1) == ["deezer", "qobuz"])
+        #expect(IntegrationText.howTo("deezer")?.contains("arl") == true)
+    }
+
     @Test func soundcloudPaths() {
         #expect(SoundcloudPath.of("https://soundcloud.com/flume/never-be-like-you") == "flume/never-be-like-you")
         #expect(SoundcloudPath.of("https://m.soundcloud.com/flume/never-be-like-you?si=x") == "flume/never-be-like-you")
