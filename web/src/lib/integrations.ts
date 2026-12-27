@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import { useCallback } from "react"
 
 import { toApiError } from "@/lib/api"
 import type {
@@ -158,6 +159,27 @@ export function useOrderIntegrations() {
       void client.invalidateQueries({ queryKey: ["session"] })
     },
   })
+}
+
+/**
+ * What a "Sign in with …" box shows: nothing until this box started one, then the latest answer.
+ * The poll's cache can still hold an earlier sign-in's "Signed in." when the box opens again.
+ */
+export function signInStatus(
+  started: boolean,
+  polled: IntegrationLogin | undefined,
+  answered: IntegrationLogin | undefined,
+): IntegrationLogin | undefined {
+  return started ? (polled ?? answered) : undefined
+}
+
+/** Forget `provider`'s last sign-in answer, so a box opened later starts clean. */
+export function useForgetLogin(provider: Provider) {
+  const client = useQueryClient()
+  return useCallback(
+    () => client.removeQueries({ queryKey: ["integrations", "login", provider], exact: true }),
+    [client, provider],
+  )
 }
 
 /** "Sign in with …": start it, then poll while it waits for the person. */

@@ -4,7 +4,7 @@ import type { Integration } from "@/lib/api.generated"
 import { huntPlan, type PlanViewer } from "@/lib/hunt-plan"
 import { placeholderHunt } from "@/lib/hunt-starts"
 import { huntRequest } from "@/lib/hunts"
-import { argsFrom, moved, rowStatus, stateLine, switchUsable } from "@/lib/integrations"
+import { argsFrom, moved, rowStatus, signInStatus, stateLine, switchUsable } from "@/lib/integrations"
 import { PRESETS } from "@/lib/roles"
 
 const base: Integration = {
@@ -88,6 +88,18 @@ describe("integration switch", () => {
     expect(switchUsable(base)).toBe(false)
     expect(switchUsable({ ...base, credential_set: true })).toBe(true)
     expect(switchUsable({ ...base, credential_set: true, state: "needs-reconnect" })).toBe(false)
+  })
+})
+
+describe("sign in with a service", () => {
+  const done = { state: "done" as const, open: null, code: null, error: null }
+  const waiting = { state: "waiting" as const, open: "https://link.example.com/device", code: "ABCD-1234", error: null }
+  test("an earlier sign-in's answer isn't shown before this one starts", () => {
+    expect(signInStatus(false, done, undefined)).toBeUndefined()
+  })
+  test("once started, the latest answer shows", () => {
+    expect(signInStatus(true, undefined, waiting)).toEqual(waiting)
+    expect(signInStatus(true, done, waiting)).toEqual(done)
   })
 })
 

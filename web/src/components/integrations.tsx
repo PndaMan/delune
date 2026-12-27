@@ -1,5 +1,5 @@
 import { ArrowDown, ArrowUp, ExternalLink, Lock } from "lucide-react"
-import { useState } from "react"
+import { useEffect, useState } from "react"
 
 import { SectionError } from "@/components/empty-state"
 import { Button } from "@/components/ui/button"
@@ -14,9 +14,11 @@ import {
   type Integration,
   moved,
   rowStatus,
+  signInStatus,
   switchUsable,
   useCheckIntegration,
   useDisconnectIntegration,
+  useForgetLogin,
   useIntegrations,
   useLogin,
   useOrderIntegrations,
@@ -168,7 +170,10 @@ function Connect({ integration: i, done }: { integration: Integration; done: () 
   const [value, setValue] = useState("")
   const [pasting, setPasting] = useState(i.credential_kind !== "sign-in")
   const login = useLogin(i.provider, start.isSuccess)
-  const status = login.data ?? start.data
+  const status = signInStatus(start.isSuccess, login.data, start.data)
+  const forget = useForgetLogin(i.provider)
+  // Closing the box forgets this sign-in's answer, so the next one starts clean.
+  useEffect(() => forget, [forget])
   const submit = () =>
     save.mutate(
       { provider: i.provider, update: { credential: value } },
