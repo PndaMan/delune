@@ -692,6 +692,50 @@ for (const [short, long, owned] of OTHER_TITLES) {
     }
   }
 }
+// Another recording is never owned through a tag (the fifth judge's probes): "Lanterns [E]"
+// isn't "Lanterns (MTV Unplugged)", "Lanterns (Live)" isn't "Live (Official Audio)".
+const RECORDINGS = [
+  " (MTV Unplugged)",
+  " (Unplugged)",
+  " (Sped Up)",
+  " (Slowed)",
+  " (Slowed + Reverb)",
+  " (Session)",
+  " (Orchestral)",
+  " (Live)",
+  " [Live at the Hall]",
+  " (Acoustic)",
+  " [Remix]",
+  " (Piano Version)",
+  " (Stripped)",
+  " (Karaoke)",
+  " - Live",
+  " - Sped Up",
+]
+const TAGS = ["", " [E]", " (E)", " (Official Audio)", " {Explicit}", " [FLAC]", " (Deluxe)"]
+let r = 0
+for (const base of BASES.filter(latin)) {
+  for (const recording of RECORDINGS) {
+    for (const tag of TAGS) {
+      pair(FORMS, r++, base + tag, base + recording, false, "other-recording")
+      pair(FORMS, r++, base + recording, base + tag, false, "other-recording")
+      // The version word as a title of its own. Not after a dash: "Glass Hours - Live" can be
+      // the song "Live" by an artist named Glass Hours.
+      if (recording.startsWith(" - ")) continue
+      const word = recording.replace(/^[\s(\[]+|[)\]]$/g, "")
+      pair(FORMS, r++, base + recording, word + tag, false, "recording-word-title")
+      pair(FORMS, r++, word + tag, base + recording, false, "recording-word-title")
+    }
+  }
+}
+// Other songs, with tags either side.
+for (const a of BASES) {
+  for (const b of BASES) {
+    if (a === b) continue
+    for (const tag of TAGS) pair(FORMS.filter(([, , rules]) => latin(a) || !rules?.loose), r++, a + tag, b, false, "other-song")
+  }
+}
+
 // The fourth judge's probes, every one against every shape.
 for (const probe of LOOSE_DECOR) {
   for (let form = 0; form < FORMS.length; form++) pair(FORMS, form, `Glass Hours${probe}`, "Glass Hours", true, "")

@@ -196,6 +196,7 @@ enum LibraryCopy {
     private static let versionWords: Set<String> = [
         "live", "remix", "mix", "edit", "acoustic", "instrumental", "demo", "reprise", "version", "session",
         "unplugged", "rework", "dub", "extended", "karaoke", "cappella", "stripped", "cover",
+        "acapella", "sped", "slowed", "reverb", "orchestral", "piano", "nightcore", "sessions", "interlude", "vip",
     ]
 
     private static func isVersion(_ part: String) -> Bool {
@@ -281,7 +282,50 @@ enum LibraryCopy {
     private static let looseNote = #"^\s*(feat|ft\b|featuring|with\b|prod\b)|remaster|explicit|clean|bonus|album version|mono|stereo"#
     private static let looseVersion = ["remix", "mix", "edit", "version", "live", "acoustic", "instrumental", "demo", "rework", "vip", "dub", "extended"]
     private static let distinct: Set<String> = ["again", "pt", "part", "reprise", "interlude", "remix", "live", "acoustic", "demo", "instrumental"]
-    private static let keeps: Set<String> = ["mix", "edit", "version", "rework", "vip", "dub", "extended", "session", "unplugged"]
+    private static let keeps: Set<String> = [
+        "mix", "edit", "version", "rework", "vip", "dub", "extended", "session", "sessions", "unplugged",
+        "sped", "slowed", "orchestral", "karaoke", "cappella", "acapella", "stripped", "cover", "piano", "reverb", "nightcore",
+    ]
+    /// Words that name another song, not another recording: the loose match and the keys see to them.
+    private static let songWords: Set<String> = ["again", "pt", "part"]
+
+    /// The words that name another recording, in brackets or dash tails that aren't only tags:
+    /// "Lanterns (MTV Unplugged)" has "unplugged", "Lanterns - Live" has "live", "Lanterns [E]"
+    /// and "Live (Official Audio)" have none. Two titles that differ in these are other recordings.
+    nonisolated static func recordingMarks(_ title: String, artists: [String?]) -> [String] {
+        var marks = Set<String>()
+        let add = { (text: String) in
+            for w in alnumWords(text.lowercased()) where (distinct.contains(w) || keeps.contains(w)) && !songWords.contains(w) {
+                marks.insert(w)
+            }
+        }
+        var outside = ""
+        var rest = Substring(title)
+        while let open = rest.firstIndex(where: { $0 == "(" || $0 == "[" || $0 == "{" }) {
+            outside += rest[..<open]
+            let close: Character = rest[open] == "(" ? ")" : rest[open] == "[" ? "]" : "}"
+            let inside = rest[rest.index(after: open)...]
+            guard let end = inside.firstIndex(of: close) else {
+                outside.append(rest[open])
+                rest = inside
+                continue
+            }
+            let inner = String(inside[..<end])
+            if !isNote(inner) { add(inner) }
+            outside += " "
+            rest = inside[inside.index(after: end)...]
+        }
+        outside += rest
+        var parts = dashParts(outside)
+        // A dash the name starts with splits nothing off: "– Sped Up" is one part.
+        if parts.first?.isEmpty == true { parts.removeFirst() }
+        // A leading artist isn't a tail: "Velvet Harbor - Live Wire" has none.
+        if parts.count > 1, artists.contains(where: { $0.map { !$0.isEmpty && songKey($0) == songKey(parts[0]) } ?? false }) {
+            parts.removeFirst()
+        }
+        for part in parts.dropFirst() where !isDashLabel(part) { add(part) }
+        return marks.sorted()
+    }
 
     private static func alnumWords(_ text: String) -> [String] {
         text.split(whereSeparator: { !($0.isLetter || $0.isNumber) }).map(String.init)
@@ -310,11 +354,13 @@ enum LibraryCopy {
     }
 
     /// Whether two titles are the same song by main's tolerant rule, less its reviewed mistakes.
-    nonisolated static func looseSame(_ a: String, _ b: String) -> Bool {
+    /// With `longerA`, only `a` may be the longer title.
+    nonisolated static func looseSame(_ a: String, _ b: String, longerA: Bool = false) -> Bool {
         let (wa, wb) = (looseWords(a), looseWords(b))
         let (ka, kb) = (wa.joined(), wb.joined())
         if ka.isEmpty || kb.isEmpty { return false }
         if ka == kb { return true }
+        if longerA, ka.utf8.count < kb.utf8.count { return false }
         let (words, long, short) = ka.utf8.count >= kb.utf8.count ? (wa, ka, kb) : (wb, kb, ka)
         // main's rule.
         guard short.count >= 4, let first = long.range(of: short) else { return false }
@@ -417,11 +463,17 @@ enum LibraryCopy {
     nonisolated static func songMatch(_ title: String, library: String, artists: [String?], tiers: Set<Int> = [1, 2, 3]) -> Int {
         let key = songKey(title)
         if tiers.contains(1), !key.isEmpty, key == libraryKey(library, artists: artists) { return 1 }
+        // Past the exact key, two titles that name other recordings never match: "Lanterns [E]"
+        // isn't "Lanterns (Sped Up)".
+        if recordingMarks(title, artists: artists) != recordingMarks(library, artists: artists) { return 0 }
         let bare = songKey(bareTitle(title))
         if tiers.contains(2), !bare.isEmpty, bare == libraryKey(bareTitle(library), artists: artists) { return 2 }
         guard tiers.contains(3) else { return 0 }
+        // main's own match on the titles as they are; on their tidier forms, only the title read
+        // from the file may have extra words (an artist, a tag), never the library's.
+        if looseSame(title, library) { return 3 }
         let mine = looseForms(title, artists: artists)
-        return looseForms(library, artists: artists).contains { l in mine.contains { looseSame($0, l) } } ? 3 : 0
+        return looseForms(library, artists: artists).contains { l in mine.contains { looseSame($0, l, longerA: true) } } ? 3 : 0
     }
 
     /// How a file is a library song, as `songMatch`: its guesses (`fileTitles`) by the exact and
@@ -437,7 +489,13 @@ enum LibraryCopy {
         guard let dot = leaf.lastIndex(of: "."), dot > leaf.startIndex,
               audioExtensions.contains(leaf[leaf.index(after: dot)...].lowercased())
         else { return 0 }
-        let stem = String(leaf[..<dot]).replacingOccurrences(of: "_", with: " ").trimmingCharacters(in: .whitespaces)
+        // The whole name, less the album and artist it starts with: "Velvet Harbor - Glass Hours -
+        // 01 - Sundial" isn't the song "Glass Hours".
+        var parts = dashParts(String(leaf[..<dot]).replacingOccurrences(of: "_", with: " ").trimmingCharacters(in: .whitespaces))
+        while parts.count > 1, context.contains(where: { $0.map { !$0.isEmpty && songKey($0) == songKey(parts[0]) } ?? false }) {
+            parts.removeFirst()
+        }
+        let stem = parts.joined(separator: " - ")
         return [looseTitle(fileName), stem].contains { songMatch($0, library: library, artists: artists, tiers: [3]) == 3 } ? 3 : 0
     }
 

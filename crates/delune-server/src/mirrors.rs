@@ -437,8 +437,13 @@ fn fits_by(song: &Song, wanted: &MirrorSong, tiers: &[u8]) -> bool {
     let title_ok = delune_core::song_match::song_match(&wanted.title, &song.title, &artists, tiers) > 0;
     // Featured artists, "&" and a leading "The" don't make another lead artist.
     let artist_ok = lead_artist(wanted.artist.as_deref()).is_none_or(|lead| {
-        let lead = artist_key(lead);
         let theirs = song.artist.as_deref().unwrap_or_default();
+        // main's rule is the floor: their credit holds the lead's name.
+        let plain = crate::artwork::normalize(lead);
+        if plain.len() >= 3 && crate::artwork::normalize(theirs).contains(&plain) {
+            return true;
+        }
+        let lead = artist_key(lead);
         lead_artist(Some(theirs)).is_some_and(|a| artist_key(a) == lead) || credited(theirs, &lead)
     });
     title_ok && artist_ok
@@ -450,9 +455,12 @@ fn fits_by(song: &Song, wanted: &MirrorSong, tiers: &[u8]) -> bool {
 fn credited(theirs: &str, lead: &str) -> bool {
     use delune_core::album_match::artist_key;
     const JOINS: &[&str] = &["and", "feat", "ft", "featuring", "with", "x", "vs"];
-    let words = delune_core::text::words(theirs);
-    // Each run of words between joins is one artist.
-    words.split(|w| JOINS.contains(&w.as_str())).any(|run| !run.is_empty() && artist_key(&run.join(" ")) == lead)
+    // Each credit between separators ("," ";" "/" "•" "&" "+"), and each run of words between
+    // joins in it, is one artist.
+    theirs.split([',', ';', '/', '•', '&', '+', '|']).any(|credit| {
+        let words = delune_core::text::words(credit);
+        words.split(|w| JOINS.contains(&w.as_str())).any(|run| !run.is_empty() && artist_key(&run.join(" ")) == lead)
+    })
 }
 
 /// The library's copy of a song, from what a search found: preferring the album's
@@ -751,6 +759,45 @@ mod tests {
         assert!(wrong.is_empty(), "{} wrong:\n{}", wrong.len(), wrong[..wrong.len().min(40)].join("\n"));
     }
 
+    /// A library song credited to several artists is each one's, whatever splits them.
+    #[test]
+    fn every_credit_separator() {
+        let credits = [
+            "Velvet Harbor, Bo Rix",
+            "Bo Rix, Velvet Harbor",
+            "Bo Rix; Velvet Harbor",
+            "Bo Rix;Velvet Harbor",
+            "Bo Rix/Velvet Harbor",
+            "Bo Rix / Velvet Harbor",
+            "Bo Rix • Velvet Harbor",
+            "Bo Rix & Velvet Harbor",
+            "Bo Rix + Velvet Harbor",
+            "Bo Rix | Velvet Harbor",
+            "Bo Rix x Velvet Harbor",
+            "Bo Rix X Velvet Harbor",
+            "Bo Rix and Velvet Harbor",
+            "Bo Rix vs. Velvet Harbor",
+            "Bo Rix feat. Velvet Harbor",
+            "Bo Rix ft Velvet Harbor",
+            "Bo Rix featuring Velvet Harbor",
+            "Bo Rix with Velvet Harbor",
+            "The Velvet Harbor; Bo Rix",
+        ];
+        for credit in credits {
+            for wanted_artist in ["Velvet Harbor", "The Velvet Harbor", "velvet harbor"] {
+                let mine = song("1", "Glass Hours", credit, "Glass Hours");
+                assert!(fits(&mine, &wanted("Glass Hours", wanted_artist, None)), "{credit:?} for {wanted_artist:?}");
+                assert!(!fits(&mine, &wanted("Glass Hours Again", wanted_artist, None)), "{credit:?}");
+            }
+            assert!(credited(credit, &delune_core::album_match::artist_key("Velvet Harbor")), "{credit:?}");
+            assert!(!fits(
+                &song("1", "Glass Hours", credit, "Glass Hours"),
+                &wanted("Glass Hours", "Quiet Orbit", None)
+            ));
+        }
+        assert!(!credited("Bo Rix; Quiet Orbit", &delune_core::album_match::artist_key("Velvet Harbor")));
+    }
+
     #[test]
     fn a_playlist_song_is_had_by_the_shared_table() {
         #[derive(serde::Deserialize)]
@@ -779,7 +826,8 @@ mod tests {
             ("VELVET HARBOR", true),
             ("Velvét Harbor", true),
             ("Quiet Orbit", false),
-            ("Velvet", false),
+            // main's floor: the credit holds the name.
+            ("Velvet", true),
         ];
         let mut wrong = Vec::new();
         for c in table.cases.iter().filter(|c| c.id.contains("-plain-") || !c.id.starts_with(char::is_numeric)) {

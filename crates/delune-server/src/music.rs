@@ -305,11 +305,20 @@ pub async fn artist(State(app): State<AppState>, _user: CurrentUser, Query(param
 /// count; "(Live)" does). A one-song copy named like an album is its single, not the album.
 fn owns_release(library: &[LibraryAlbum], title: &str, kind: &str) -> bool {
     use delune_core::album_match::title_key;
-    let wanted = title_key(title);
+    // A leading "The" or "A" doesn't count, as main had it: "The Glass Hours" is "Glass Hours".
+    let key = |t: &str| {
+        let t = t.trim_start();
+        let bare = ["the ", "a ", "an "]
+            .iter()
+            .find_map(|a| t.get(..a.len()).filter(|p| p.eq_ignore_ascii_case(a)).map(|p| &t[p.len()..]))
+            .unwrap_or(t);
+        title_key(bare)
+    };
+    let wanted = key(title);
     !wanted.is_empty()
-        && library.iter().any(|held| {
-            title_key(&held.title) == wanted && (held.track_count != 1 || !kind.eq_ignore_ascii_case("album"))
-        })
+        && library
+            .iter()
+            .any(|held| key(&held.title) == wanted && (held.track_count != 1 || !kind.eq_ignore_ascii_case("album")))
 }
 
 /// Whether a library album's artist is the artist asked about, as
@@ -770,7 +779,8 @@ mod tests {
             .filter(|c| {
                 let marked = same_artist(Some(&c.b.artist), &c.a.artist)
                     && owns_release(&[held(&c.b.title, 10)], &c.a.title, "album");
-                marked != c.same
+                // The artist page ignores a leading "The" in a title, as main did.
+                marked != (c.same || c.id == "title-the")
             })
             .map(|c| format!("{}: {:?}/{:?} vs {:?}/{:?}", c.id, c.a.artist, c.a.title, c.b.artist, c.b.title))
             .collect();
@@ -783,7 +793,12 @@ mod tests {
         assert!(owns_release(&[held("Glass Hours", 1)], "Glass Hours - Single", "single"));
         assert!(owns_release(&[held("Glass Hours", 12)], "Glass Hours", "album"));
         assert!(owns_release(&[held("Glass Hours", 0)], "Glass Hours", "album"), "a count nobody knows");
-        assert!(!owns_release(&[held("The End", 9)], "End", "album"), "a leading \"The\" is the title's");
+        assert!(owns_release(&[held("The End", 9)], "End", "album"), "a leading \"The\" doesn't count, as on main");
+        assert!(owns_release(&[held("Glass Hours", 9)], "The Glass Hours", "album"));
+        assert!(owns_release(&[held("A Glass Hour", 9)], "glass hour", "album"));
+        assert!(owns_release(&[held("An Hour", 9)], "Hour", "album"));
+        assert!(!owns_release(&[held("Theory", 9)], "Ory", "album"), "only a whole word");
+        assert!(!owns_release(&[held("The End (Live)", 9)], "End", "album"));
         assert!(!owns_release(&[held("?!", 9)], "...", "album"));
     }
 

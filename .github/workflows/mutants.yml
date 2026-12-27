@@ -49,8 +49,15 @@ jobs:
           # A planted bug can loop and eat memory until the runner dies. Capped, that test
           # fails instead and the bug counts as caught.
           ulimit -v 12000000
+          # A planted bug that spins is stopped by its own test timeout, not the job's: the
+          # unmutated tests take about a minute.
           timeout --signal=INT --kill-after=30s 35m \
-            cargo mutants --in-place --in-diff "$RUNNER_TEMP/pr.diff" -o "$RUNNER_TEMP" || code=$?
+            cargo mutants --in-place --in-diff "$RUNNER_TEMP/pr.diff" -o "$RUNNER_TEMP" \
+            --timeout 150 --build-timeout 600 || code=$?
+          # Stopped at 35 minutes, gently (124) or not (137): the same for the summary.
+          if [ "$code" = 137 ]; then code=124; fi
+          # Whatever a stopped run left behind.
+          pkill -KILL -f 'target/debug/deps/' || true
           echo "MUTANTS_EXIT=$code" >> "$GITHUB_ENV"
       - name: Write the summary
         if: always()

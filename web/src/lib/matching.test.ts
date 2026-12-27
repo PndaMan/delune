@@ -69,6 +69,9 @@ const MAINS_MISTAKES: Record<string, string> = {
   "shorter-title": '"Nightmare" owned "Night".',
   "part-number": '"Tide" owned "Tide Pt. 2".',
   "version-word-main-missed": '"(Reprise)" and "(Interlude)" are other recordings; main knew only some version words.',
+  "other-recording": '"Glass Hours" owned "Glass Hours (MTV Unplugged)" and "(Sped Up)": other recordings.',
+  "recording-word-title": '"Glass Hours (Live)" owned a song named "Live".',
+  "other-song": "A title inside another song's name with a tag.",
 }
 
 describe("the oracle", () => {
@@ -85,6 +88,15 @@ describe("the oracle", () => {
       .map(([file, title]) => `${file} against ${title}`)
     expect(lost.slice(0, 30)).toEqual([])
     expect(lost.length).toBe(0)
+  })
+
+  test("a mark main didn't make is only a deliberate one", () => {
+    // Deliberate: a pair built from the same title (1). Anything else this owns, main must have.
+    const added = oracle.pairs
+      .filter(([file, title, owned]) => owned !== 1 && ownedNow(file, title) && !ownedOnMain(file, title))
+      .map(([file, title]) => `${file} against ${title}`)
+    expect(added.slice(0, 30)).toEqual([])
+    expect(added.length).toBe(0)
   })
 
   test("every pair is what a person means", () => {

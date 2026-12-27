@@ -154,8 +154,9 @@ export function useAlbumFollow(artist: string, album: string | null) {
   const found = album
     ? (follows.data ?? []).find(
         (f) =>
-          // main's tolerant match: "Glass Hours" is "Glass Hours (Deluxe)".
-          looseSame(f.title, album) && looseSame(f.artist, artist),
+          // The album by main's tolerant match ("Glass Hours" is "Glass Hours (Deluxe)"); the
+          // artist exactly, so "Velvet" isn't "Velvet Harbor".
+          looseSame(f.title, album) && !!titleKey(artist) && titleKey(f.artist) === titleKey(artist),
       )
     : undefined
   return {

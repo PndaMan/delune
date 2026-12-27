@@ -284,6 +284,16 @@ fn is_version(part: &str) -> bool {
         "cappella",
         "stripped",
         "cover",
+        "acapella",
+        "sped",
+        "slowed",
+        "reverb",
+        "orchestral",
+        "piano",
+        "nightcore",
+        "sessions",
+        "interlude",
+        "vip",
     ];
     part.split(|c: char| !c.is_alphanumeric()).any(|w| WORDS.contains(&w.to_lowercase().as_str()))
 }
@@ -534,7 +544,89 @@ const LOOSE_VERSION: &[&str] = &[
 const DISTINCT: &[&str] =
     &["again", "pt", "part", "reprise", "interlude", "remix", "live", "acoustic", "demo", "instrumental"];
 /// Words that make a bracket name another recording or song: it stays in a bare title.
-const KEEPS: &[&str] = &["mix", "edit", "version", "rework", "vip", "dub", "extended", "session", "unplugged"];
+const KEEPS: &[&str] = &[
+    "mix",
+    "edit",
+    "version",
+    "rework",
+    "vip",
+    "dub",
+    "extended",
+    "session",
+    "sessions",
+    "unplugged",
+    "sped",
+    "slowed",
+    "orchestral",
+    "karaoke",
+    "cappella",
+    "acapella",
+    "stripped",
+    "cover",
+    "piano",
+    "reverb",
+    "nightcore",
+];
+/// Words that name another song, not another recording: the loose match and the keys see to them.
+const SONG_WORDS: &[&str] = &["again", "pt", "part"];
+
+/// The words that name another recording, in brackets or dash tails that aren't only tags:
+/// "Lanterns (MTV Unplugged)" has "unplugged", "Lanterns - Live" has "live", `Lanterns [E]` and
+/// "Live (Official Audio)" have none. Two titles that differ in these are other recordings.
+#[must_use]
+pub fn recording_marks(title: &str, artists: &[&str]) -> Vec<String> {
+    let mut marks: Vec<String> = Vec::new();
+    let mut add = |text: &str| {
+        for w in alnum_words(&text.to_lowercase()) {
+            let w = w.as_str();
+            if (DISTINCT.contains(&w) || KEEPS.contains(&w))
+                && !SONG_WORDS.contains(&w)
+                && !marks.iter().any(|m| m == w)
+            {
+                marks.push(w.to_owned());
+            }
+        }
+    };
+    let mut outside = String::with_capacity(title.len());
+    let mut rest = title;
+    while let Some(open) = rest.find(['(', '[', '{']) {
+        outside.push_str(&rest[..open]);
+        let close = match rest.as_bytes()[open] {
+            b'(' => ')',
+            b'[' => ']',
+            _ => '}',
+        };
+        let inside = &rest[open + 1..];
+        let Some(end) = inside.find(close) else {
+            outside.push_str(&rest[open..=open]);
+            rest = inside;
+            continue;
+        };
+        let inner = &inside[..end];
+        if !is_note(&inner.to_lowercase()) {
+            add(inner);
+        }
+        outside.push(' ');
+        rest = &inside[end + 1..];
+    }
+    outside.push_str(rest);
+    // A leading artist isn't a tail: "Velvet Harbor - Live Wire" has none.
+    let mut parts = dash_parts(&outside);
+    // A dash the name starts with splits nothing off: "– Sped Up" is one part.
+    if parts.first().is_some_and(String::is_empty) {
+        parts.remove(0);
+    }
+    if parts.len() > 1 && artists.iter().any(|a| !a.is_empty() && song_key(a) == song_key(&parts[0])) {
+        parts.remove(0);
+    }
+    for part in parts.iter().skip(1) {
+        if !is_dash_label(part) {
+            add(part);
+        }
+    }
+    marks.sort();
+    marks
+}
 
 /// main's notes in brackets.
 fn is_main_note(inner: &str) -> bool {
@@ -586,6 +678,11 @@ pub fn loose_words(title: &str) -> Vec<String> {
 /// "Glass Hours Again", aren't.
 #[must_use]
 pub fn loose_same(a: &str, b: &str) -> bool {
+    loose_same_by(a, b, false)
+}
+
+/// [`loose_same`]; with `longer_a`, only `a` may be the longer title.
+fn loose_same_by(a: &str, b: &str, longer_a: bool) -> bool {
     let (wa, wb) = (loose_words(a), loose_words(b));
     let (ka, kb) = (wa.concat(), wb.concat());
     if ka.is_empty() || kb.is_empty() {
@@ -593,6 +690,9 @@ pub fn loose_same(a: &str, b: &str) -> bool {
     }
     if ka == kb {
         return true;
+    }
+    if longer_a && ka.len() < kb.len() {
+        return false;
     }
     let (words, long, short) = if ka.len() >= kb.len() { (&wa, &ka, &kb) } else { (&wb, &kb, &ka) };
     // main's rule.
@@ -727,6 +827,11 @@ pub fn song_match(title: &str, library: &str, artists: &[&str], tiers: &[u8]) ->
     if tiers.contains(&1) && !key.is_empty() && key == library_key(library, artists) {
         return 1;
     }
+    // Past the exact key, two titles that name other recordings never match: `Lanterns [E]`
+    // isn't "Lanterns (Sped Up)".
+    if recording_marks(title, artists) != recording_marks(library, artists) {
+        return 0;
+    }
     let bare = song_key(&bare_title(title));
     if tiers.contains(&2) && !bare.is_empty() && bare == library_key(&bare_title(library), artists) {
         return 2;
@@ -734,8 +839,13 @@ pub fn song_match(title: &str, library: &str, artists: &[&str], tiers: &[u8]) ->
     if !tiers.contains(&3) {
         return 0;
     }
+    // main's own match on the titles as they are; on their tidier forms, only the title read
+    // from the file may have extra words (an artist, a tag), never the library's.
+    if loose_same(title, library) {
+        return 3;
+    }
     let mine = loose_forms(title, artists);
-    let owns = loose_forms(library, artists).iter().any(|l| mine.iter().any(|f| loose_same(f, l)));
+    let owns = loose_forms(library, artists).iter().any(|l| mine.iter().any(|f| loose_same_by(f, l, true)));
     if owns { 3 } else { 0 }
 }
 
@@ -753,7 +863,13 @@ pub fn file_readings(file_name: &str, context: &[&str]) -> (Vec<String>, Vec<Str
     else {
         return (vec![leaf.to_owned()], Vec::new());
     };
-    let stem = leaf[..dot].replace('_', " ").trim().to_owned();
+    // The whole name, less the album and artist it starts with: "Velvet Harbor - Glass Hours - 01
+    // - Sundial" isn't the song "Glass Hours".
+    let mut parts = dash_parts(leaf[..dot].replace('_', " ").trim());
+    while parts.len() > 1 && context.iter().any(|c| !c.is_empty() && song_key(c) == song_key(&parts[0])) {
+        parts.remove(0);
+    }
+    let stem = parts.join(" - ");
     let mut loose = vec![loose_title(file_name)];
     if !loose.contains(&stem) {
         loose.push(stem);
@@ -850,6 +966,35 @@ mod tests {
     }
 
     #[test]
+    fn other_recordings_never_match_through_a_tag() {
+        let artists = ["Velvet Harbor"];
+        for recording in
+            ["(MTV Unplugged)", "(Sped Up)", "(Session)", "(Orchestral)", "(Live)", "- Live", "(Slowed + Reverb)"]
+        {
+            let other = format!("Lanterns {recording}");
+            assert_eq!(song_match("Lanterns [E]", &other, &artists, ALL_TIERS), 0, "{other}");
+            assert_eq!(song_match(&other, "Lanterns [E]", &artists, ALL_TIERS), 0, "{other}");
+            assert_eq!(song_match(&other, &format!("{other} [E]"), &artists, ALL_TIERS), 2, "{other}");
+        }
+        assert_eq!(song_match("Lanterns (Live)", "Live (Official Audio)", &artists, ALL_TIERS), 0);
+        assert_eq!(song_match("Live Wire [E]", "Velvet Harbor - Live Wire", &artists, ALL_TIERS), 2);
+        assert_eq!(recording_marks("\u{2013} Sped Up", &[]), Vec::<String>::new());
+        assert_eq!(recording_marks("Lanterns (Bo Rix Remix) - Live [E] - 2011 Remaster", &[]), ["live", "remix"]);
+        assert_eq!(recording_marks("Lanterns (Album Version) (Part II) {x", &[]), Vec::<String>::new());
+        assert_eq!(recording_marks("Velvet Harbor - Live Wire", &artists), Vec::<String>::new());
+        assert!(!loose_same_by("Flares", "Northern Flares", true));
+        assert!(loose_same_by("Northern Flares", "Flares", true));
+        assert_eq!(
+            file_match(
+                "Velvet Harbor - Glass Hours - 01 - Sundial.flac",
+                "Glass Hours",
+                &["Velvet Harbor", "Glass Hours"]
+            ),
+            0
+        );
+    }
+
+    #[test]
     fn the_loose_match_and_its_mistakes() {
         assert!(loose_same("Glass Hours", "Glass Hours [E]"));
         assert!(loose_same("Glass Hours {Explicit}", "Glass Hours"));
@@ -924,6 +1069,9 @@ mod tests {
         }
         assert_eq!(runs("24bit-96.0khz!x"), ["24", "bit", "96.0", "khz", "x"]);
         assert_eq!(runs("44."), ["44"]);
+        assert_eq!(runs("24.bit"), ["24", "bit"], "a dot then letters isn't a decimal");
+        assert!(is_quality("[24.Bit]"));
+        assert_eq!(runs("44.1khz"), ["44.1", "khz"]);
         assert!(is_dash_label("2011 Remaster [24-96]"));
         assert!(is_dash_label("[FLAC]"));
         assert!(is_dash_label("24 Bit Remaster"));

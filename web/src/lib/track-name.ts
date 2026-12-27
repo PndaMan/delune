@@ -79,7 +79,7 @@ function tidyStem(stem: string): string {
 
 /** A dash tail that names a version: "- Live", "- Radio Edit". Another recording, not an artist. */
 const VERSION_TAIL =
-  /\b(live|remix|mix|edit|acoustic|instrumental|demo|reprise|version|session|unplugged|rework|dub|extended|karaoke|cappella|stripped|cover)\b/i
+  /\b(live|remix|mix|edit|acoustic|instrumental|demo|reprise|version|session|unplugged|rework|dub|extended|karaoke|cappella|acapella|stripped|cover|sped|slowed|reverb|orchestral|piano|nightcore|sessions|interlude|vip)\b/i
 
 /**
  * Every title a shared file name could hold, best guess first. After a track number, any one
@@ -269,14 +269,17 @@ export function looseWords(title: string): string[] {
 
 /**
  * Whether two titles are the same song by main's tolerant rule, less its reviewed mistakes.
+ * With `longerA`, only `a` may be the longer one.
  * "Glass Hours" and "Glass Hours [E]" are; "Night" and "Nightmare", or "Glass Hours" and
  * "Glass Hours Again", aren't.
  */
-export function looseSame(a: string, b: string): boolean {
+export function looseSame(a: string, b: string, longerA = false): boolean {
   const [wa, wb] = [looseWords(a), looseWords(b)]
   const [ka, kb] = [wa.join(""), wb.join("")]
   if (!ka || !kb) return false
   if (ka === kb) return true
+  // `longerA`: only `a` may have the extra words.
+  if (longerA && ka.length < kb.length) return false
   const [words, long, short] = ka.length >= kb.length ? [wa, ka, kb] : [wb, kb, ka]
   // main's rule.
   if ([...short].length < 4 || !long.includes(short) || LOOSE_VERSION.test(long.replace(short, ""))) return false
@@ -299,7 +302,36 @@ export function looseSame(a: string, b: string): boolean {
 }
 
 /** Words that make a bracket name another recording or another song: it stays in a bare key. */
-const KEEPS = new Set([...DISTINCT, "mix", "edit", "version", "rework", "vip", "dub", "extended", "session", "unplugged"])
+const KEEPS = new Set([
+  ...DISTINCT,
+  ...["mix", "edit", "version", "rework", "vip", "dub", "extended", "session", "sessions", "unplugged"],
+  ...["sped", "slowed", "orchestral", "karaoke", "cappella", "acapella", "stripped", "cover", "piano", "reverb", "nightcore"],
+])
+
+/** Words that name another song, not another recording: the loose match and the keys see to them. */
+const SONG_WORDS = new Set(["again", "pt", "part"])
+
+/**
+ * The words that name another recording, in brackets or dash tails that aren't only tags:
+ * "Lanterns (MTV Unplugged)" has "unplugged", "Lanterns - Live" has "live", "Lanterns [E]" and
+ * "Live (Official Audio)" have none. Two titles that differ in these are other recordings.
+ */
+export function recordingMarks(title: string, artists: readonly (string | null | undefined)[] = []): string {
+  const marks = new Set<string>()
+  const add = (text: string) => {
+    for (const w of text.toLowerCase().split(/[^\p{L}\p{N}]+/u)) if (KEEPS.has(w) && !SONG_WORDS.has(w)) marks.add(w)
+  }
+  const outside = title.replace(/\(([^)]*)\)|\[([^\]]*)\]|\{([^}]*)\}/g, (_, ...inner: (string | undefined)[]) => {
+    const text = inner[0] ?? inner[1] ?? inner[2] ?? ""
+    if (!NOTE.test(text) && !isQuality(text)) add(text)
+    return " "
+  })
+  // A leading artist isn't a tail: "Velvet Harbor - Live Wire" has none.
+  const parts = outside.split(/\s+[-–—]\s+/)
+  if (parts.length > 1 && artists.some((a) => !!a && titleKey(a) === titleKey(parts[0]))) parts.shift()
+  for (const part of parts.slice(1)) if (!isDashLabel(part)) add(part)
+  return [...marks].sort().join(" ")
+}
 
 /**
  * A title with every bracket ("()", "[]", "{}") that doesn't name a version taken out, so
@@ -340,7 +372,11 @@ export function fileReadings(
   const dot = fileName.lastIndexOf(".")
   // A file that isn't audio is only its name: "Glass Hours.jpg" is no song.
   if (dot <= 0 || !AUDIO.has(fileName.slice(dot + 1).toLowerCase())) return { titles: [fileName], loose: [] }
-  const stem = fileName.slice(0, dot).replace(/_/g, " ").trim()
+  // The whole name, less the album and artist it starts with: "Velvet Harbor - Glass Hours - 01
+  // - Sundial" isn't the song "Glass Hours".
+  const parts = fileName.slice(0, dot).replace(/_/g, " ").trim().split(/\s+[-–—]\s+/)
+  while (parts.length > 1 && context.some((c) => !!c && titleKey(c) === titleKey(parts[0]))) parts.shift()
+  const stem = parts.join(" - ")
   return { titles: fileTitles(fileName, context), loose: [...new Set([looseTitle(fileName), stem])] }
 }
 
@@ -357,11 +393,18 @@ export function songMatch(
 ): 0 | 1 | 2 | 3 {
   const key = titleKey(title)
   if (tiers.includes(1) && key && key === libraryTitleKey(library, artists)) return 1
+  // Past the exact key, two titles that name other recordings never match: "Lanterns [E]"
+  // isn't "Lanterns (Sped Up)".
+  if (recordingMarks(title, artists) !== recordingMarks(library, artists)) return 0
   const bare = titleKey(bareTitle(title))
   if (tiers.includes(2) && bare && bare === libraryTitleKey(bareTitle(library), artists)) return 2
   if (!tiers.includes(3)) return 0
+  // main's own match on the titles as they are; on their tidier forms, only the title read
+  // from the file may have extra words (an artist, a tag), never the library's: "Flares [FLAC]"
+  // isn't "Northern Flares" where main didn't say so.
+  if (looseSame(title, library)) return 3
   const mine = looseForms(title, artists)
-  return looseForms(library, artists).some((l) => mine.some((f) => looseSame(f, l))) ? 3 : 0
+  return looseForms(library, artists).some((l) => mine.some((f) => looseSame(f, l, true))) ? 3 : 0
 }
 
 /** How a file is a library song, as [`songMatch`]: the best of its readings. */
