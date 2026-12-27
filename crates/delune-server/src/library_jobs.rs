@@ -256,6 +256,8 @@ where
         let outcome = {
             let writing = std::sync::Arc::new(jobs.writes.clone().lock_owned().await);
             let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+            // Held here too, for work that lets its progress go; past the limit only work still holding it keeps it.
+            let _held = writing.clone();
             let progress = Progress { app: app.clone(), id: id.clone(), stop: stop.clone(), _writing: writing };
             let running = tokio::spawn(work(progress));
             let abort = running.abort_handle();
