@@ -238,6 +238,7 @@ fn set_mode(path: &Path, mode: u32) {
 }
 
 /// One fix through the API; `Err` says what went wrong.
+#[allow(clippy::too_many_lines, reason = "one case for each mode, side by side")]
 async fn case(scenario: Scenario, mode: Mode) -> Result<(), String> {
     let world = world();
     let root = world.library.clone();
