@@ -68,9 +68,24 @@ pub struct Jobs {
     /// [`Progress`] holds it, so work still going after its job ended (a write that
     /// can't be stopped part way) keeps the next fix waiting.
     writes: std::sync::Arc<tokio::sync::Mutex<()>>,
+    /// How long a job may take, in milliseconds; 0 for [`crate::background::CHECK_LIMIT`].
+    limit_ms: std::sync::atomic::AtomicU64,
 }
 
 impl Jobs {
+    fn limit(&self) -> Duration {
+        match self.limit_ms.load(std::sync::atomic::Ordering::SeqCst) {
+            0 => crate::background::CHECK_LIMIT,
+            ms => Duration::from_millis(ms),
+        }
+    }
+
+    /// Jobs here may take only `limit` (zero for the usual), for tests of a job that outlives it.
+    #[cfg(test)]
+    pub(crate) fn set_limit(&self, limit: Duration) {
+        self.limit_ms.store(u64::try_from(limit.as_millis()).unwrap_or(u64::MAX), std::sync::atomic::Ordering::SeqCst);
+    }
+
     fn lock(&self) -> std::sync::MutexGuard<'_, Vec<Entry>> {
         self.list.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
     }
@@ -140,11 +155,47 @@ pub struct Done {
 pub struct Failed {
     pub code: &'static str,
     pub message: String,
+    /// What it did that couldn't all go back, or did only in part: still in Recent changes, where it can be undone.
+    pub batch: Option<String>,
 }
 
 impl Failed {
     pub fn new(code: &'static str, message: impl Into<String>) -> Self {
-        Self { code, message: message.into() }
+        Self { code, message: message.into(), batch: None }
+    }
+
+    #[must_use]
+    pub fn kept(mut self, batch: &str) -> Self {
+        self.batch = Some(batch.to_owned());
+        self
+    }
+}
+
+/// Called as a job's write starts, inside the work that holds the library. Tests make it last past the job's limit.
+pub(crate) fn writing(root: &Path) {
+    #[cfg(test)]
+    {
+        let hook = test_hooks::HOOKS.lock().unwrap_or_else(std::sync::PoisonError::into_inner).get(root).cloned();
+        if let Some(hook) = hook {
+            hook();
+        }
+    }
+    #[cfg(not(test))]
+    let _ = root;
+}
+
+#[cfg(test)]
+pub(crate) mod test_hooks {
+    use std::collections::HashMap;
+    use std::path::PathBuf;
+    use std::sync::{Arc, LazyLock, Mutex};
+
+    pub(crate) type Hook = Arc<dyn Fn() + Send + Sync>;
+    pub(crate) static HOOKS: LazyLock<Mutex<HashMap<PathBuf, Hook>>> = LazyLock::new(Mutex::default);
+
+    /// Every write in the library at `root` runs `hook` first.
+    pub(crate) fn on_write(root: &std::path::Path, hook: Hook) {
+        HOOKS.lock().unwrap().insert(root.to_path_buf(), hook);
     }
 }
 
@@ -262,7 +313,7 @@ where
             let progress = Progress { app: app.clone(), id: id.clone(), stop: stop.clone(), _writing: writing };
             let running = tokio::spawn(work(progress));
             let abort = running.abort_handle();
-            match tokio::time::timeout(crate::background::CHECK_LIMIT, running).await {
+            match tokio::time::timeout(jobs.limit(), running).await {
                 Ok(Ok(outcome)) => outcome,
                 Ok(Err(_)) => Err(Failed::new("fix-failed", "The fix stopped unexpectedly.")),
                 Err(_) => {
@@ -272,7 +323,11 @@ where
                 }
             }
         };
-        if let (Ok(Done { batch: Some(batch), .. }), Some(root)) = (&outcome, &app.library.library_dir)
+        let kept = match &outcome {
+            Ok(done) => done.batch.as_ref(),
+            Err(failed) => failed.batch.as_ref(),
+        };
+        if let (Some(batch), Some(root)) = (kept, &app.library.library_dir)
             && !matches!(kind, LibraryJobKind::TrashRestore | LibraryJobKind::UnplayedUndo)
         {
             // Undo needs what the fix needed.
@@ -298,6 +353,7 @@ where
                     job.state = LibraryJobState::Failed;
                     job.code = Some(failed.code.to_owned());
                     job.error = Some(failed.message);
+                    job.batch = failed.batch;
                 }
             }
         });
@@ -407,6 +463,8 @@ struct Fixes {
     folders: Vec<String>,
     /// Where each fixed album with folders kept is now.
     kept: Vec<String>,
+    /// For one finding done only in part: why, with the batch that undoes what was done.
+    failed: Option<Failed>,
 }
 
 enum ItemError {
@@ -416,28 +474,57 @@ enum ItemError {
     Fail(String),
 }
 
-fn fix_one(root: &Path, item: &Item, batch: &str) -> Result<(), ItemError> {
-    match item {
-        Item::Health(f) => health::fix_in(root, f, batch, false).map(drop).map_err(|e| match e {
-            health::FixError::Io(e) => ItemError::Fail(e.to_string()),
-            e @ health::FixError::FlagOnly => ItemError::Skip("flag-only", e.to_string()),
-            e @ health::FixError::TooBig(_) => ItemError::Skip("blocked", e.to_string()),
-            e @ health::FixError::Changed => ItemError::Skip("changed", e.to_string()),
-            e @ health::FixError::Stuck(_) => ItemError::Skip("stuck", e.to_string()),
-        }),
-        Item::Split(f) => splits::apply_in(root, f, batch, false).map(drop).map_err(|e| match e {
-            splits::ApplyError::Failed(why) => ItemError::Fail(why),
-            e @ splits::ApplyError::Blocked => ItemError::Skip("blocked", e.to_string()),
-            e @ splits::ApplyError::Changed => ItemError::Skip("changed", e.to_string()),
-        }),
+/// What fixing one finding did: whether it's gone now, and the tracks it left stuck (tagged for another album, with
+/// nowhere to go), library-relative.
+struct ItemDone {
+    settled: bool,
+    stuck: Vec<String>,
+}
+
+impl ItemDone {
+    /// Why it isn't all done, when it isn't.
+    fn short(&self) -> Option<Failed> {
+        let first = self.stuck.first()?;
+        let name = Path::new(first).file_name().map_or_else(|| first.clone(), |n| n.to_string_lossy().into_owned());
+        let why = format!("{name} is tagged for another album and has no folder to go to. The rest is done.");
+        (!self.settled).then(|| Failed::new("stuck", why))
     }
 }
 
-/// Fix `item` into `batch`, which holds nothing else: when it fails, everything goes back.
-pub(crate) async fn fix_alone(root: &Path, item: &Item, batch: &str) -> Result<(), Failed> {
-    let (root, item, batch) = (root.to_path_buf(), item.clone(), batch.to_owned());
+fn fix_one(root: &Path, item: &Item, batch: &str) -> Result<ItemDone, ItemError> {
+    match item {
+        Item::Health(f) => health::fix_in(root, f, batch, false)
+            .map(|fixed| ItemDone { settled: fixed.settles(f.kind), stuck: fixed.stuck })
+            .map_err(|e| match e {
+                health::FixError::Io(e) => ItemError::Fail(e.to_string()),
+                e @ health::FixError::FlagOnly => ItemError::Skip("flag-only", e.to_string()),
+                e @ health::FixError::TooBig(_) => ItemError::Skip("blocked", e.to_string()),
+                e @ health::FixError::Changed => ItemError::Skip("changed", e.to_string()),
+                e @ health::FixError::Stuck(_) => ItemError::Skip("stuck", e.to_string()),
+            }),
+        Item::Split(f) => splits::apply_in(root, f, batch, false)
+            .map(|_| ItemDone { settled: true, stuck: Vec::new() })
+            .map_err(|e| match e {
+                splits::ApplyError::Failed(why) => ItemError::Fail(why),
+                e @ splits::ApplyError::Blocked => ItemError::Skip("blocked", e.to_string()),
+                e @ splits::ApplyError::Changed => ItemError::Skip("changed", e.to_string()),
+            }),
+    }
+}
+
+/// Fix `item` into `batch`, which holds nothing else: when it fails, everything goes back. `Ok` holds why it's only
+/// partly done, when it is (its changes stay in `batch`). The library stays `progress`'s job's until the write is done.
+pub(crate) async fn fix_alone(
+    progress: &Progress,
+    root: &Path,
+    item: &Item,
+    batch: &str,
+) -> Result<Option<Failed>, Failed> {
+    let (root, item, batch, holding) = (root.to_path_buf(), item.clone(), batch.to_owned(), progress.clone());
     tokio::task::spawn_blocking(move || {
-        fix_one(&root, &item, &batch).map_err(|e| match e {
+        let _holding = holding;
+        writing(&root);
+        fix_one(&root, &item, &batch).map(|done| done.short().map(|why| why.kept(&batch))).map_err(|e| match e {
             ItemError::Skip(code, why) => {
                 if delune_library::tidy::undo(&root, &batch).is_ok_and(|left| left.is_empty()) {
                     let _ = std::fs::remove_dir_all(root.join(trash::DIR).join(&batch));
@@ -465,6 +552,7 @@ fn give_up(root: &Path, batch: &str, label: &str, why: &str) -> Failed {
                 "fix-failed",
                 format!("That didn't work: {why}. Some files couldn't go back; undo it in Recent changes."),
             )
+            .kept(batch)
         }
     }
 }
@@ -481,7 +569,7 @@ fn fix_items(
 ) -> Result<Fixes, Failed> {
     let batch = trash::batch_name();
     let mut fixes = Fixes::default();
-    let mut last_skip = None;
+    let (mut last_skip, mut changed) = (None, 0);
     let named = || match (label, items) {
         (Some(label), _) => label.to_owned(),
         (None, [one]) => one.label(),
@@ -492,13 +580,21 @@ fn fix_items(
             return Err(give_up(root, &batch, &named(), "it took too long"));
         }
         match fix_one(root, item, &batch) {
-            Ok(()) => {
-                fixes.done.fixed += 1;
-                fixes.ids.push(item.id().to_owned());
+            Ok(done) => {
+                changed += 1;
                 fixes.folders.extend(item.folders());
                 if let Some(kept) = item.folders().into_iter().next() {
                     fixes.kept.push(kept);
                 }
+                // Done in part: its changes stay, and it's never called fixed.
+                if let Some(why) = done.short() {
+                    fixes.done.skipped += 1;
+                    last_skip = Some((why.code, why.message));
+                } else {
+                    fixes.done.fixed += 1;
+                    fixes.ids.push(item.id().to_owned());
+                }
+                fixes.done.left.extend(done.stuck);
             }
             Err(ItemError::Skip(code, why)) => {
                 fixes.done.skipped += 1;
@@ -511,7 +607,7 @@ fn fix_items(
     if stop() {
         return Err(give_up(root, &batch, &named(), "it took too long"));
     }
-    if fixes.done.fixed == 0 {
+    if changed == 0 {
         if trash::contents(root, &batch).is_empty() {
             let _ = std::fs::remove_dir_all(root.join(trash::DIR).join(&batch));
         }
@@ -521,12 +617,16 @@ fn fix_items(
         }
         return Ok(fixes);
     }
-    let label = match (label, items.len(), fixes.done.fixed) {
+    let label = match (label, items.len(), changed) {
         (Some(label), ..) => label.to_owned(),
         (None, 1, _) => items[0].label(),
         (None, _, n) => format!("Tidied {n} albums"),
     };
     trash::describe(root, &batch, &label);
+    // One finding done only in part fails with why, its changes kept to undo.
+    if let (1, 0, Some((code, why))) = (items.len(), fixes.done.fixed, last_skip) {
+        fixes.failed = Some(Failed::new(code, why).kept(&batch));
+    }
     fixes.done.batch = Some(batch);
     Ok(fixes)
 }
@@ -573,6 +673,7 @@ pub(crate) async fn fix_now(
     let fixes = {
         let (root, progress) = (root.clone(), progress.clone());
         tokio::task::spawn_blocking(move || {
+            writing(&root);
             fix_items(&root, &items, label.as_deref(), &|done, total| progress.set(done, total), &|| progress.stopped())
         })
         .await
@@ -580,7 +681,7 @@ pub(crate) async fn fix_now(
     };
     settle(&app, &fixes.ids, &fixes.folders);
     tracing::info!(%by, fixed = fixes.done.fixed, skipped = fixes.done.skipped, batch = ?fixes.done.batch, "tidied the library");
-    if fixes.done.fixed > 0 {
+    if fixes.done.fixed > 0 || fixes.done.batch.is_some() {
         crate::library_health::after_change_in(&app, &fixes.folders);
         if let Some(batch) = &fixes.done.batch {
             for kept in &fixes.kept {
@@ -588,7 +689,10 @@ pub(crate) async fn fix_now(
             }
         }
     }
-    Ok(fixes.done)
+    match fixes.failed {
+        Some(failed) => Err(failed),
+        None => Ok(fixes.done),
+    }
 }
 
 #[cfg(test)]
@@ -792,6 +896,62 @@ mod tests {
         // Nothing is lost: undoing it now puts it all back.
         assert!(delune_library::tidy::undo(root, &batches[0].id).unwrap().is_empty());
         assert_eq!(health::scan(root).findings.len(), 2);
+    }
+
+    /// What a manager's fix that couldn't finish left stays theirs to undo, as a fix that finished would.
+    #[tokio::test]
+    async fn a_fix_that_couldnt_finish_is_undone_as_the_fix_needed() {
+        use std::os::unix::fs::PermissionsExt as _;
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().to_path_buf();
+        let probe = root.join("probe");
+        std::fs::create_dir_all(&probe).unwrap();
+        std::fs::set_permissions(&probe, std::fs::Permissions::from_mode(0o555)).unwrap();
+        let as_root = std::fs::write(probe.join("x"), b"").is_ok();
+        std::fs::set_permissions(&probe, std::fs::Permissions::from_mode(0o755)).unwrap();
+        std::fs::remove_dir_all(&probe).unwrap();
+        if as_root {
+            return;
+        }
+        duplicates(&root, "Kaito Mirelle/Lantern");
+        duplicates(&root, "Pale Orchard/Lantern");
+        let app = AppState {
+            library: std::sync::Arc::new(crate::review::LibrarySettings {
+                library_dir: Some(root.clone()),
+                ..Default::default()
+            }),
+            ..AppState::default()
+        };
+        let items: Vec<Item> = health::scan(&root).findings.into_iter().map(Item::Health).collect();
+        let at = root.clone();
+        let (_, ended) = begin_watched(&app, &user("kim", true), plan(), move |_| async move {
+            tokio::task::spawn_blocking(move || {
+                let lock = |dir: &str, mode| {
+                    std::fs::set_permissions(at.join(dir), std::fs::Permissions::from_mode(mode)).unwrap();
+                };
+                fix_items(
+                    &at,
+                    &items,
+                    None,
+                    &|n, _| {
+                        if n == 1 {
+                            lock("Kaito Mirelle/Lantern", 0o555);
+                            lock("Pale Orchard/Lantern", 0o555);
+                        }
+                    },
+                    &|| false,
+                )
+                .map(|fixes| fixes.done)
+            })
+            .await
+            .unwrap()
+        });
+        let failed = ended.await.unwrap().unwrap_err();
+        for dir in ["Kaito Mirelle/Lantern", "Pale Orchard/Lantern"] {
+            std::fs::set_permissions(root.join(dir), std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        let batch = failed.batch.expect("the batch that holds what stayed");
+        assert_eq!(trash::need(&root, &batch), Some("delete"));
     }
 
     #[tokio::test]

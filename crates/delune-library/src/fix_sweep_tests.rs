@@ -133,6 +133,9 @@ struct Made {
     folders: Vec<String>,
     /// A track a fix acts on, library-relative, to change behind its back.
     victim: String,
+    /// Where a track with nowhere to go ends up after the fix, library-relative: a fresh
+    /// check still finds its folder a mixed album.
+    stuck: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -155,6 +158,12 @@ enum Scenario {
     StrayNoArtist,
     /// One folder, one track of another album whose folder holds another edition.
     StrayTaken,
+    /// One album over two folders, the kept one also holding a track of another album with nowhere to go.
+    SplitStray,
+    /// The same, the track with nowhere to go in the folder merged away.
+    SplitStrayMoved,
+    /// One folder, a track with another date and one of another album with nowhere to go.
+    RetagStuck,
 }
 
 const SCENARIOS: &[Scenario] = &[
@@ -167,6 +176,7 @@ const SCENARIOS: &[Scenario] = &[
     Scenario::MixedQuality,
 ];
 
+#[allow(clippy::too_many_lines, reason = "one arm per scenario")]
 fn make(root: &Path, scenario: Scenario, (artist, album): (&str, &str), size: usize) -> Made {
     let artist_dir = file_safe(artist);
     let album_dir = file_safe(album);
@@ -185,6 +195,7 @@ fn make(root: &Path, scenario: Scenario, (artist, album): (&str, &str), size: us
                 kind: Kind::DuplicateTracks,
                 folders: vec![main],
                 victim: format!("{artist_dir}/{album_dir}/{}", numbered(0)),
+                stuck: None,
             }
         }
         Scenario::Split | Scenario::SplitOverlap => {
@@ -202,6 +213,7 @@ fn make(root: &Path, scenario: Scenario, (artist, album): (&str, &str), size: us
                 kind: Kind::SplitAlbum,
                 folders: vec![other.clone(), main],
                 victim: format!("{other}/{}", numbered(size - 1)),
+                stuck: None,
             }
         }
         Scenario::DuplicateAlbum => {
@@ -214,6 +226,7 @@ fn make(root: &Path, scenario: Scenario, (artist, album): (&str, &str), size: us
                 kind: Kind::DuplicateAlbum,
                 folders: vec![main, other.clone()],
                 victim: format!("{other}/{}", numbered(0)),
+                stuck: None,
             }
         }
         Scenario::MixedRetag => {
@@ -225,6 +238,7 @@ fn make(root: &Path, scenario: Scenario, (artist, album): (&str, &str), size: us
                 kind: Kind::MixedAlbum,
                 folders: vec![main.clone()],
                 victim: format!("{main}/{}", numbered(size - 1)),
+                stuck: None,
             }
         }
         Scenario::MixedStray => {
@@ -236,6 +250,7 @@ fn make(root: &Path, scenario: Scenario, (artist, album): (&str, &str), size: us
                 kind: Kind::MixedAlbum,
                 folders: vec![main.clone()],
                 victim: format!("{main}/{}", numbered(size - 1)),
+                stuck: None,
             }
         }
         Scenario::StrayNoArtist | Scenario::StrayTaken => {
@@ -255,14 +270,54 @@ fn make(root: &Path, scenario: Scenario, (artist, album): (&str, &str), size: us
                 let taken = root.join(format!("{artist_dir}/A Different Record"));
                 track(&taken, &numbered(0), 0, "A Different Record", artist, "1990", HI);
             }
-            Made { kind: Kind::MixedAlbum, folders: vec![main.clone()], victim: format!("{main}/{stray}") }
+            Made { kind: Kind::MixedAlbum, folders: vec![main.clone()], victim: format!("{main}/{stray}"), stuck: None }
+        }
+        Scenario::SplitStray | Scenario::SplitStrayMoved => {
+            let other = format!("{artist_dir}./{album_dir} (2020)");
+            // The fuller folder is kept: `other`, either way.
+            let into_main = 2;
+            let size = size.max(6);
+            for n in 0..size {
+                let to = if n < size - into_main { &other } else { &main };
+                track(&root.join(to), &numbered(n), n, album, artist, "2020", HI);
+            }
+            let lost = "50 - Lost.flac";
+            let from = if scenario == Scenario::SplitStray { &other } else { &main };
+            let tags = [("ALBUM", "A Different Record"), ("TITLE", "Lost"), ("DATE", "2020")];
+            flac_at(&root.join(from).join(lost), &tags, 24, 96_000);
+            Made {
+                kind: Kind::SplitAlbum,
+                folders: vec![other.clone(), main.clone()],
+                victim: format!("{other}/{}", numbered(0)),
+                stuck: Some(format!("{other}/{lost}")),
+            }
+        }
+        Scenario::RetagStuck => {
+            for n in 0..size {
+                let date = if n == size - 1 { "2019" } else { "2020" };
+                track(&dir, &numbered(n), n, album, artist, date, HI);
+            }
+            let lost = "50 - Lost.flac";
+            let tags = [("ALBUM", "A Different Record"), ("TITLE", "Lost"), ("DATE", "2020")];
+            flac_at(&dir.join(lost), &tags, 24, 96_000);
+            Made {
+                kind: Kind::MixedAlbum,
+                folders: vec![main.clone()],
+                victim: format!("{main}/{}", numbered(size - 1)),
+                stuck: Some(format!("{main}/{lost}")),
+            }
         }
         Scenario::MixedQuality => {
             for n in 0..size {
                 let q = if n == 0 { CD } else { HI };
                 track(&dir, &numbered(n), n, album, artist, "2020", q);
             }
-            Made { kind: Kind::MixedQuality, folders: vec![main.clone()], victim: format!("{main}/{}", numbered(0)) }
+            Made {
+                kind: Kind::MixedQuality,
+                folders: vec![main.clone()],
+                victim: format!("{main}/{}", numbered(0)),
+                stuck: None,
+            }
         }
     }
 }
@@ -398,8 +453,20 @@ fn case(scenario: Scenario, artist_album: (&str, &str), size: usize, mode: Mode)
 
     let fixed = health::fix(root, &finding).map_err(|e| format!("fix failed: {e}"))?;
     let after = health::scan(root);
-    if !fixable(&after).is_empty() {
-        return Err(format!("fixed, but a fresh scan still finds {:?}", fixable(&after)));
+    // What's stuck is still found, as a mixed album of its own folder; nothing else is.
+    let leftover: Vec<String> = made
+        .stuck
+        .iter()
+        .map(|p| format!("{:?} {:?}", Kind::MixedAlbum, [Path::new(p).parent().unwrap().to_string_lossy()]))
+        .collect();
+    if fixable(&after) != leftover {
+        return Err(format!("fixed, but a fresh scan finds {:?}, not {leftover:?}", fixable(&after)));
+    }
+    if fixed.stuck != made.stuck.iter().cloned().collect::<Vec<_>>() {
+        return Err(format!("stuck: {:?}, not {:?}", fixed.stuck, made.stuck));
+    }
+    if fixed.settles(made.kind) != (made.kind == Kind::SplitAlbum || made.stuck.is_none()) {
+        return Err(format!("settles {}, for {:?}", fixed.settles(made.kind), made.kind));
     }
     if audio_count(root) != tracks {
         return Err(format!("{} tracks before, {} after (trash included)", tracks, audio_count(root)));
@@ -542,6 +609,13 @@ fn a_track_of_another_album_with_nowhere_to_go_is_never_called_fixed() {
     sweep(&[Scenario::StrayNoArtist, Scenario::StrayTaken], &[3, 5], MODES);
 }
 
+/// An album over two folders with a track of another album that can't move: the rest is merged, and the stuck one
+/// stays found as a mixed album of its own.
+#[test]
+fn a_split_album_with_a_track_that_cant_move_is_merged_around_it() {
+    sweep(&[Scenario::SplitStray, Scenario::SplitStrayMoved, Scenario::RetagStuck], &[6, 7], MODES);
+}
+
 #[test]
 fn albums_at_two_qualities_are_only_ever_flagged() {
     sweep(&[Scenario::MixedQuality], &[2, 4], &[Mode::Once]);
@@ -574,12 +648,18 @@ fn tidy_all_over_mixed_findings_clears_them_and_one_undo_puts_them_back() {
         for size in [2, 4] {
             let tmp = tempfile::tempdir().unwrap();
             let root = tmp.path();
-            for (n, &scenario) in SCENARIOS.iter().enumerate() {
+            let mut leftover = Vec::new();
+            let all = SCENARIOS.iter().chain(&[Scenario::SplitStray, Scenario::SplitStrayMoved, Scenario::RetagStuck]);
+            for (n, &scenario) in all.enumerate() {
                 let (artist, album) = NAMES[(shift + n) % NAMES.len()];
                 // Each scenario its own artist, so their folders never meet.
                 let artist = format!("{artist} {n}");
-                make(root, scenario, (&artist, album), size);
+                let made = make(root, scenario, (&artist, album), size);
+                leftover.extend(made.stuck.map(|p| {
+                    format!("{:?} {:?}", Kind::MixedAlbum, [Path::new(&p).parent().unwrap().to_string_lossy()])
+                }));
             }
+            leftover.sort();
             let before = state(root);
             let scan = health::scan(root);
             let batch = trash::batch_name();
@@ -591,8 +671,10 @@ fn tidy_all_over_mixed_findings_clears_them_and_one_undo_puts_them_back() {
                 }
             }
             let after = health::scan(root);
-            if !fixable(&after).is_empty() {
-                failures.push(format!("{shift}/{size}: {fixed} fixed, still found {:?}", fixable(&after)));
+            let mut still = fixable(&after);
+            still.sort();
+            if still != leftover {
+                failures.push(format!("{shift}/{size}: {fixed} fixed, still found {still:?}, not {leftover:?}"));
             }
             if after.findings.iter().filter(|f| f.kind == Kind::MixedQuality).count() != 1 {
                 failures.push(format!("{shift}/{size}: the flag went"));

@@ -203,6 +203,8 @@ struct RecentChange: Decodable, Sendable, Equatable, Identifiable {
     var id: String
     var createdAt: Int64
     var label: String?
+    /// Whether this person may undo it. A server from before it said anything checks when asked.
+    var mayUndo: Bool? = nil
 }
 
 /// `GET /library/checks`: Library's own page. What someone may not see, or isn't known yet, is nil.

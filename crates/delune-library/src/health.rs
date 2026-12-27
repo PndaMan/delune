@@ -93,6 +93,19 @@ pub struct Fixed {
     pub retagged: usize,
     /// The trash batch that undoes this fix.
     pub batch: String,
+    /// Tracks tagged for another album that had nowhere to go, library-relative: left
+    /// where they are (in the kept folder, after a merge), still for a check to find.
+    #[serde(default)]
+    pub stuck: Vec<String>,
+}
+
+impl Fixed {
+    /// Whether the finding it fixed is gone. A mixed album with a track still stuck in
+    /// it isn't; a split album is, though a track stuck in it is then a mixed album.
+    #[must_use]
+    pub fn settles(&self, kind: Kind) -> bool {
+        kind != Kind::MixedAlbum || self.stuck.is_empty()
+    }
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -752,11 +765,24 @@ pub fn fix_in(root: &Path, finding: &Finding, batch: &str, describe: bool) -> Re
     if finding.files > MAX_FIX_FILES {
         return Err(FixError::TooBig(finding.files));
     }
-    if matches!(finding.kind, Kind::MixedAlbum | Kind::SplitAlbum) {
-        let stuck: Vec<String> = folders.iter().flat_map(|dir| crate::tidy::homeless(root, dir)).collect();
-        if !stuck.is_empty() {
-            return Err(FixError::Stuck(stuck));
+    // Refused only when nothing would change: every track there to move or retag has nowhere to go. Otherwise what can
+    // be done is, and what's stuck is said, never called fixed.
+    match finding.kind {
+        Kind::MixedAlbum => {
+            let stuck = crate::tidy::homeless(root, &folders[0]);
+            let look = crate::tidy::look(root, &folders[0]);
+            if !stuck.is_empty() && look.is_some_and(|l| l.retag.is_empty() && l.strays.len() == stuck.len()) {
+                return Err(FixError::Stuck(stuck));
+            }
         }
+        Kind::SplitAlbum => {
+            let stuck: Vec<String> = folders[1..].iter().flat_map(|dir| crate::tidy::homeless(root, dir)).collect();
+            let moving: usize = folders[1..].iter().map(|dir| audio_files(dir).len()).sum();
+            if !stuck.is_empty() && stuck.len() >= moving {
+                return Err(FixError::Stuck(stuck));
+            }
+        }
+        _ => {}
     }
     if describe {
         trash::describe(root, batch, &label(finding));
@@ -773,6 +799,7 @@ pub fn fix_in(root: &Path, finding: &Finding, batch: &str, describe: bool) -> Re
             let tidied = crate::tidy::tidy(root, &folders[0], &batch)?;
             fixed.retagged = tidied.retagged;
             fixed.moved += tidied.moved_out;
+            fixed.stuck = tidied.left;
             Ok(fixed)
         }),
         Kind::DuplicateAlbum => folders[1..]
@@ -784,6 +811,7 @@ pub fn fix_in(root: &Path, finding: &Finding, batch: &str, describe: bool) -> Re
             moved: tidied.moved_out,
             retagged: tidied.retagged,
             batch: batch.clone(),
+            stuck: tidied.left,
             ..Fixed::default()
         }),
     };

@@ -189,6 +189,13 @@ fn offer(album: Album, listing: &Listing) -> Option<Proposal> {
 }
 
 impl Proposal {
+    /// The fix for the album in `folder` were Deezer to say it came out in `year`.
+    #[cfg(test)]
+    pub(crate) fn year_for(root: &std::path::Path, folder: &str, year: &str) -> Option<Self> {
+        let album = tagcheck::look(root, &root.join(folder))?;
+        offer(album, &Listing { year: Some(year.to_owned()), artist: None, tracks: Vec::new(), cover: None })
+    }
+
     pub(crate) fn album(&self) -> &Album {
         &self.album
     }
@@ -424,13 +431,14 @@ pub async fn fix(State(app): State<AppState>, user: CurrentUser, Json(request): 
     let by = user.username.clone();
     library_jobs::start(&app, &user, plan, move |progress| async move {
         let app = progress.app_state();
-        apply(&app, root, proposal, label, &by).await
+        apply(&progress, &app, root, proposal, label, &by).await
     })
 }
 
 /// Make `proposal`'s changes, recorded in trash batch `batch`, which may hold nothing else yet: one that fails is
-/// undone whole.
+/// undone whole. The library stays `progress`'s job's until the write is done, even past its limit.
 pub(crate) async fn apply_in(
+    progress: &library_jobs::Progress,
     app: &AppState,
     root: &std::path::Path,
     proposal: &Proposal,
@@ -450,8 +458,11 @@ pub(crate) async fn apply_in(
         None => None,
     };
     let (root, batch, album) = (root.to_path_buf(), batch.to_owned(), proposal.album.clone());
-    let (changes, named) = (proposal.changes.clone(), label(&proposal.finding));
+    let (changes, named, holding) = (proposal.changes.clone(), label(&proposal.finding), progress.clone());
+    let kept = batch.clone();
     let result = tokio::task::spawn_blocking(move || {
+        let _holding = holding;
+        library_jobs::writing(&root);
         let cover = cover.as_ref().map(|(bytes, ext)| (bytes.as_slice(), *ext));
         let result = tagcheck::apply(&root, &album, &changes, cover, &batch);
         // What couldn't go back stays in the trash, named, where it can still be undone.
@@ -478,12 +489,14 @@ pub(crate) async fn apply_in(
         Ok((Err(tagcheck::ApplyError::Io(e)), true)) => Err(Failed::new(
             "fix-failed",
             format!("That didn't work: {e}. Some files couldn't go back; undo it in Recent changes."),
-        )),
+        )
+        .kept(&kept)),
         Err(_) => Err(Failed::new("fix-failed", "The fix stopped unexpectedly.")),
     }
 }
 
 pub(crate) async fn apply(
+    progress: &library_jobs::Progress,
     app: &AppState,
     root: std::path::PathBuf,
     proposal: Proposal,
@@ -491,7 +504,7 @@ pub(crate) async fn apply(
     by: &str,
 ) -> library_jobs::Outcome {
     let batch = delune_library::trash::batch_name();
-    let applied = apply_in(app, &root, &proposal, &batch).await?;
+    let applied = apply_in(progress, app, &root, &proposal, &batch).await?;
     delune_library::trash::describe(&root, &batch, &label);
     fixed(app, &proposal.finding.id);
     tracing::info!(%by, retagged = applied.retagged, cover = applied.cover, %batch, "fixed an album's tags");

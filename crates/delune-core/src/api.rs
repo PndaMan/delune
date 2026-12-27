@@ -3164,6 +3164,9 @@ pub struct TrashBatch {
     /// What it was, e.g. "Merged 2 folders into Fred again../USB".
     pub label: Option<String>,
     pub changes: Vec<TrashChange>,
+    /// Whether the person asking may undo it: what it needs is what its fix needed.
+    #[serde(default)]
+    pub may_undo: bool,
 }
 
 /// One thing a fix or import changed, which putting the batch back undoes.
@@ -3244,6 +3247,9 @@ pub struct RecentChange {
     /// Seconds since 1970.
     pub created_at: u64,
     pub label: Option<String>,
+    /// Whether the person asking may undo it: what it needs is what its fix needed.
+    #[serde(default)]
+    pub may_undo: bool,
 }
 
 /// `GET /api/v1/library/checks`: Settings > Library at a glance, from the last checks. What someone may not see, or

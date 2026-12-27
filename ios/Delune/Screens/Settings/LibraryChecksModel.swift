@@ -48,7 +48,7 @@ extension LibraryChecks {
         func check(_ list: some BackgroundCheck, _ found: Int) -> LibraryCheck {
             LibraryCheck(found: found, checking: list.checking, progress: list.progress, checkedAt: list.checkedAt, error: list.error)
         }
-        let changes = (health?.trash ?? []).map { RecentChange(id: $0.id, createdAt: $0.createdAt, label: $0.label) }
+        let changes = (health?.trash ?? []).map { RecentChange(id: $0.id, createdAt: $0.createdAt, label: $0.label, mayUndo: $0.mayUndo) }
         self.init(
             albums: health.flatMap { $0.checkedAt == nil ? nil : $0.albums },
             duplicates: health.map { check($0, $0.checkedAt == nil ? $0.partialDuplicates.count : $0.duplicates.count) },

@@ -2038,6 +2038,10 @@ export type RecentChange = {
    */
   created_at: number
   label: string | null
+  /**
+   * Whether the person asking may undo it: what it needs is what its fix needed.
+   */
+  may_undo: boolean
 }
 
 export type ReportApp = {
@@ -2997,6 +3001,10 @@ export type TrashBatch = {
    */
   label: string | null
   changes: Array<TrashChange>
+  /**
+   * Whether the person asking may undo it: what it needs is what its fix needed.
+   */
+  may_undo: boolean
 }
 
 export type TrashChange = {
