@@ -84,7 +84,8 @@ fn names_version(text: &str) -> bool {
 }
 
 /// Whether a bracket group is only a note on the recording, by an allowlist: who's on it ("feat.
-/// Bo Rix", "with Bo Rix") or where it's from, unless that names a version; how the file was made
+/// Bo Rix", "Produced by Bo Rix") unless that names a version or a group, or the release it's
+/// from ([`source_note`]); how the file was made
 /// ("24-96", "FLAC"); a catalogue number; or only [`TAG_WORDS`] ("2011 Remaster", "Official
 /// Audio", "Original Mix"). Any other word is another recording: "(Reimagined)", "(Monologue)".
 fn is_note(inner: &str) -> bool {
@@ -96,40 +97,75 @@ fn is_note(inner: &str) -> bool {
     let word = |w: &str| {
         start.strip_prefix(w).is_some_and(|rest| !rest.starts_with(|c: char| c.is_ascii_alphanumeric() || c == '_'))
     };
-    if word("feat")
-        || word("featuring")
-        || word("ft")
-        || word("with")
-        || word("prod")
-        || word("from")
-        || word("taken from")
-    {
+    if word("feat") || word("featuring") || word("ft") || word("prod") || word("produced") {
         return plain_credit(&lowered);
+    }
+    // "With" can be the artist's own name only ([`decoration`] knows it); else it's another
+    // recording: "(with the Bo Rix Trio)".
+    if word("with") {
+        return false;
+    }
+    if word("from") || word("taken from") {
+        return source_note(&lowered);
     }
     only_tags(&alnum_words(&lowered))
 }
 
-/// Who plays with an ensemble is another recording: "(with Orchestra)", "From Live at the Hall".
-const ENSEMBLE: &[&str] = &[
-    "orchestra",
-    "symphony",
-    "symphonic",
-    "philharmonic",
-    "choir",
-    "band",
-    "strings",
+/// Words that name a group, or how it played: "ft. Bo Rix Trio", "(feat. Orquesta Rix)" are other
+/// recordings. A list, but missing a word only misses a mark.
+const GROUP: &[&str] = &[
+    "trio",
     "quartet",
     "quintet",
+    "sextet",
+    "septet",
+    "octet",
+    "combo",
+    "orchestra",
+    "orchestre",
+    "orquesta",
+    "orkest",
+    "orch",
+    "philharmonic",
+    "philharmonia",
+    "sinfonia",
+    "symphony",
+    "symphonic",
+    "choir",
+    "chorus",
+    "singers",
+    "band",
     "ensemble",
+    "horns",
+    "brass",
+    "strings",
     "live",
     "unplugged",
     "session",
 ];
 
-/// A credit or a source that names no version and no ensemble: "feat. Bo Rix", "From \"Paper Ships\"".
+/// A credit that names no version and no group: "feat. Bo Rix".
 fn plain_credit(text: &str) -> bool {
-    !names_version(text) && !alnum_words(&text.to_lowercase()).iter().any(|w| ENSEMBLE.contains(&w.as_str()))
+    !names_version(text) && !alnum_words(&text.to_lowercase()).iter().any(|w| GROUP.contains(&w.as_str()))
 }
+
+/// What a "From …" may name and still be the same recording: a release, or a quoted title.
+const SOURCE_KINDS: &[&str] =
+    &["film", "movie", "motion", "picture", "soundtrack", "ost", "series", "show", "game", "musical", "album", "ep"];
+
+/// A source note: "From \"Paper Ships\"", "From the Motion Picture Soundtrack". "From the Concert"
+/// and "From Live at the Hall" are other recordings.
+fn source_note(text: &str) -> bool {
+    let quoted = text.contains(['"', '\u{201c}', '\u{201d}', '\u{ab}', '\u{bb}']);
+    let kind = alnum_words(&text.to_lowercase()).iter().any(|w| SOURCE_KINDS.contains(&w.as_str()));
+    (quoted || kind) && plain_credit(text)
+}
+
+/// Letters that make a catalogue-like token a version ("RMX-1234", "LIVE1977") or a work number
+/// ("BWV1007", "KV331"): significant, never dropped.
+const NOT_CATALOGUE: &[&str] =
+    &["rmx", "mix", "edit", "demo", "remix", "live", "take", "dub", "version", "ver", "rev", "v"];
+const WORK_NUMBERS: &[&str] = &["bwv", "op", "k", "kv", "hob", "d", "rv", "hwv", "s", "woo"];
 
 /// A catalogue number: one token of letters that name no version, then digits ("ABC-1234",
 /// "SRCS1234"). "(Live 1977)" and "(Take 12)" aren't.
@@ -140,6 +176,8 @@ fn is_catalogue(text: &str) -> bool {
     !token.contains(char::is_whitespace)
         && (2..=6).contains(&letters.len())
         && !VERSION_WORDS.contains(&letters.as_str())
+        && !NOT_CATALOGUE.iter().any(|v| letters.contains(v))
+        && !WORK_NUMBERS.contains(&letters.as_str())
         && (2..=6).contains(&digits.len())
         && digits.chars().all(|c| c.is_ascii_digit())
 }
@@ -231,7 +269,7 @@ fn is_year(word: &str) -> bool {
 }
 
 const FORMATS: &[&str] = &["flac", "mp3", "alac", "aac", "wav", "ogg", "opus", "m4a", "aiff", "dsd", "mqa"];
-const QUALITY_WORDS: &[&str] = &["hq", "hires", "lossless", "web", "cd", "vinyl", "v0", "v2"];
+const QUALITY_WORDS: &[&str] = &["hq", "hires", "lossless", "web", "cd", "vinyl", "v0"];
 
 /// "96", "320", "44.1": a rate or a depth.
 fn is_rate(word: Option<&str>) -> bool {
@@ -358,8 +396,12 @@ fn is_dash_label(part: &str) -> bool {
     let words: Vec<String> = bare.split_whitespace().map(str::to_lowercase).collect();
     // Where it's from: "From \"Paper Ships\"", "Taken from the film". Not "From Live at the Hall".
     match words.iter().map(String::as_str).collect::<Vec<_>>().as_slice() {
-        ["from", _, ..] | ["taken", "from", _, ..] => return plain_credit(&bare),
+        ["from", _, ..] | ["taken", "from", _, ..] => return source_note(&bare),
         _ => {}
+    }
+    // The same tags as in brackets: "- Remastered Edition", "- Official Music Video".
+    if is_catalogue(&bare) || only_tags(&alnum_words(&bare.to_lowercase())) {
+        return true;
     }
     let mut rest: &[String] = &words;
     if rest.first().is_some_and(|w| is_year(w)) {
@@ -543,6 +585,14 @@ pub fn file_titles(file_name: &str, context: &[&str]) -> Vec<String> {
             }
         }
     }
+    // A scene title's own tail goes the same way: "ひかり - 24-bit remaster".
+    let own = dash_parts(&titles[0]);
+    if own.len() > 1 && tail_drops(&own[own.len() - 1]) {
+        let before = own[..own.len() - 1].join(" - ");
+        if !context.iter().any(|c| !c.is_empty() && song_key(c) == song_key(&before)) {
+            titles.push(before);
+        }
+    }
     let mut seen = Vec::new();
     titles.retain(|t| {
         !t.is_empty() && !seen.contains(t) && {
@@ -587,6 +637,15 @@ pub fn song_key(title: &str) -> String {
         .map(|(_, part)| part.as_str())
         .collect::<Vec<_>>()
         .join(" ");
+    // A trailing "2011 Remaster" without a dash or brackets.
+    let words: Vec<&str> = text.split_whitespace().collect();
+    if let [.., year, last] = words.as_slice()
+        && words.len() > 2
+        && is_year(year)
+        && matches!(*last, "remaster" | "remastered")
+    {
+        text = words[..words.len() - 2].join(" ");
+    }
     // A featured artist without brackets: "Glass Hours feat. Bo Rix".
     if let Some(cut) = bare_feature(&text)
         && plain_credit(&text[cut..])
@@ -611,6 +670,22 @@ fn bare_feature(text: &str) -> Option<usize> {
 /// Hours": the artist (`artists`) before the dash isn't part of the title.
 #[must_use]
 pub fn library_key(title: &str, artists: &[&str]) -> String {
+    // "With" the album's artist is no other recording: "Glass Hours (with Velvet Harbor)".
+    let trimmed = title.trim_end();
+    let title = match trimmed.rfind(['(', '[']) {
+        Some(open)
+            if trimmed.ends_with([')', ']']) && {
+                let words = alnum_words(&trimmed[open + 1..trimmed.len() - 1].to_lowercase());
+                words.first().is_some_and(|w| w == "with")
+                    && artists
+                        .iter()
+                        .any(|a| !a.is_empty() && alnum_words(&lower(a).replace('&', " and ")) == words[1..])
+            } =>
+        {
+            &trimmed[..open]
+        }
+        _ => title,
+    };
     let parts = dash_parts(title);
     if parts.len() > 1
         && !is_dash_label(&parts[1])
@@ -685,9 +760,17 @@ fn scene_parts(raw: &str) -> Option<Vec<String>> {
         && !rest.is_empty()
         && !rest.starts_with('-')
     {
-        return Some(
-            rest.split('-').map(|p| p.replace('_', " ").trim().to_owned()).filter(|p| !p.is_empty()).collect(),
-        );
+        // A spaced dash is the title's own: "ひかり_-_24-bit_remaster" is "ひかり - 24-bit remaster".
+        let (fields, tail) = rest.split_once("_-_").unwrap_or((rest, ""));
+        let mut parts: Vec<String> =
+            fields.split('-').map(|p| p.replace('_', " ").trim().to_owned()).filter(|p| !p.is_empty()).collect();
+        if let Some(last) = parts.last_mut()
+            && !tail.is_empty()
+        {
+            last.push_str(" - ");
+            last.push_str(tail.replace('_', " ").trim());
+        }
+        return Some(parts);
     }
     None
 }
@@ -955,11 +1038,20 @@ pub fn loose_same(a: &str, b: &str) -> bool {
     loose_same_by(a, b, false, &[])
 }
 
+/// Letters before a number that make it part of the title: a version, a part, a number.
+const SIGNIFICANT: &[&str] = &["v", "ver", "rev", "mk", "no", "act", "pt", "part", "vol", "op"];
+
 /// A word that only numbers or files a song: "01", "Track01", "D1".
 fn filing(word: &str) -> bool {
     let digits = word.trim_start_matches(|c: char| c.is_ascii_alphabetic());
-    // "Pt2" is a part.
-    if VERSION_WORDS.contains(&&word[..word.len() - digits.len()]) {
+    // "Pt2", "V2", "Rev2", "No2", "Op27" are significant; "D1" is a disc, "D960" a work.
+    let letters = &word[..word.len() - digits.len()];
+    if VERSION_WORDS.contains(&letters)
+        || SIGNIFICANT.contains(&letters)
+        || NOT_CATALOGUE.iter().any(|v| v.len() > 1 && letters.contains(v))
+        || WORK_NUMBERS.iter().any(|w| *w == letters && *w != "d")
+        || (letters == "d" && digits.len() > 2)
+    {
         return false;
     }
     (word.len() > 1 && word.starts_with('0') && word.chars().all(|c| c.is_ascii_digit()))
@@ -970,10 +1062,13 @@ fn filing(word: &str) -> bool {
             && digits.chars().all(|c| c.is_ascii_digit()))
 }
 
-/// A bracket group that only decorates a title: a note ([`is_note`]), the artist or a number ("(01)").
+/// A bracket group that only decorates a title: a note ([`is_note`]), the artist (also "with" them)
+/// or a number ("(01)").
 fn decoration(inner: &str, artists: &[Vec<String>]) -> bool {
     let words = alnum_words(&inner.to_lowercase());
-    is_note(inner) || artists.contains(&words) || (!words.is_empty() && words.iter().all(|w| filing(w)))
+    // "With" the album's artist only: "(with Velvet Harbor)".
+    let with_artist = words.first().is_some_and(|w| w == "with") && artists.iter().any(|a| a[..] == words[1..]);
+    is_note(inner) || artists.contains(&words) || with_artist || (!words.is_empty() && words.iter().all(|w| filing(w)))
 }
 
 /// A title's words once its decorations are out: brackets that only decorate, dash labels

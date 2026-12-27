@@ -29,7 +29,7 @@ export function parseTrackName(fileName: string, context: readonly (string | nul
   // Scene releases: "01-radiohead-creep_(original_version).flac".
   const scene = !raw.includes(" ") ? raw.match(/^(\d{1,3})-([^-].*)$/) : null
   if (scene) {
-    const parts = scene[2].split("-").map((p) => p.replace(/_/g, " ").trim()).filter(Boolean)
+    const parts = sceneParts(raw) ?? []
     const title = parts.length > 1 ? parts.slice(1).join(" - ") : parts[0]
     if (title) return { position: String(Number(scene[1])), title: tidyCase(title), extension }
   }
@@ -115,6 +115,12 @@ export function fileTitles(fileName: string, context: readonly (string | null | 
       if (known(tail) || (tailDrops(tail) && !known(before))) titles.push(before)
     }
   }
+  // A scene title's own tail goes the same way: "ひかり - 24-bit remaster".
+  const own = dashParts(titles[0])
+  if (own.length > 1 && tailDrops(own.at(-1) ?? "")) {
+    const before = own.slice(0, -1).join(" - ")
+    if (!context.some((c) => !!c && titleKey(c) === titleKey(before))) titles.push(before)
+  }
   return [...new Set(titles.filter(Boolean))]
 }
 
@@ -153,7 +159,14 @@ export function withoutGroup(fileName: string, group: string): string {
 /** A scene release's name after its number: "01-velvet_harbor-glass_hours-grp" is "velvet harbor", "glass hours", "grp". */
 function sceneParts(raw: string): string[] | null {
   const scene = !raw.includes(" ") ? raw.match(/^(\d{1,3})-([^-].*)$/) : null
-  return scene ? scene[2].split("-").map((p) => p.replace(/_/g, " ").trim()).filter(Boolean) : null
+  if (!scene) return null
+  // A spaced dash is the title's own: "ひかり_-_24-bit_remaster" is "ひかり - 24-bit remaster".
+  const cut = scene[2].indexOf("_-_")
+  const fields = cut < 0 ? scene[2] : scene[2].slice(0, cut)
+  const tail = cut < 0 ? "" : scene[2].slice(cut + 3).replace(/_/g, " ").trim()
+  const parts = fields.split("-").map((p) => p.replace(/_/g, " ").trim()).filter(Boolean)
+  if (tail && parts.length > 0) parts[parts.length - 1] += ` - ${tail}`
+  return parts
 }
 
 /** Scene file names are all lower case; "creep (original version)" reads as "Creep (Original Version)". */
@@ -176,20 +189,33 @@ const VERSION_WORDS = new Set([
 ])
 const namesVersion = (text: string) => text.toLowerCase().split(/[^\p{L}\p{N}]+/u).some((w) => VERSION_WORDS.has(w))
 
-/** Who plays with an ensemble is another recording: "(with Orchestra)", "From Live at the Hall". */
-const ENSEMBLE = new Set([
-  ...["orchestra", "symphony", "symphonic", "philharmonic", "choir", "band", "strings", "quartet", "quintet"],
-  ...["ensemble", "live", "unplugged", "session"],
+/** Words that name a group, so a credit with one is another recording: "(feat. the Kestrel Trio)". */
+const GROUP = new Set([
+  ...["trio", "quartet", "quintet", "sextet", "septet", "octet", "combo", "orchestra", "orchestre", "orquesta"],
+  ...["orkest", "orch", "philharmonic", "philharmonia", "sinfonia", "symphony", "symphonic", "choir", "chorus"],
+  ...["singers", "band", "ensemble", "horns", "brass", "strings", "live", "unplugged", "session"],
 ])
 
-/** A credit or a source that names no version and no ensemble: "feat. Bo Rix", "From \"Paper Ships\"". */
+/** A credit that names no version and no group: "feat. Bo Rix". */
 const plainCredit = (text: string) =>
-  !namesVersion(text) && !text.toLowerCase().split(/[^\p{L}\p{N}]+/u).some((w) => ENSEMBLE.has(w))
+  !namesVersion(text) && !text.toLowerCase().split(/[^\p{L}\p{N}]+/u).some((w) => GROUP.has(w))
+
+/** What a "From …" may name and still be the same recording: a release, or a quoted title. */
+const SOURCE_KINDS = new Set(["film", "movie", "motion", "picture", "soundtrack", "ost", "series", "show", "game", "musical", "album", "ep"])
+
+/** "From \"Paper Ships\"", "From the Motion Picture Soundtrack". "From the Concert" is another recording. */
+const sourceNote = (text: string) =>
+  (/["\u201c\u201d«»]/.test(text) || text.toLowerCase().split(/[^\p{L}\p{N}]+/u).some((w) => SOURCE_KINDS.has(w))) &&
+  plainCredit(text)
+
+/** Letters that make a catalogue-like token a version ("RMX-1234") or a work number ("BWV1007"). */
+const NOT_CATALOGUE = ["rmx", "mix", "edit", "demo", "remix", "live", "take", "dub", "version", "ver", "rev", "v"]
+const WORK_NUMBERS = new Set(["bwv", "op", "k", "kv", "hob", "d", "rv", "hwv", "s", "woo"])
 
 /** A catalogue number: one token of letters that name no version, then digits ("ABC-1234", "SRCS1234"). */
 function isCatalogue(text: string): boolean {
   const m = text.trim().toLowerCase().match(/^([a-z]{2,6})[-_]*(\d{2,6})$/)
-  return !!m && !VERSION_WORDS.has(m[1])
+  return !!m && !VERSION_WORDS.has(m[1]) && !NOT_CATALOGUE.some((v) => m[1].includes(v)) && !WORK_NUMBERS.has(m[1])
 }
 
 /** Words that only tag a recording, on their own. */
@@ -242,20 +268,23 @@ function onlyTags(words: string[]): boolean {
 
 /**
  * Whether a bracket is only a note on the recording, by an allowlist: who's on it ("feat. Bo
- * Rix") or where it's from, unless that names a version or an ensemble; how the file was made; a
+ * Rix", "Produced by Bo Rix") unless that names a version or a group, or the release it's from; how the file was made; a
  * catalogue number; or only tag words ("2011 Remaster", "Official Audio", "Original Mix"). Any
  * other word is another recording: "(Reimagined)", "(Monologue)". The server's `is_note`.
  */
 function drops(inner: string): boolean {
   const lowered = inner.toLowerCase()
   if (isQuality(lowered) || isCatalogue(lowered)) return true
-  if (/^\s*(feat|featuring|ft|with|prod|from|taken from)(?![a-z0-9_])/.test(lowered)) return plainCredit(lowered)
+  if (/^\s*(feat|featuring|ft|prod|produced)(?![a-z0-9_])/.test(lowered)) return plainCredit(lowered)
+  // "With" the artist only (`decoration` knows them): "(with the Bo Rix Trio)" is another recording.
+  if (/^\s*with(?![a-z0-9_])/.test(lowered)) return false
+  if (/^\s*(from|taken from)(?![a-z0-9_])/.test(lowered)) return sourceNote(lowered)
   return onlyTags(lowered.split(/[^\p{L}\p{N}]+/u).filter(Boolean))
 }
 
 /** A dash tail that only labels the recording: "- 2011 Remaster", "- 24 Bit Remaster", "- Mono". */
 const DASH_LABEL =
-  /^\s*((\d{4}\s+)?(\d{2}[\s-]?bit\s+)?(digital(ly)?\s+)?(remaster(ed)?|explicit|clean|mono|stereo|single|bonus track|album version)(\s+(version|\d{4}))?|(taken\s+)?from\s+\S.*)\s*$/i
+  /^\s*((\d{4}\s+)?(\d{2}[\s-]?bit\s+)?(digital(ly)?\s+)?(remaster(ed)?|explicit|clean|mono|stereo|single|bonus track|album version)(\s+(version|\d{4}))?)\s*$/i
 
 /** A dash tail that's only labels: "2011 Remaster [24-96]", "[FLAC]", "24 Bit Remaster". */
 function isDashLabel(part: string): boolean {
@@ -265,13 +294,15 @@ function isDashLabel(part: string): boolean {
   })
   if (!bare.trim()) return bare !== part
   if (isQuality(bare)) return true
-  // Where it's from, but not "From Live at the Hall".
-  if (/^\s*(taken\s+)?from\s+\S/i.test(bare)) return plainCredit(bare)
+  // Where it's from, but not "From the Concert".
+  if (/^\s*(taken\s+)?from\s+\S/i.test(bare)) return sourceNote(bare)
+  // The same tags as in brackets: "- Remastered Edition", "- Official Music Video".
+  if (isCatalogue(bare) || onlyTags(wordsOf(bare.toLowerCase()))) return true
   return DASH_LABEL.test(bare)
 }
 
 const FORMATS = new Set(["flac", "mp3", "alac", "aac", "wav", "ogg", "opus", "m4a", "aiff", "dsd", "mqa"])
-const QUALITY_WORDS = new Set(["hq", "hires", "lossless", "web", "cd", "vinyl", "v0", "v2"])
+const QUALITY_WORDS = new Set(["hq", "hires", "lossless", "web", "cd", "vinyl", "v0"])
 const isNumber = (w: string | undefined) => !!w && /^\d{2,3}(\.\d)?$/.test(w)
 
 /**
@@ -325,6 +356,8 @@ export function titleKey(title: string): string {
     .split(/\s+[-–—]\s+/)
     .filter((part, i) => i === 0 || !isDashLabel(part))
     .join(" ")
+    // A trailing "2011 Remaster" without a dash or brackets.
+    .replace(/^(.*\S)\s+\d{4}\s+remaster(ed)?\s*$/, "$1")
     .replace(/\s(feat\.?|ft\.|featuring)\s.*$/, (credit) => (plainCredit(credit) ? "" : credit))
     .replace(/&/g, "and")
     .replace(/colour/g, "color")
@@ -336,6 +369,13 @@ export function titleKey(title: string): string {
  * Hours": the artist (`artists`) before the dash isn't part of the title.
  */
 export function libraryTitleKey(title: string, artists: readonly (string | null | undefined)[] = []): string {
+  // "With" the album's artist is no other recording: "Glass Hours (with Velvet Harbor)".
+  const withArtist = title.trimEnd().match(/^(.*)[([]([^()[\]]*)[)\]]$/)
+  if (withArtist) {
+    const words = wordsOf(lower(withArtist[2]))
+    const named = artists.filter((a): a is string => !!a).map((a) => wordsOf(lower(a).replace(/&/g, " and ")))
+    if (words[0] === "with" && named.some((a) => a.length > 0 && sameWords(a, words.slice(1)))) title = withArtist[1]
+  }
   const parts = title.split(/\s+[-–—]\s+/)
   if (parts.length > 1 && !isDashLabel(parts[1]) && artists.some((c) => !!c && titleKey(c) === titleKey(parts[0])))
     return titleKey(parts.slice(1).join(" - "))
@@ -438,19 +478,34 @@ const lower = (text: string) =>
   text.normalize("NFKD").toLowerCase().replace(LATIN_MARKS, "$1").replace(/ς/g, "σ").normalize("NFC")
 const wordsOf = (text: string) => text.split(/[^\p{L}\p{N}]+/u).filter(Boolean)
 
-/** A word that only numbers or files a song: "01", "Track01", "D1". "Pt2" is a part. */
+/** Letters before a number that name a version or a part: "V2", "Rev2", "Mk2", "No2", "Pt2". */
+const SIGNIFICANT = new Set(["v", "ver", "rev", "mk", "no", "act", "pt", "part", "vol", "op"])
+
+/** A word that only numbers or files a song: "01", "Track01", "D1". "Pt2" is a part, "D960" a work. */
 function filing(word: string): boolean {
+  const letters = (word.match(/^[a-zA-Z]*/)?.[0] ?? "").toLowerCase()
+  const digits = word.slice(letters.length)
+  if (
+    VERSION_WORDS.has(letters) ||
+    SIGNIFICANT.has(letters) ||
+    NOT_CATALOGUE.some((v) => v.length > 1 && letters.includes(v)) ||
+    (WORK_NUMBERS.has(letters) && letters !== "d") ||
+    (letters === "d" && digits.length > 2)
+  )
+    return false
   if (/^0\d+$/.test(word)) return true
-  const m = word.match(/^([a-zA-Z]{1,5})(\d{1,3})$/)
-  return !!m && !VERSION_WORDS.has(m[1])
+  return /^[a-zA-Z]{1,5}\d{1,3}$/.test(word)
 }
 
 const sameWords = (a: string[], b: string[]) => a.length === b.length && a.every((w, i) => w === b[i])
 
-/** A bracket that only decorates a title: a note, the artist or a number ("(01)"). */
+/** A bracket that only decorates a title: a note, the artist (also "with" them) or a number ("(01)"). */
 function decoration(inner: string, artists: string[][]): boolean {
   const words = wordsOf(inner.toLowerCase())
-  return drops(inner) || artists.some((a) => sameWords(a, words)) || (words.length > 0 && words.every(filing))
+  const withArtist = words[0] === "with" && artists.some((a) => sameWords(a, words.slice(1)))
+  return (
+    drops(inner) || artists.some((a) => sameWords(a, words)) || withArtist || (words.length > 0 && words.every(filing))
+  )
 }
 
 /** A trailing dash segment that isn't part of the title: a featured artist, a label ("2011 Remaster") or only tags. */

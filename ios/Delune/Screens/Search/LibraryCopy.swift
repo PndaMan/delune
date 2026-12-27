@@ -49,26 +49,42 @@ enum LibraryCopy {
         return audio.indices.filter { !held[$0] }.map { audio[$0] }
     }
 
-    /// A dash tail that only labels the recording: "- 2011 Remaster", "- Remastered", "- From …".
+    /// A dash tail that only labels the recording: "- 2011 Remaster", "- Remastered", "- Mono".
     private static let dashLabel =
-        #"^\s*((\d{4}\s+)?(\d{2}[\s-]?bit\s+)?(digital(ly)?\s+)?(remaster(ed)?|explicit|clean|mono|stereo|single|bonus track|album version)(\s+(version|\d{4}))?|(taken\s+)?from\s+\S.*)\s*$"#
+        #"^\s*((\d{4}\s+)?(\d{2}[\s-]?bit\s+)?(digital(ly)?\s+)?(remaster(ed)?|explicit|clean|mono|stereo|single|bonus track|album version)(\s+(version|\d{4}))?)\s*$"#
 
-    /// Who plays with an ensemble is another recording: "(with Orchestra)", "From Live at the Hall".
-    private static let ensemble: Set<String> = [
-        "orchestra", "symphony", "symphonic", "philharmonic", "choir", "band", "strings", "quartet", "quintet",
-        "ensemble", "live", "unplugged", "session",
+    /// Words that name a group, so a credit with one is another recording: "(feat. the Kestrel Trio)".
+    private static let group: Set<String> = [
+        "trio", "quartet", "quintet", "sextet", "septet", "octet", "combo", "orchestra", "orchestre", "orquesta",
+        "orkest", "orch", "philharmonic", "philharmonia", "sinfonia", "symphony", "symphonic", "choir", "chorus",
+        "singers", "band", "ensemble", "horns", "brass", "strings", "live", "unplugged", "session",
     ]
 
-    /// A credit or a source that names no version and no ensemble: "feat. Bo Rix", "From \"Paper Ships\"".
+    /// A credit that names no version and no group: "feat. Bo Rix".
     private static func plainCredit(_ text: String) -> Bool {
-        !namesVersion(text) && !alnumWords(text.lowercased()).contains { ensemble.contains($0) }
+        !namesVersion(text) && !alnumWords(text.lowercased()).contains { group.contains($0) }
     }
+
+    /// What a "From …" may name and still be the same recording: a release, or a quoted title.
+    private static let sourceKinds: Set<String> =
+        ["film", "movie", "motion", "picture", "soundtrack", "ost", "series", "show", "game", "musical", "album", "ep"]
+
+    /// "From \"Paper Ships\"", "From the Motion Picture Soundtrack". "From the Concert" is another recording.
+    private static func sourceNote(_ text: String) -> Bool {
+        let quoted = text.contains { "\"\u{201C}\u{201D}\u{AB}\u{BB}".contains($0) }
+        return (quoted || alnumWords(text.lowercased()).contains { sourceKinds.contains($0) }) && plainCredit(text)
+    }
+
+    /// Letters that make a catalogue-like token a version ("RMX-1234") or a work number ("BWV1007").
+    private static let notCatalogue = ["rmx", "mix", "edit", "demo", "remix", "live", "take", "dub", "version", "ver", "rev", "v"]
+    private static let workNumbers: Set<String> = ["bwv", "op", "k", "kv", "hob", "d", "rv", "hwv", "s", "woo"]
 
     /// A catalogue number: one token of letters that name no version, then digits ("ABC-1234", "SRCS1234").
     private static func isCatalogue(_ text: String) -> Bool {
         let token = text.trimmingCharacters(in: .whitespaces).lowercased()
         guard token.range(of: #"^[a-z]{2,6}[-_]*[0-9]{2,6}$"#, options: .regularExpression) != nil else { return false }
-        return !versionNames.contains(String(token.prefix(while: { $0.isASCII && $0.isLetter })))
+        let letters = String(token.prefix(while: { $0.isASCII && $0.isLetter }))
+        return !versionNames.contains(letters) && !notCatalogue.contains { letters.contains($0) } && !workNumbers.contains(letters)
     }
 
     /// Words that only tag a recording, on their own.
@@ -121,14 +137,19 @@ enum LibraryCopy {
     }
 
     /// Whether a bracket is only a note on the recording, by an allowlist: who's on it ("feat. Bo
-    /// Rix") or where it's from, unless that names a version or an ensemble; how the file was made; a
+    /// Rix", "Produced by Bo Rix") unless that names a version or a group, or the release it's from; how the file was made; a
     /// catalogue number; or only tag words ("2011 Remaster", "Official Audio", "Original Mix"). Any
     /// other word is another recording: "(Reimagined)", "(Monologue)". The server's `is_note`.
     private static func isNote(_ inner: String) -> Bool {
         let lowered = inner.lowercased()
         if isQuality(lowered) || isCatalogue(lowered) { return true }
-        if lowered.range(of: #"^\s*(feat|featuring|ft|with|prod|from|taken from)(?![a-z0-9_])"#, options: .regularExpression) != nil {
+        if lowered.range(of: #"^\s*(feat|featuring|ft|prod|produced)(?![a-z0-9_])"#, options: .regularExpression) != nil {
             return plainCredit(lowered)
+        }
+        // "With" the artist only (`decoration` knows them): "(with the Bo Rix Trio)" is another recording.
+        if lowered.range(of: #"^\s*with(?![a-z0-9_])"#, options: .regularExpression) != nil { return false }
+        if lowered.range(of: #"^\s*(from|taken from)(?![a-z0-9_])"#, options: .regularExpression) != nil {
+            return sourceNote(lowered)
         }
         return onlyTags(alnumWords(lowered))
     }
@@ -175,13 +196,15 @@ enum LibraryCopy {
         bare += rest
         if bare.trimmingCharacters(in: .whitespaces).isEmpty { return dropped }
         if isQuality(bare) { return true }
-        // Where it's from, but not "From Live at the Hall".
-        if bare.range(of: #"^\s*(taken\s+)?from\s+\S"#, options: [.regularExpression, .caseInsensitive]) != nil { return plainCredit(bare) }
+        // Where it's from, but not "From the Concert".
+        if bare.range(of: #"^\s*(taken\s+)?from\s+\S"#, options: [.regularExpression, .caseInsensitive]) != nil { return sourceNote(bare) }
+        // The same tags as in brackets: "- Remastered Edition", "- Official Music Video".
+        if isCatalogue(bare) || onlyTags(alnumWords(bare.lowercased())) { return true }
         return bare.range(of: dashLabel, options: [.regularExpression, .caseInsensitive]) != nil
     }
 
     private static let formats: Set<String> = ["flac", "mp3", "alac", "aac", "wav", "ogg", "opus", "m4a", "aiff", "dsd", "mqa"]
-    private static let qualityWords: Set<String> = ["hq", "hires", "lossless", "web", "cd", "vinyl", "v0", "v2"]
+    private static let qualityWords: Set<String> = ["hq", "hires", "lossless", "web", "cd", "vinyl", "v0"]
 
     /// "96", "320", "44.1": a rate or a depth.
     private static func isRate(_ word: String?) -> Bool {
@@ -250,6 +273,14 @@ enum LibraryCopy {
     /// The key of a library song's title. A tag-less library can name a song "Velvet Harbor - Glass
     /// Hours": the artist (`artists`) before the dash isn't part of the title.
     nonisolated static func libraryKey(_ title: String, artists: [String?]) -> String {
+        var title = title
+        // "With" the album's artist is no other recording: "Glass Hours (with Velvet Harbor)".
+        let trimmed = title.trimmingCharacters(in: .whitespaces)
+        if let last = trimmed.last, last == ")" || last == "]", let open = trimmed.lastIndex(where: { $0 == "(" || $0 == "[" }) {
+            let words = alnumWords(fold(String(trimmed[trimmed.index(after: open)..<trimmed.index(before: trimmed.endIndex)])))
+            let named = artists.compactMap { $0 }.map { alnumWords(fold($0).replacingOccurrences(of: "&", with: " and ")) }.filter { !$0.isEmpty }
+            if words.first == "with", named.contains(Array(words.dropFirst())) { title = String(trimmed[..<open]) }
+        }
         let parts = dashParts(title)
         if parts.count > 1, !isDashLabel(parts[1]),
            artists.contains(where: { $0.map { !$0.isEmpty && songKey($0) == songKey(parts[0]) } ?? false })
@@ -377,6 +408,12 @@ enum LibraryCopy {
                 if known(tail) || (tailDrops(tail) && !known(before)) { titles.append(before) }
             }
         }
+        // A scene title's own tail goes the same way: "ひかり - 24-bit remaster".
+        let own = dashParts(titles[0])
+        if own.count > 1, tailDrops(own[own.count - 1]) {
+            let before = own.dropLast().joined(separator: " - ")
+            if !context.contains(where: { $0.map { !$0.isEmpty && songKey($0) == songKey(before) } ?? false }) { titles.append(before) }
+        }
         var seen = Set<String>()
         return titles.filter { !$0.isEmpty && seen.insert($0).inserted }
     }
@@ -387,9 +424,16 @@ enum LibraryCopy {
         guard !raw.contains(" "), raw.range(of: #"^\d{1,3}-[^-]"#, options: .regularExpression) != nil,
               let dash = raw.firstIndex(of: "-")
         else { return nil }
-        return raw[raw.index(after: dash)...].split(separator: "-")
+        // A spaced dash is the title's own: "ひかり_-_24-bit_remaster" is "ひかり - 24-bit remaster".
+        let after = raw[raw.index(after: dash)...]
+        let cut = after.range(of: "_-_")
+        let fields = cut.map { after[..<$0.lowerBound] } ?? after
+        let tail = cut.map { after[$0.upperBound...].replacingOccurrences(of: "_", with: " ").trimmingCharacters(in: .whitespaces) } ?? ""
+        var parts = fields.split(separator: "-")
             .map { $0.replacingOccurrences(of: "_", with: " ").trimmingCharacters(in: .whitespaces) }
             .filter { !$0.isEmpty }
+        if !tail.isEmpty, !parts.isEmpty { parts[parts.count - 1] += " - \(tail)" }
+        return parts
     }
 
     /// The title after a leading "A1 ", "03. " or "2-04 ".
@@ -548,17 +592,28 @@ enum LibraryCopy {
         return false
     }
 
-    /// A word that only numbers or files a song: "01", "Track01", "D1". "Pt2" is a part.
+    /// Letters before a number that name a version or a part: "V2", "Rev2", "Mk2", "No2", "Pt2".
+    private static let significant: Set<String> = ["v", "ver", "rev", "mk", "no", "act", "pt", "part", "vol", "op"]
+
+    /// A word that only numbers or files a song: "01", "Track01", "D1". "Pt2" is a part, "D960" a work.
     private static func filing(_ word: String) -> Bool {
+        let letters = String(word.prefix(while: { $0.isASCII && $0.isLetter })).lowercased()
+        let digits = word.count - letters.count
+        if versionNames.contains(letters) || significant.contains(letters)
+            || notCatalogue.contains(where: { $0.count > 1 && letters.contains($0) })
+            || (workNumbers.contains(letters) && letters != "d") || (letters == "d" && digits > 2)
+        {
+            return false
+        }
         if word.range(of: #"^0[0-9]+$"#, options: .regularExpression) != nil { return true }
-        guard word.range(of: #"^[a-zA-Z]{1,5}[0-9]{1,3}$"#, options: .regularExpression) != nil else { return false }
-        return !versionNames.contains(String(word.prefix(while: { $0.isASCII && $0.isLetter })))
+        return word.range(of: #"^[a-zA-Z]{1,5}[0-9]{1,3}$"#, options: .regularExpression) != nil
     }
 
-    /// A bracket that only decorates a title: a note, the artist or a number ("(01)").
+    /// A bracket that only decorates a title: a note, the artist (also "with" them) or a number ("(01)").
     private static func decoration(_ inner: String, artists: [[String]]) -> Bool {
         let words = alnumWords(inner.lowercased())
-        return drops(inner) || artists.contains(words) || (!words.isEmpty && words.allSatisfy { filing($0) })
+        let withArtist = words.first == "with" && artists.contains(Array(words.dropFirst()))
+        return drops(inner) || artists.contains(words) || withArtist || (!words.isEmpty && words.allSatisfy { filing($0) })
     }
 
     /// A title's words once its decorations are out: brackets that only decorate, dash labels, a
@@ -757,6 +812,10 @@ enum LibraryCopy {
         var parts = dashParts(kept)
         if parts.count > 1 { parts = [parts[0]] + parts.dropFirst().filter { !isDashLabel($0) } }
         var text = parts.joined(separator: " ")
+        // A trailing "2011 Remaster" without a dash or brackets.
+        if let year = text.range(of: #"^(.*\S)\s+[0-9]{4}\s+remaster(ed)?\s*$"#, options: .regularExpression) {
+            text = text[year].replacingOccurrences(of: #"\s+[0-9]{4}\s+remaster(ed)?\s*$"#, with: "", options: .regularExpression)
+        }
         if let feat = text.range(of: #"\s(feat\.?|ft\.|featuring)\s.*$"#, options: .regularExpression), plainCredit(String(text[feat])) {
             text.removeSubrange(feat)
         }
