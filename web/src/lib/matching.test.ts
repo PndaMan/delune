@@ -58,7 +58,17 @@ const oracle = JSON.parse(readFileSync(join(import.meta.dir, "../../../fixtures/
 // main's ownership (ce6a1def): one library title, by main's own rules.
 const ownedOnMain = (file: string, title: string) =>
   main.sameTitle(main.titleKey(main.parseTrackName(file).title), main.titleKey(title))
-const ownedNow = (file: string, title: string) => ownership(folder([file]), library([title]))?.owned === 1
+// The three oracle tests ask the same pairs: each is worked out once.
+const owns = new Map<string, boolean>()
+const ownedNow = (file: string, title: string) => {
+  const key = `${file}\u0000${title}`
+  let owned = owns.get(key)
+  if (owned === undefined) {
+    owned = ownership(folder([file]), library([title]))?.owned === 1
+    owns.set(key, owned)
+  }
+  return owned
+}
 
 /**
  * Pairs main owned that this doesn't own, reviewed as main's mistakes. Nothing else main owned
@@ -110,7 +120,7 @@ describe("the oracle", () => {
       .map(([file, title, owned]) => `${file} against ${title}: ${owned ? "owned" : "not owned"}`)
     expect(wrong.slice(0, 30)).toEqual([])
     expect(wrong.length).toBe(0)
-  })
+  }, 30_000)
 })
 
 // The same lists as song_match.rs's `tags_that_say_how_a_file_was_made`.

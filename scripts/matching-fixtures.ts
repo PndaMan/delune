@@ -213,7 +213,7 @@ const SAME_SONG: [string, (t: string) => string][] = [
   ["feat", (t) => `${t} (feat. Bo Rix)`],
   ["ft-square", (t) => `${t} [ft. Bo Rix]`],
   ["feat-bare", (t) => `${t} feat. Bo Rix`],
-  ["with", (t) => `${t} (with Bo Rix)`],
+  ["with-artist", (t) => `${t} (with Velvet Harbor)`],
   ["remastered", (t) => `${t} (Remastered)`],
   ["remaster-year", (t) => `${t} (2011 Remaster)`],
   ["dash-remaster", (t) => `${t} - 2011 Remaster`],
@@ -239,6 +239,7 @@ const OTHER_SONG: [string, (t: string) => string][] = [
   ["radio-edit", (t) => `${t} (Radio Edit)`],
   ["longer", (t) => `${t} Again`],
   ["reprise", (t) => `${t} (Reprise)`],
+  ["with", (t) => `${t} (with Bo Rix)`],
 ]
 
 const tracks: TrackCase[] = []
@@ -580,7 +581,6 @@ const SAME_DECOR = [
   " (feat. Bo Rix)",
   " [ft. Bo Rix]",
   " feat. Bo Rix",
-  " (with Bo Rix)",
   " (feat. Bo Rix) [FLAC]",
   " [Explicit]",
   " (Explicit) [24-96]",
@@ -865,6 +865,34 @@ const MORE_TAGS = [
   " (LP Version)", " (Remastered Edition)", " (Remastered In 2011)", " (Dirty)", " (Remasterizado)",
   " (Remasterizada)", " (Remasterisé)", " (Remastert)", " (Rimasterizzato)", " [ABC-1234]", " [SRCS1234]",
 ]
+// The tenth review: "with" anyone but the album's artist, a credit naming a group, a source that
+// isn't a release, and work or version numbers are other recordings; more tags drop out.
+const GROUP = [
+  "trio", "quartet", "quintet", "sextet", "septet", "octet", "combo", "orchestra", "orchestre", "orquesta", "orkest",
+  "orch.", "philharmonic", "philharmonia", "sinfonia", "symphony", "choir", "chorus", "singers", "band", "ensemble",
+  "horns", "brass", "strings",
+]
+const cap = (w: string) => w[0].toUpperCase() + w.slice(1)
+const SIGNIFICANT = ["V2", "Ver2", "Rev2", "Mk2", "No2", "Act2", "Pt2", "Part2", "Op27", "Vol2"]
+const VERSION_LETTERS = [
+  "rmx", "mix", "edit", "demo", "remix", "live", "take", "dub", "ver", "rev", "vip", "pt", "part", "intro", "outro",
+  "skit", "alt", "sped", "cover", "piano", "reprise", "session",
+]
+VERSION_TAGS.push(
+  " (with Bo Rix)", " (with Mira Okonkwo)", " (feat. Orquesta Rix)", " ft. Bo Rix Trio",
+  ...GROUP.flatMap((g) => [` (feat. Bo Rix ${cap(g)})`, ` (with the Rix ${cap(g)})`, ` [ft. Harbor ${cap(g)}]`]),
+  " (From the Concert)", " (From the Tour)", " (From the Hall)", " (From the Session)", " - From the Concert",
+  ...Array.from({ length: 6 }, () => [` (From Live at the ${madeUp()} Hall)`, ` - From the ${madeUp()} Tour`, ` (From ${madeUp()})`]).flat(),
+  " (BWV 1007)", " [BWV-1007]", " (Op. 27)", " [KV-331]", " [HOB-16]", " [HWV-56]", " [RV-269]", " [WOO-59]", " (D. 960)",
+  ...VERSION_LETTERS.flatMap((w) => [` [${w.toUpperCase()}-1234]`, ` [${w.toUpperCase()}1234]`, ` ${cap(w)}2`]),
+  ...SIGNIFICANT.flatMap((t) => [` ${t}`, ` (${t})`]),
+)
+MORE_TAGS.push(
+  " - Remastered Edition", " - Official Music Video", " - Remasterizado", " 2011 Remaster", " 2011 Remastered",
+  " (Produced by Bo Rix)", " (with Velvet Harbor)", " (From the Film Paper Ships)", " (From the Motion Picture Soundtrack)",
+  " (From the Series Night Market)", " (From the Musical Paper Ships)", " (From the Game Paper Ships)",
+  " (From the Album Paper Ships)", " - From the Film Paper Ships", " (Prod. by Bo Rix)",
+)
 let v = 0
 for (const base of BASES.filter(latin)) {
   for (const tag of VERSION_TAGS) {

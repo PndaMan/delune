@@ -509,6 +509,23 @@ mod tests {
     }
 
     #[test]
+    fn a_credit_source_or_number_naming_a_version_is_another_recording() {
+        let have = library(LibraryState::InLibrary, &["Glass Hours"]);
+        for tag in
+            ["(with Bo Rix)", "(feat. the Kestrel Trio)", "(From the Concert)", "[RMX-1234]", "(Op. 27)", "(V2)", "Pt2"]
+        {
+            let title = format!("Glass Hours {tag}");
+            assert!(!has_whole(&have, &listed(&[&title]), None), "{title:?}");
+        }
+        for tag in
+            ["(From the Motion Picture Soundtrack)", "- Remastered Edition", "2011 Remastered", "(Produced by Bo Rix)"]
+        {
+            let title = format!("Glass Hours {tag}");
+            assert!(has_whole(&have, &listed(&[&title]), None), "{title:?}");
+        }
+    }
+
+    #[test]
     fn only_known_tags_drop_out() {
         let have = library(LibraryState::InLibrary, &["Glass Hours"]);
         for word in ["Reimagined", "Medley", "Interview", "Music Video", "Monologue", "Bonus Version"] {

@@ -52,9 +52,9 @@
    "owned": true
   },
   {
-   "id": "0-plain-with",
+   "id": "0-plain-with-artist",
    "library": "Glass Hours",
-   "file": "Glass Hours (with Bo Rix).flac",
+   "file": "Glass Hours (with Velvet Harbor).flac",
    "owned": true
   },
   {
@@ -190,6 +190,12 @@
    "owned": false
   },
   {
+   "id": "0-plain-with",
+   "library": "Glass Hours",
+   "file": "Glass Hours (with Bo Rix).flac",
+   "owned": false
+  },
+  {
    "id": "0-numbered-exact",
    "library": "Glass Hours",
    "file": "03 - Glass Hours.flac",
@@ -238,9 +244,9 @@
    "owned": true
   },
   {
-   "id": "0-numbered-with",
+   "id": "0-numbered-with-artist",
    "library": "Glass Hours",
-   "file": "03 - Glass Hours (with Bo Rix).flac",
+   "file": "03 - Glass Hours (with Velvet Harbor).flac",
    "owned": true
   },
   {
@@ -376,6 +382,12 @@
    "owned": false
   },
   {
+   "id": "0-numbered-with",
+   "library": "Glass Hours",
+   "file": "03 - Glass Hours (with Bo Rix).flac",
+   "owned": false
+  },
+  {
    "id": "0-dotted-exact",
    "library": "Glass Hours",
    "file": "03. Glass Hours.flac",
@@ -424,9 +436,9 @@
    "owned": true
   },
   {
-   "id": "0-dotted-with",
+   "id": "0-dotted-with-artist",
    "library": "Glass Hours",
-   "file": "03. Glass Hours (with Bo Rix).flac",
+   "file": "03. Glass Hours (with Velvet Harbor).flac",
    "owned": true
   },
   {
@@ -562,6 +574,12 @@
    "owned": false
   },
   {
+   "id": "0-dotted-with",
+   "library": "Glass Hours",
+   "file": "03. Glass Hours (with Bo Rix).flac",
+   "owned": false
+  },
+  {
    "id": "0-spaced-exact",
    "library": "Glass Hours",
    "file": "03 Glass Hours.flac",
@@ -610,9 +628,9 @@
    "owned": true
   },
   {
-   "id": "0-spaced-with",
+   "id": "0-spaced-with-artist",
    "library": "Glass Hours",
-   "file": "03 Glass Hours (with Bo Rix).flac",
+   "file": "03 Glass Hours (with Velvet Harbor).flac",
    "owned": true
   },
   {
@@ -748,6 +766,12 @@
    "owned": false
   },
   {
+   "id": "0-spaced-with",
+   "library": "Glass Hours",
+   "file": "03 Glass Hours (with Bo Rix).flac",
+   "owned": false
+  },
+  {
    "id": "0-one-digit-exact",
    "library": "Glass Hours",
    "file": "3 - Glass Hours.flac",
@@ -796,9 +820,9 @@
    "owned": true
   },
   {
-   "id": "0-one-digit-with",
+   "id": "0-one-digit-with-artist",
    "library": "Glass Hours",
-   "file": "3 - Glass Hours (with Bo Rix).flac",
+   "file": "3 - Glass Hours (with Velvet Harbor).flac",
    "owned": true
   },
   {
@@ -934,6 +958,12 @@
    "owned": false
   },
   {
+   "id": "0-one-digit-with",
+   "library": "Glass Hours",
+   "file": "3 - Glass Hours (with Bo Rix).flac",
+   "owned": false
+  },
+  {
    "id": "0-disc-exact",
    "library": "Glass Hours",
    "file": "2-03 Glass Hours.flac",
@@ -982,9 +1012,9 @@
    "owned": true
   },
   {
-   "id": "0-disc-with",
+   "id": "0-disc-with-artist",
    "library": "Glass Hours",
-   "file": "2-03 Glass Hours (with Bo Rix).flac",
+   "file": "2-03 Glass Hours (with Velvet Harbor).flac",
    "owned": true
   },
   {
@@ -1120,6 +1150,12 @@
    "owned": false
   },
   {
+   "id": "0-disc-with",
+   "library": "Glass Hours",
+   "file": "2-03 Glass Hours (with Bo Rix).flac",
+   "owned": false
+  },
+  {
    "id": "0-disc-dot-exact",
    "library": "Glass Hours",
    "file": "2.03 Glass Hours.flac",
@@ -1168,9 +1204,9 @@
    "owned": true
   },
   {
-   "id": "0-disc-dot-with",
+   "id": "0-disc-dot-with-artist",
    "library": "Glass Hours",
-   "file": "2.03 Glass Hours (with Bo Rix).flac",
+   "file": "2.03 Glass Hours (with Velvet Harbor).flac",
    "owned": true
   },
   {
@@ -1306,6 +1342,12 @@
    "owned": false
   },
   {
+   "id": "0-disc-dot-with",
+   "library": "Glass Hours",
+   "file": "2.03 Glass Hours (with Bo Rix).flac",
+   "owned": false
+  },
+  {
    "id": "0-vinyl-exact",
    "library": "Glass Hours",
    "file": "A3 Glass Hours.flac",
@@ -1354,9 +1396,9 @@
    "owned": true
   },
   {
-   "id": "0-vinyl-with",
+   "id": "0-vinyl-with-artist",
    "library": "Glass Hours",
-   "file": "A3 Glass Hours (with Bo Rix).flac",
+   "file": "A3 Glass Hours (with Velvet Harbor).flac",
    "owned": true
   },
   {
@@ -1492,6 +1534,12 @@
    "owned": false
   },
   {
+   "id": "0-vinyl-with",
+   "library": "Glass Hours",
+   "file": "A3 Glass Hours (with Bo Rix).flac",
+   "owned": false
+  },
+  {
    "id": "0-full-name-exact",
    "library": "Glass Hours",
    "file": "Velvet Harbor - Glass Hours - 03 - Glass Hours.flac",
@@ -1540,9 +1588,9 @@
    "owned": true
   },
   {
-   "id": "0-full-name-with",
+   "id": "0-full-name-with-artist",
    "library": "Glass Hours",
-   "file": "Velvet Harbor - Glass Hours - 03 - Glass Hours (with Bo Rix).flac",
+   "file": "Velvet Harbor - Glass Hours - 03 - Glass Hours (with Velvet Harbor).flac",
    "owned": true
   },
   {
@@ -1678,6 +1726,12 @@
    "owned": false
   },
   {
+   "id": "0-full-name-with",
+   "library": "Glass Hours",
+   "file": "Velvet Harbor - Glass Hours - 03 - Glass Hours (with Bo Rix).flac",
+   "owned": false
+  },
+  {
    "id": "0-artist-number-exact",
    "library": "Glass Hours",
    "file": "Velvet Harbor - 03 - Glass Hours.flac",
@@ -1726,9 +1780,9 @@
    "owned": true
   },
   {
-   "id": "0-artist-number-with",
+   "id": "0-artist-number-with-artist",
    "library": "Glass Hours",
-   "file": "Velvet Harbor - 03 - Glass Hours (with Bo Rix).flac",
+   "file": "Velvet Harbor - 03 - Glass Hours (with Velvet Harbor).flac",
    "owned": true
   },
   {
@@ -1864,6 +1918,12 @@
    "owned": false
   },
   {
+   "id": "0-artist-number-with",
+   "library": "Glass Hours",
+   "file": "Velvet Harbor - 03 - Glass Hours (with Bo Rix).flac",
+   "owned": false
+  },
+  {
    "id": "0-number-artist-exact",
    "library": "Glass Hours",
    "file": "03 - Velvet Harbor - Glass Hours.flac",
@@ -1912,9 +1972,9 @@
    "owned": true
   },
   {
-   "id": "0-number-artist-with",
+   "id": "0-number-artist-with-artist",
    "library": "Glass Hours",
-   "file": "03 - Velvet Harbor - Glass Hours (with Bo Rix).flac",
+   "file": "03 - Velvet Harbor - Glass Hours (with Velvet Harbor).flac",
    "owned": true
   },
   {
@@ -2050,6 +2110,12 @@
    "owned": false
   },
   {
+   "id": "0-number-artist-with",
+   "library": "Glass Hours",
+   "file": "03 - Velvet Harbor - Glass Hours (with Bo Rix).flac",
+   "owned": false
+  },
+  {
    "id": "0-number-album-exact",
    "library": "Glass Hours",
    "file": "03 - Glass Hours - Glass Hours.flac",
@@ -2098,9 +2164,9 @@
    "owned": true
   },
   {
-   "id": "0-number-album-with",
+   "id": "0-number-album-with-artist",
    "library": "Glass Hours",
-   "file": "03 - Glass Hours - Glass Hours (with Bo Rix).flac",
+   "file": "03 - Glass Hours - Glass Hours (with Velvet Harbor).flac",
    "owned": true
   },
   {
@@ -2236,6 +2302,12 @@
    "owned": false
   },
   {
+   "id": "0-number-album-with",
+   "library": "Glass Hours",
+   "file": "03 - Glass Hours - Glass Hours (with Bo Rix).flac",
+   "owned": false
+  },
+  {
    "id": "0-number-artist-album-exact",
    "library": "Glass Hours",
    "file": "03 - Velvet Harbor - Glass Hours - Glass Hours.flac",
@@ -2284,9 +2356,9 @@
    "owned": true
   },
   {
-   "id": "0-number-artist-album-with",
+   "id": "0-number-artist-album-with-artist",
    "library": "Glass Hours",
-   "file": "03 - Velvet Harbor - Glass Hours - Glass Hours (with Bo Rix).flac",
+   "file": "03 - Velvet Harbor - Glass Hours - Glass Hours (with Velvet Harbor).flac",
    "owned": true
   },
   {
@@ -2422,6 +2494,12 @@
    "owned": false
   },
   {
+   "id": "0-number-artist-album-with",
+   "library": "Glass Hours",
+   "file": "03 - Velvet Harbor - Glass Hours - Glass Hours (with Bo Rix).flac",
+   "owned": false
+  },
+  {
    "id": "0-artist-title-exact",
    "library": "Glass Hours",
    "file": "Velvet Harbor - Glass Hours.flac",
@@ -2470,9 +2548,9 @@
    "owned": true
   },
   {
-   "id": "0-artist-title-with",
+   "id": "0-artist-title-with-artist",
    "library": "Glass Hours",
-   "file": "Velvet Harbor - Glass Hours (with Bo Rix).flac",
+   "file": "Velvet Harbor - Glass Hours (with Velvet Harbor).flac",
    "owned": true
   },
   {
@@ -2608,6 +2686,12 @@
    "owned": false
   },
   {
+   "id": "0-artist-title-with",
+   "library": "Glass Hours",
+   "file": "Velvet Harbor - Glass Hours (with Bo Rix).flac",
+   "owned": false
+  },
+  {
    "id": "0-underscores-exact",
    "library": "Glass Hours",
    "file": "03_Glass_Hours.flac",
@@ -2656,9 +2740,9 @@
    "owned": true
   },
   {
-   "id": "0-underscores-with",
+   "id": "0-underscores-with-artist",
    "library": "Glass Hours",
-   "file": "03_Glass_Hours_(with_Bo_Rix).flac",
+   "file": "03_Glass_Hours_(with_Velvet_Harbor).flac",
    "owned": true
   },
   {
@@ -2794,6 +2878,12 @@
    "owned": false
   },
   {
+   "id": "0-underscores-with",
+   "library": "Glass Hours",
+   "file": "03_Glass_Hours_(with_Bo_Rix).flac",
+   "owned": false
+  },
+  {
    "id": "0-scene-exact",
    "library": "Glass Hours",
    "file": "03-velvet_harbor-glass_hours.flac",
@@ -2842,9 +2932,9 @@
    "owned": true
   },
   {
-   "id": "0-scene-with",
+   "id": "0-scene-with-artist",
    "library": "Glass Hours",
-   "file": "03-velvet_harbor-glass_hours_(with_bo_rix).flac",
+   "file": "03-velvet_harbor-glass_hours_(with_velvet_harbor).flac",
    "owned": true
   },
   {
@@ -2980,6 +3070,12 @@
    "owned": false
   },
   {
+   "id": "0-scene-with",
+   "library": "Glass Hours",
+   "file": "03-velvet_harbor-glass_hours_(with_bo_rix).flac",
+   "owned": false
+  },
+  {
    "id": "0-mp3-exact",
    "library": "Glass Hours",
    "file": "03 - Glass Hours.MP3",
@@ -3028,9 +3124,9 @@
    "owned": true
   },
   {
-   "id": "0-mp3-with",
+   "id": "0-mp3-with-artist",
    "library": "Glass Hours",
-   "file": "03 - Glass Hours (with Bo Rix).MP3",
+   "file": "03 - Glass Hours (with Velvet Harbor).MP3",
    "owned": true
   },
   {
@@ -3166,6 +3262,12 @@
    "owned": false
   },
   {
+   "id": "0-mp3-with",
+   "library": "Glass Hours",
+   "file": "03 - Glass Hours (with Bo Rix).MP3",
+   "owned": false
+  },
+  {
    "id": "0-en-dash-exact",
    "library": "Glass Hours",
    "file": "03 – Glass Hours.flac",
@@ -3214,9 +3316,9 @@
    "owned": true
   },
   {
-   "id": "0-en-dash-with",
+   "id": "0-en-dash-with-artist",
    "library": "Glass Hours",
-   "file": "03 – Glass Hours (with Bo Rix).flac",
+   "file": "03 – Glass Hours (with Velvet Harbor).flac",
    "owned": true
   },
   {
@@ -3352,6 +3454,12 @@
    "owned": false
   },
   {
+   "id": "0-en-dash-with",
+   "library": "Glass Hours",
+   "file": "03 – Glass Hours (with Bo Rix).flac",
+   "owned": false
+  },
+  {
    "id": "0-em-dash-exact",
    "library": "Glass Hours",
    "file": "03 — Glass Hours.flac",
@@ -3400,9 +3508,9 @@
    "owned": true
   },
   {
-   "id": "0-em-dash-with",
+   "id": "0-em-dash-with-artist",
    "library": "Glass Hours",
-   "file": "03 — Glass Hours (with Bo Rix).flac",
+   "file": "03 — Glass Hours (with Velvet Harbor).flac",
    "owned": true
   },
   {
@@ -3538,6 +3646,12 @@
    "owned": false
   },
   {
+   "id": "0-em-dash-with",
+   "library": "Glass Hours",
+   "file": "03 — Glass Hours (with Bo Rix).flac",
+   "owned": false
+  },
+  {
    "id": "0-en-dash-artist-exact",
    "library": "Glass Hours",
    "file": "03 – Velvet Harbor – Glass Hours.flac",
@@ -3586,9 +3700,9 @@
    "owned": true
   },
   {
-   "id": "0-en-dash-artist-with",
+   "id": "0-en-dash-artist-with-artist",
    "library": "Glass Hours",
-   "file": "03 – Velvet Harbor – Glass Hours (with Bo Rix).flac",
+   "file": "03 – Velvet Harbor – Glass Hours (with Velvet Harbor).flac",
    "owned": true
   },
   {
@@ -3724,6 +3838,12 @@
    "owned": false
   },
   {
+   "id": "0-en-dash-artist-with",
+   "library": "Glass Hours",
+   "file": "03 – Velvet Harbor – Glass Hours (with Bo Rix).flac",
+   "owned": false
+  },
+  {
    "id": "0-number-the-artist-exact",
    "library": "Glass Hours",
    "file": "03 - The Velvet Harbor - Glass Hours.flac",
@@ -3772,9 +3892,9 @@
    "owned": true
   },
   {
-   "id": "0-number-the-artist-with",
+   "id": "0-number-the-artist-with-artist",
    "library": "Glass Hours",
-   "file": "03 - The Velvet Harbor - Glass Hours (with Bo Rix).flac",
+   "file": "03 - The Velvet Harbor - Glass Hours (with Velvet Harbor).flac",
    "owned": true
   },
   {
@@ -3910,6 +4030,12 @@
    "owned": false
   },
   {
+   "id": "0-number-the-artist-with",
+   "library": "Glass Hours",
+   "file": "03 - The Velvet Harbor - Glass Hours (with Bo Rix).flac",
+   "owned": false
+  },
+  {
    "id": "0-paren-number-exact",
    "library": "Glass Hours",
    "file": "(03) Glass Hours.flac",
@@ -3958,9 +4084,9 @@
    "owned": true
   },
   {
-   "id": "0-paren-number-with",
+   "id": "0-paren-number-with-artist",
    "library": "Glass Hours",
-   "file": "(03) Glass Hours (with Bo Rix).flac",
+   "file": "(03) Glass Hours (with Velvet Harbor).flac",
    "owned": true
   },
   {
@@ -4096,6 +4222,12 @@
    "owned": false
   },
   {
+   "id": "0-paren-number-with",
+   "library": "Glass Hours",
+   "file": "(03) Glass Hours (with Bo Rix).flac",
+   "owned": false
+  },
+  {
    "id": "0-square-number-exact",
    "library": "Glass Hours",
    "file": "[03] Glass Hours.flac",
@@ -4144,9 +4276,9 @@
    "owned": true
   },
   {
-   "id": "0-square-number-with",
+   "id": "0-square-number-with-artist",
    "library": "Glass Hours",
-   "file": "[03] Glass Hours (with Bo Rix).flac",
+   "file": "[03] Glass Hours (with Velvet Harbor).flac",
    "owned": true
   },
   {
@@ -4282,6 +4414,12 @@
    "owned": false
   },
   {
+   "id": "0-square-number-with",
+   "library": "Glass Hours",
+   "file": "[03] Glass Hours (with Bo Rix).flac",
+   "owned": false
+  },
+  {
    "id": "0-square-number-dash-exact",
    "library": "Glass Hours",
    "file": "[03] - Glass Hours.flac",
@@ -4330,9 +4468,9 @@
    "owned": true
   },
   {
-   "id": "0-square-number-dash-with",
+   "id": "0-square-number-dash-with-artist",
    "library": "Glass Hours",
-   "file": "[03] - Glass Hours (with Bo Rix).flac",
+   "file": "[03] - Glass Hours (with Velvet Harbor).flac",
    "owned": true
   },
   {
@@ -4468,6 +4606,12 @@
    "owned": false
   },
   {
+   "id": "0-square-number-dash-with",
+   "library": "Glass Hours",
+   "file": "[03] - Glass Hours (with Bo Rix).flac",
+   "owned": false
+  },
+  {
    "id": "0-title-artist-exact",
    "library": "Glass Hours",
    "file": "03 Glass Hours - Velvet Harbor.flac",
@@ -4516,9 +4660,9 @@
    "owned": true
   },
   {
-   "id": "0-title-artist-with",
+   "id": "0-title-artist-with-artist",
    "library": "Glass Hours",
-   "file": "03 Glass Hours (with Bo Rix) - Velvet Harbor.flac",
+   "file": "03 Glass Hours (with Velvet Harbor) - Velvet Harbor.flac",
    "owned": true
   },
   {
@@ -4654,6 +4798,12 @@
    "owned": false
   },
   {
+   "id": "0-title-artist-with",
+   "library": "Glass Hours",
+   "file": "03 Glass Hours (with Bo Rix) - Velvet Harbor.flac",
+   "owned": false
+  },
+  {
    "id": "0-number-title-artist-exact",
    "library": "Glass Hours",
    "file": "03 - Glass Hours - Velvet Harbor.flac",
@@ -4702,9 +4852,9 @@
    "owned": true
   },
   {
-   "id": "0-number-title-artist-with",
+   "id": "0-number-title-artist-with-artist",
    "library": "Glass Hours",
-   "file": "03 - Glass Hours (with Bo Rix) - Velvet Harbor.flac",
+   "file": "03 - Glass Hours (with Velvet Harbor) - Velvet Harbor.flac",
    "owned": true
   },
   {
@@ -4840,6 +4990,12 @@
    "owned": false
   },
   {
+   "id": "0-number-title-artist-with",
+   "library": "Glass Hours",
+   "file": "03 - Glass Hours (with Bo Rix) - Velvet Harbor.flac",
+   "owned": false
+  },
+  {
    "id": "0-number-guest-exact",
    "library": "Glass Hours",
    "file": "03 - Mira Okonkwo - Glass Hours.flac",
@@ -4888,9 +5044,9 @@
    "owned": true
   },
   {
-   "id": "0-number-guest-with",
+   "id": "0-number-guest-with-artist",
    "library": "Glass Hours",
-   "file": "03 - Mira Okonkwo - Glass Hours (with Bo Rix).flac",
+   "file": "03 - Mira Okonkwo - Glass Hours (with Velvet Harbor).flac",
    "owned": true
   },
   {
@@ -5026,6 +5182,12 @@
    "owned": false
   },
   {
+   "id": "0-number-guest-with",
+   "library": "Glass Hours",
+   "file": "03 - Mira Okonkwo - Glass Hours (with Bo Rix).flac",
+   "owned": false
+  },
+  {
    "id": "0-number-va-exact",
    "library": "Glass Hours",
    "file": "03 - VA - Glass Hours.flac",
@@ -5074,9 +5236,9 @@
    "owned": true
   },
   {
-   "id": "0-number-va-with",
+   "id": "0-number-va-with-artist",
    "library": "Glass Hours",
-   "file": "03 - VA - Glass Hours (with Bo Rix).flac",
+   "file": "03 - VA - Glass Hours (with Velvet Harbor).flac",
    "owned": true
   },
   {
@@ -5212,6 +5374,12 @@
    "owned": false
   },
   {
+   "id": "0-number-va-with",
+   "library": "Glass Hours",
+   "file": "03 - VA - Glass Hours (with Bo Rix).flac",
+   "owned": false
+  },
+  {
    "id": "0-library-labelled",
    "library": "Glass Hours (Remastered)",
    "file": "01 Glass Hours.flac",
@@ -5278,9 +5446,9 @@
    "owned": true
   },
   {
-   "id": "1-plain-with",
+   "id": "1-plain-with-artist",
    "library": "Northern Static",
-   "file": "Northern Static (with Bo Rix).flac",
+   "file": "Northern Static (with Velvet Harbor).flac",
    "owned": true
   },
   {
@@ -5416,6 +5584,12 @@
    "owned": false
   },
   {
+   "id": "1-plain-with",
+   "library": "Northern Static",
+   "file": "Northern Static (with Bo Rix).flac",
+   "owned": false
+  },
+  {
    "id": "1-numbered-exact",
    "library": "Northern Static",
    "file": "03 - Northern Static.flac",
@@ -5464,9 +5638,9 @@
    "owned": true
   },
   {
-   "id": "1-numbered-with",
+   "id": "1-numbered-with-artist",
    "library": "Northern Static",
-   "file": "03 - Northern Static (with Bo Rix).flac",
+   "file": "03 - Northern Static (with Velvet Harbor).flac",
    "owned": true
   },
   {
@@ -5602,6 +5776,12 @@
    "owned": false
   },
   {
+   "id": "1-numbered-with",
+   "library": "Northern Static",
+   "file": "03 - Northern Static (with Bo Rix).flac",
+   "owned": false
+  },
+  {
    "id": "1-dotted-exact",
    "library": "Northern Static",
    "file": "03. Northern Static.flac",
@@ -5650,9 +5830,9 @@
    "owned": true
   },
   {
-   "id": "1-dotted-with",
+   "id": "1-dotted-with-artist",
    "library": "Northern Static",
-   "file": "03. Northern Static (with Bo Rix).flac",
+   "file": "03. Northern Static (with Velvet Harbor).flac",
    "owned": true
   },
   {
@@ -5788,6 +5968,12 @@
    "owned": false
   },
   {
+   "id": "1-dotted-with",
+   "library": "Northern Static",
+   "file": "03. Northern Static (with Bo Rix).flac",
+   "owned": false
+  },
+  {
    "id": "1-spaced-exact",
    "library": "Northern Static",
    "file": "03 Northern Static.flac",
@@ -5836,9 +6022,9 @@
    "owned": true
   },
   {
-   "id": "1-spaced-with",
+   "id": "1-spaced-with-artist",
    "library": "Northern Static",
-   "file": "03 Northern Static (with Bo Rix).flac",
+   "file": "03 Northern Static (with Velvet Harbor).flac",
    "owned": true
   },
   {
@@ -5974,6 +6160,12 @@
    "owned": false
   },
   {
+   "id": "1-spaced-with",
+   "library": "Northern Static",
+   "file": "03 Northern Static (with Bo Rix).flac",
+   "owned": false
+  },
+  {
    "id": "1-one-digit-exact",
    "library": "Northern Static",
    "file": "3 - Northern Static.flac",
@@ -6022,9 +6214,9 @@
    "owned": true
   },
   {
-   "id": "1-one-digit-with",
+   "id": "1-one-digit-with-artist",
    "library": "Northern Static",
-   "file": "3 - Northern Static (with Bo Rix).flac",
+   "file": "3 - Northern Static (with Velvet Harbor).flac",
    "owned": true
   },
   {
@@ -6160,6 +6352,12 @@
    "owned": false
   },
   {
+   "id": "1-one-digit-with",
+   "library": "Northern Static",
+   "file": "3 - Northern Static (with Bo Rix).flac",
+   "owned": false
+  },
+  {
    "id": "1-disc-exact",
    "library": "Northern Static",
    "file": "2-03 Northern Static.flac",
@@ -6208,9 +6406,9 @@
    "owned": true
   },
   {
-   "id": "1-disc-with",
+   "id": "1-disc-with-artist",
    "library": "Northern Static",
-   "file": "2-03 Northern Static (with Bo Rix).flac",
+   "file": "2-03 Northern Static (with Velvet Harbor).flac",
    "owned": true
   },
   {
@@ -6346,6 +6544,12 @@
    "owned": false
   },
   {
+   "id": "1-disc-with",
+   "library": "Northern Static",
+   "file": "2-03 Northern Static (with Bo Rix).flac",
+   "owned": false
+  },
+  {
    "id": "1-disc-dot-exact",
    "library": "Northern Static",
    "file": "2.03 Northern Static.flac",
@@ -6394,9 +6598,9 @@
    "owned": true
   },
   {
-   "id": "1-disc-dot-with",
+   "id": "1-disc-dot-with-artist",
    "library": "Northern Static",
-   "file": "2.03 Northern Static (with Bo Rix).flac",
+   "file": "2.03 Northern Static (with Velvet Harbor).flac",
    "owned": true
   },
   {
@@ -6532,6 +6736,12 @@
    "owned": false
   },
   {
+   "id": "1-disc-dot-with",
+   "library": "Northern Static",
+   "file": "2.03 Northern Static (with Bo Rix).flac",
+   "owned": false
+  },
+  {
    "id": "1-vinyl-exact",
    "library": "Northern Static",
    "file": "A3 Northern Static.flac",
@@ -6580,9 +6790,9 @@
    "owned": true
   },
   {
-   "id": "1-vinyl-with",
+   "id": "1-vinyl-with-artist",
    "library": "Northern Static",
-   "file": "A3 Northern Static (with Bo Rix).flac",
+   "file": "A3 Northern Static (with Velvet Harbor).flac",
    "owned": true
   },
   {
@@ -6718,6 +6928,12 @@
    "owned": false
   },
   {
+   "id": "1-vinyl-with",
+   "library": "Northern Static",
+   "file": "A3 Northern Static (with Bo Rix).flac",
+   "owned": false
+  },
+  {
    "id": "1-full-name-exact",
    "library": "Northern Static",
    "file": "Velvet Harbor - Glass Hours - 03 - Northern Static.flac",
@@ -6766,9 +6982,9 @@
    "owned": true
   },
   {
-   "id": "1-full-name-with",
+   "id": "1-full-name-with-artist",
    "library": "Northern Static",
-   "file": "Velvet Harbor - Glass Hours - 03 - Northern Static (with Bo Rix).flac",
+   "file": "Velvet Harbor - Glass Hours - 03 - Northern Static (with Velvet Harbor).flac",
    "owned": true
   },
   {
@@ -6904,6 +7120,12 @@
    "owned": false
   },
   {
+   "id": "1-full-name-with",
+   "library": "Northern Static",
+   "file": "Velvet Harbor - Glass Hours - 03 - Northern Static (with Bo Rix).flac",
+   "owned": false
+  },
+  {
    "id": "1-artist-number-exact",
    "library": "Northern Static",
    "file": "Velvet Harbor - 03 - Northern Static.flac",
@@ -6952,9 +7174,9 @@
    "owned": true
   },
   {
-   "id": "1-artist-number-with",
+   "id": "1-artist-number-with-artist",
    "library": "Northern Static",
-   "file": "Velvet Harbor - 03 - Northern Static (with Bo Rix).flac",
+   "file": "Velvet Harbor - 03 - Northern Static (with Velvet Harbor).flac",
    "owned": true
   },
   {
@@ -7090,6 +7312,12 @@
    "owned": false
   },
   {
+   "id": "1-artist-number-with",
+   "library": "Northern Static",
+   "file": "Velvet Harbor - 03 - Northern Static (with Bo Rix).flac",
+   "owned": false
+  },
+  {
    "id": "1-number-artist-exact",
    "library": "Northern Static",
    "file": "03 - Velvet Harbor - Northern Static.flac",
@@ -7138,9 +7366,9 @@
    "owned": true
   },
   {
-   "id": "1-number-artist-with",
+   "id": "1-number-artist-with-artist",
    "library": "Northern Static",
-   "file": "03 - Velvet Harbor - Northern Static (with Bo Rix).flac",
+   "file": "03 - Velvet Harbor - Northern Static (with Velvet Harbor).flac",
    "owned": true
   },
   {
@@ -7276,6 +7504,12 @@
    "owned": false
   },
   {
+   "id": "1-number-artist-with",
+   "library": "Northern Static",
+   "file": "03 - Velvet Harbor - Northern Static (with Bo Rix).flac",
+   "owned": false
+  },
+  {
    "id": "1-number-album-exact",
    "library": "Northern Static",
    "file": "03 - Glass Hours - Northern Static.flac",
@@ -7324,9 +7558,9 @@
    "owned": true
   },
   {
-   "id": "1-number-album-with",
+   "id": "1-number-album-with-artist",
    "library": "Northern Static",
-   "file": "03 - Glass Hours - Northern Static (with Bo Rix).flac",
+   "file": "03 - Glass Hours - Northern Static (with Velvet Harbor).flac",
    "owned": true
   },
   {
@@ -7462,6 +7696,12 @@
    "owned": false
   },
   {
+   "id": "1-number-album-with",
+   "library": "Northern Static",
+   "file": "03 - Glass Hours - Northern Static (with Bo Rix).flac",
+   "owned": false
+  },
+  {
    "id": "1-number-artist-album-exact",
    "library": "Northern Static",
    "file": "03 - Velvet Harbor - Glass Hours - Northern Static.flac",
@@ -7510,9 +7750,9 @@
    "owned": true
   },
   {
-   "id": "1-number-artist-album-with",
+   "id": "1-number-artist-album-with-artist",
    "library": "Northern Static",
-   "file": "03 - Velvet Harbor - Glass Hours - Northern Static (with Bo Rix).flac",
+   "file": "03 - Velvet Harbor - Glass Hours - Northern Static (with Velvet Harbor).flac",
    "owned": true
   },
   {
@@ -7648,6 +7888,12 @@
    "owned": false
   },
   {
+   "id": "1-number-artist-album-with",
+   "library": "Northern Static",
+   "file": "03 - Velvet Harbor - Glass Hours - Northern Static (with Bo Rix).flac",
+   "owned": false
+  },
+  {
    "id": "1-artist-title-exact",
    "library": "Northern Static",
    "file": "Velvet Harbor - Northern Static.flac",
@@ -7696,9 +7942,9 @@
    "owned": true
   },
   {
-   "id": "1-artist-title-with",
+   "id": "1-artist-title-with-artist",
    "library": "Northern Static",
-   "file": "Velvet Harbor - Northern Static (with Bo Rix).flac",
+   "file": "Velvet Harbor - Northern Static (with Velvet Harbor).flac",
    "owned": true
   },
   {
@@ -7834,6 +8080,12 @@
    "owned": false
   },
   {
+   "id": "1-artist-title-with",
+   "library": "Northern Static",
+   "file": "Velvet Harbor - Northern Static (with Bo Rix).flac",
+   "owned": false
+  },
+  {
    "id": "1-underscores-exact",
    "library": "Northern Static",
    "file": "03_Northern_Static.flac",
@@ -7882,9 +8134,9 @@
    "owned": true
   },
   {
-   "id": "1-underscores-with",
+   "id": "1-underscores-with-artist",
    "library": "Northern Static",
-   "file": "03_Northern_Static_(with_Bo_Rix).flac",
+   "file": "03_Northern_Static_(with_Velvet_Harbor).flac",
    "owned": true
   },
   {
@@ -8020,6 +8272,12 @@
    "owned": false
   },
   {
+   "id": "1-underscores-with",
+   "library": "Northern Static",
+   "file": "03_Northern_Static_(with_Bo_Rix).flac",
+   "owned": false
+  },
+  {
    "id": "1-scene-exact",
    "library": "Northern Static",
    "file": "03-velvet_harbor-northern_static.flac",
@@ -8068,9 +8326,9 @@
    "owned": true
   },
   {
-   "id": "1-scene-with",
+   "id": "1-scene-with-artist",
    "library": "Northern Static",
-   "file": "03-velvet_harbor-northern_static_(with_bo_rix).flac",
+   "file": "03-velvet_harbor-northern_static_(with_velvet_harbor).flac",
    "owned": true
   },
   {
@@ -8206,6 +8464,12 @@
    "owned": false
   },
   {
+   "id": "1-scene-with",
+   "library": "Northern Static",
+   "file": "03-velvet_harbor-northern_static_(with_bo_rix).flac",
+   "owned": false
+  },
+  {
    "id": "1-mp3-exact",
    "library": "Northern Static",
    "file": "03 - Northern Static.MP3",
@@ -8254,9 +8518,9 @@
    "owned": true
   },
   {
-   "id": "1-mp3-with",
+   "id": "1-mp3-with-artist",
    "library": "Northern Static",
-   "file": "03 - Northern Static (with Bo Rix).MP3",
+   "file": "03 - Northern Static (with Velvet Harbor).MP3",
    "owned": true
   },
   {
@@ -8392,6 +8656,12 @@
    "owned": false
   },
   {
+   "id": "1-mp3-with",
+   "library": "Northern Static",
+   "file": "03 - Northern Static (with Bo Rix).MP3",
+   "owned": false
+  },
+  {
    "id": "1-en-dash-exact",
    "library": "Northern Static",
    "file": "03 – Northern Static.flac",
@@ -8440,9 +8710,9 @@
    "owned": true
   },
   {
-   "id": "1-en-dash-with",
+   "id": "1-en-dash-with-artist",
    "library": "Northern Static",
-   "file": "03 – Northern Static (with Bo Rix).flac",
+   "file": "03 – Northern Static (with Velvet Harbor).flac",
    "owned": true
   },
   {
@@ -8578,6 +8848,12 @@
    "owned": false
   },
   {
+   "id": "1-en-dash-with",
+   "library": "Northern Static",
+   "file": "03 – Northern Static (with Bo Rix).flac",
+   "owned": false
+  },
+  {
    "id": "1-em-dash-exact",
    "library": "Northern Static",
    "file": "03 — Northern Static.flac",
@@ -8626,9 +8902,9 @@
    "owned": true
   },
   {
-   "id": "1-em-dash-with",
+   "id": "1-em-dash-with-artist",
    "library": "Northern Static",
-   "file": "03 — Northern Static (with Bo Rix).flac",
+   "file": "03 — Northern Static (with Velvet Harbor).flac",
    "owned": true
   },
   {
@@ -8764,6 +9040,12 @@
    "owned": false
   },
   {
+   "id": "1-em-dash-with",
+   "library": "Northern Static",
+   "file": "03 — Northern Static (with Bo Rix).flac",
+   "owned": false
+  },
+  {
    "id": "1-en-dash-artist-exact",
    "library": "Northern Static",
    "file": "03 – Velvet Harbor – Northern Static.flac",
@@ -8812,9 +9094,9 @@
    "owned": true
   },
   {
-   "id": "1-en-dash-artist-with",
+   "id": "1-en-dash-artist-with-artist",
    "library": "Northern Static",
-   "file": "03 – Velvet Harbor – Northern Static (with Bo Rix).flac",
+   "file": "03 – Velvet Harbor – Northern Static (with Velvet Harbor).flac",
    "owned": true
   },
   {
@@ -8950,6 +9232,12 @@
    "owned": false
   },
   {
+   "id": "1-en-dash-artist-with",
+   "library": "Northern Static",
+   "file": "03 – Velvet Harbor – Northern Static (with Bo Rix).flac",
+   "owned": false
+  },
+  {
    "id": "1-number-the-artist-exact",
    "library": "Northern Static",
    "file": "03 - The Velvet Harbor - Northern Static.flac",
@@ -8998,9 +9286,9 @@
    "owned": true
   },
   {
-   "id": "1-number-the-artist-with",
+   "id": "1-number-the-artist-with-artist",
    "library": "Northern Static",
-   "file": "03 - The Velvet Harbor - Northern Static (with Bo Rix).flac",
+   "file": "03 - The Velvet Harbor - Northern Static (with Velvet Harbor).flac",
    "owned": true
   },
   {
@@ -9136,6 +9424,12 @@
    "owned": false
   },
   {
+   "id": "1-number-the-artist-with",
+   "library": "Northern Static",
+   "file": "03 - The Velvet Harbor - Northern Static (with Bo Rix).flac",
+   "owned": false
+  },
+  {
    "id": "1-paren-number-exact",
    "library": "Northern Static",
    "file": "(03) Northern Static.flac",
@@ -9184,9 +9478,9 @@
    "owned": true
   },
   {
-   "id": "1-paren-number-with",
+   "id": "1-paren-number-with-artist",
    "library": "Northern Static",
-   "file": "(03) Northern Static (with Bo Rix).flac",
+   "file": "(03) Northern Static (with Velvet Harbor).flac",
    "owned": true
   },
   {
@@ -9322,6 +9616,12 @@
    "owned": false
   },
   {
+   "id": "1-paren-number-with",
+   "library": "Northern Static",
+   "file": "(03) Northern Static (with Bo Rix).flac",
+   "owned": false
+  },
+  {
    "id": "1-square-number-exact",
    "library": "Northern Static",
    "file": "[03] Northern Static.flac",
@@ -9370,9 +9670,9 @@
    "owned": true
   },
   {
-   "id": "1-square-number-with",
+   "id": "1-square-number-with-artist",
    "library": "Northern Static",
-   "file": "[03] Northern Static (with Bo Rix).flac",
+   "file": "[03] Northern Static (with Velvet Harbor).flac",
    "owned": true
   },
   {
@@ -9508,6 +9808,12 @@
    "owned": false
   },
   {
+   "id": "1-square-number-with",
+   "library": "Northern Static",
+   "file": "[03] Northern Static (with Bo Rix).flac",
+   "owned": false
+  },
+  {
    "id": "1-square-number-dash-exact",
    "library": "Northern Static",
    "file": "[03] - Northern Static.flac",
@@ -9556,9 +9862,9 @@
    "owned": true
   },
   {
-   "id": "1-square-number-dash-with",
+   "id": "1-square-number-dash-with-artist",
    "library": "Northern Static",
-   "file": "[03] - Northern Static (with Bo Rix).flac",
+   "file": "[03] - Northern Static (with Velvet Harbor).flac",
    "owned": true
   },
   {
@@ -9694,6 +10000,12 @@
    "owned": false
   },
   {
+   "id": "1-square-number-dash-with",
+   "library": "Northern Static",
+   "file": "[03] - Northern Static (with Bo Rix).flac",
+   "owned": false
+  },
+  {
    "id": "1-title-artist-exact",
    "library": "Northern Static",
    "file": "03 Northern Static - Velvet Harbor.flac",
@@ -9742,9 +10054,9 @@
    "owned": true
   },
   {
-   "id": "1-title-artist-with",
+   "id": "1-title-artist-with-artist",
    "library": "Northern Static",
-   "file": "03 Northern Static (with Bo Rix) - Velvet Harbor.flac",
+   "file": "03 Northern Static (with Velvet Harbor) - Velvet Harbor.flac",
    "owned": true
   },
   {
@@ -9880,6 +10192,12 @@
    "owned": false
   },
   {
+   "id": "1-title-artist-with",
+   "library": "Northern Static",
+   "file": "03 Northern Static (with Bo Rix) - Velvet Harbor.flac",
+   "owned": false
+  },
+  {
    "id": "1-number-title-artist-exact",
    "library": "Northern Static",
    "file": "03 - Northern Static - Velvet Harbor.flac",
@@ -9928,9 +10246,9 @@
    "owned": true
   },
   {
-   "id": "1-number-title-artist-with",
+   "id": "1-number-title-artist-with-artist",
    "library": "Northern Static",
-   "file": "03 - Northern Static (with Bo Rix) - Velvet Harbor.flac",
+   "file": "03 - Northern Static (with Velvet Harbor) - Velvet Harbor.flac",
    "owned": true
   },
   {
@@ -10066,6 +10384,12 @@
    "owned": false
   },
   {
+   "id": "1-number-title-artist-with",
+   "library": "Northern Static",
+   "file": "03 - Northern Static (with Bo Rix) - Velvet Harbor.flac",
+   "owned": false
+  },
+  {
    "id": "1-number-guest-exact",
    "library": "Northern Static",
    "file": "03 - Mira Okonkwo - Northern Static.flac",
@@ -10114,9 +10438,9 @@
    "owned": true
   },
   {
-   "id": "1-number-guest-with",
+   "id": "1-number-guest-with-artist",
    "library": "Northern Static",
-   "file": "03 - Mira Okonkwo - Northern Static (with Bo Rix).flac",
+   "file": "03 - Mira Okonkwo - Northern Static (with Velvet Harbor).flac",
    "owned": true
   },
   {
@@ -10252,6 +10576,12 @@
    "owned": false
   },
   {
+   "id": "1-number-guest-with",
+   "library": "Northern Static",
+   "file": "03 - Mira Okonkwo - Northern Static (with Bo Rix).flac",
+   "owned": false
+  },
+  {
    "id": "1-number-va-exact",
    "library": "Northern Static",
    "file": "03 - VA - Northern Static.flac",
@@ -10300,9 +10630,9 @@
    "owned": true
   },
   {
-   "id": "1-number-va-with",
+   "id": "1-number-va-with-artist",
    "library": "Northern Static",
-   "file": "03 - VA - Northern Static (with Bo Rix).flac",
+   "file": "03 - VA - Northern Static (with Velvet Harbor).flac",
    "owned": true
   },
   {
@@ -10438,6 +10768,12 @@
    "owned": false
   },
   {
+   "id": "1-number-va-with",
+   "library": "Northern Static",
+   "file": "03 - VA - Northern Static (with Bo Rix).flac",
+   "owned": false
+  },
+  {
    "id": "1-library-labelled",
    "library": "Northern Static (Remastered)",
    "file": "01 Northern Static.flac",
@@ -10504,9 +10840,9 @@
    "owned": true
   },
   {
-   "id": "2-plain-with",
+   "id": "2-plain-with-artist",
    "library": "Café Brindle",
-   "file": "Café Brindle (with Bo Rix).flac",
+   "file": "Café Brindle (with Velvet Harbor).flac",
    "owned": true
   },
   {
@@ -10642,6 +10978,12 @@
    "owned": false
   },
   {
+   "id": "2-plain-with",
+   "library": "Café Brindle",
+   "file": "Café Brindle (with Bo Rix).flac",
+   "owned": false
+  },
+  {
    "id": "2-numbered-exact",
    "library": "Café Brindle",
    "file": "03 - Café Brindle.flac",
@@ -10690,9 +11032,9 @@
    "owned": true
   },
   {
-   "id": "2-numbered-with",
+   "id": "2-numbered-with-artist",
    "library": "Café Brindle",
-   "file": "03 - Café Brindle (with Bo Rix).flac",
+   "file": "03 - Café Brindle (with Velvet Harbor).flac",
    "owned": true
   },
   {
@@ -10828,6 +11170,12 @@
    "owned": false
   },
   {
+   "id": "2-numbered-with",
+   "library": "Café Brindle",
+   "file": "03 - Café Brindle (with Bo Rix).flac",
+   "owned": false
+  },
+  {
    "id": "2-dotted-exact",
    "library": "Café Brindle",
    "file": "03. Café Brindle.flac",
@@ -10876,9 +11224,9 @@
    "owned": true
   },
   {
-   "id": "2-dotted-with",
+   "id": "2-dotted-with-artist",
    "library": "Café Brindle",
-   "file": "03. Café Brindle (with Bo Rix).flac",
+   "file": "03. Café Brindle (with Velvet Harbor).flac",
    "owned": true
   },
   {
@@ -11014,6 +11362,12 @@
    "owned": false
   },
   {
+   "id": "2-dotted-with",
+   "library": "Café Brindle",
+   "file": "03. Café Brindle (with Bo Rix).flac",
+   "owned": false
+  },
+  {
    "id": "2-spaced-exact",
    "library": "Café Brindle",
    "file": "03 Café Brindle.flac",
@@ -11062,9 +11416,9 @@
    "owned": true
   },
   {
-   "id": "2-spaced-with",
+   "id": "2-spaced-with-artist",
    "library": "Café Brindle",
-   "file": "03 Café Brindle (with Bo Rix).flac",
+   "file": "03 Café Brindle (with Velvet Harbor).flac",
    "owned": true
   },
   {
@@ -11200,6 +11554,12 @@
    "owned": false
   },
   {
+   "id": "2-spaced-with",
+   "library": "Café Brindle",
+   "file": "03 Café Brindle (with Bo Rix).flac",
+   "owned": false
+  },
+  {
    "id": "2-one-digit-exact",
    "library": "Café Brindle",
    "file": "3 - Café Brindle.flac",
@@ -11248,9 +11608,9 @@
    "owned": true
   },
   {
-   "id": "2-one-digit-with",
+   "id": "2-one-digit-with-artist",
    "library": "Café Brindle",
-   "file": "3 - Café Brindle (with Bo Rix).flac",
+   "file": "3 - Café Brindle (with Velvet Harbor).flac",
    "owned": true
   },
   {
@@ -11386,6 +11746,12 @@
    "owned": false
   },
   {
+   "id": "2-one-digit-with",
+   "library": "Café Brindle",
+   "file": "3 - Café Brindle (with Bo Rix).flac",
+   "owned": false
+  },
+  {
    "id": "2-disc-exact",
    "library": "Café Brindle",
    "file": "2-03 Café Brindle.flac",
@@ -11434,9 +11800,9 @@
    "owned": true
   },
   {
-   "id": "2-disc-with",
+   "id": "2-disc-with-artist",
    "library": "Café Brindle",
-   "file": "2-03 Café Brindle (with Bo Rix).flac",
+   "file": "2-03 Café Brindle (with Velvet Harbor).flac",
    "owned": true
   },
   {
@@ -11572,6 +11938,12 @@
    "owned": false
   },
   {
+   "id": "2-disc-with",
+   "library": "Café Brindle",
+   "file": "2-03 Café Brindle (with Bo Rix).flac",
+   "owned": false
+  },
+  {
    "id": "2-disc-dot-exact",
    "library": "Café Brindle",
    "file": "2.03 Café Brindle.flac",
@@ -11620,9 +11992,9 @@
    "owned": true
   },
   {
-   "id": "2-disc-dot-with",
+   "id": "2-disc-dot-with-artist",
    "library": "Café Brindle",
-   "file": "2.03 Café Brindle (with Bo Rix).flac",
+   "file": "2.03 Café Brindle (with Velvet Harbor).flac",
    "owned": true
   },
   {
@@ -11758,6 +12130,12 @@
    "owned": false
   },
   {
+   "id": "2-disc-dot-with",
+   "library": "Café Brindle",
+   "file": "2.03 Café Brindle (with Bo Rix).flac",
+   "owned": false
+  },
+  {
    "id": "2-vinyl-exact",
    "library": "Café Brindle",
    "file": "A3 Café Brindle.flac",
@@ -11806,9 +12184,9 @@
    "owned": true
   },
   {
-   "id": "2-vinyl-with",
+   "id": "2-vinyl-with-artist",
    "library": "Café Brindle",
-   "file": "A3 Café Brindle (with Bo Rix).flac",
+   "file": "A3 Café Brindle (with Velvet Harbor).flac",
    "owned": true
   },
   {
@@ -11944,6 +12322,12 @@
    "owned": false
   },
   {
+   "id": "2-vinyl-with",
+   "library": "Café Brindle",
+   "file": "A3 Café Brindle (with Bo Rix).flac",
+   "owned": false
+  },
+  {
    "id": "2-full-name-exact",
    "library": "Café Brindle",
    "file": "Velvet Harbor - Glass Hours - 03 - Café Brindle.flac",
@@ -11992,9 +12376,9 @@
    "owned": true
   },
   {
-   "id": "2-full-name-with",
+   "id": "2-full-name-with-artist",
    "library": "Café Brindle",
-   "file": "Velvet Harbor - Glass Hours - 03 - Café Brindle (with Bo Rix).flac",
+   "file": "Velvet Harbor - Glass Hours - 03 - Café Brindle (with Velvet Harbor).flac",
    "owned": true
   },
   {
@@ -12130,6 +12514,12 @@
    "owned": false
   },
   {
+   "id": "2-full-name-with",
+   "library": "Café Brindle",
+   "file": "Velvet Harbor - Glass Hours - 03 - Café Brindle (with Bo Rix).flac",
+   "owned": false
+  },
+  {
    "id": "2-artist-number-exact",
    "library": "Café Brindle",
    "file": "Velvet Harbor - 03 - Café Brindle.flac",
@@ -12178,9 +12568,9 @@
    "owned": true
   },
   {
-   "id": "2-artist-number-with",
+   "id": "2-artist-number-with-artist",
    "library": "Café Brindle",
-   "file": "Velvet Harbor - 03 - Café Brindle (with Bo Rix).flac",
+   "file": "Velvet Harbor - 03 - Café Brindle (with Velvet Harbor).flac",
    "owned": true
   },
   {
@@ -12316,6 +12706,12 @@
    "owned": false
   },
   {
+   "id": "2-artist-number-with",
+   "library": "Café Brindle",
+   "file": "Velvet Harbor - 03 - Café Brindle (with Bo Rix).flac",
+   "owned": false
+  },
+  {
    "id": "2-number-artist-exact",
    "library": "Café Brindle",
    "file": "03 - Velvet Harbor - Café Brindle.flac",
@@ -12364,9 +12760,9 @@
    "owned": true
   },
   {
-   "id": "2-number-artist-with",
+   "id": "2-number-artist-with-artist",
    "library": "Café Brindle",
-   "file": "03 - Velvet Harbor - Café Brindle (with Bo Rix).flac",
+   "file": "03 - Velvet Harbor - Café Brindle (with Velvet Harbor).flac",
    "owned": true
   },
   {
@@ -12502,6 +12898,12 @@
    "owned": false
   },
   {
+   "id": "2-number-artist-with",
+   "library": "Café Brindle",
+   "file": "03 - Velvet Harbor - Café Brindle (with Bo Rix).flac",
+   "owned": false
+  },
+  {
    "id": "2-number-album-exact",
    "library": "Café Brindle",
    "file": "03 - Glass Hours - Café Brindle.flac",
@@ -12550,9 +12952,9 @@
    "owned": true
   },
   {
-   "id": "2-number-album-with",
+   "id": "2-number-album-with-artist",
    "library": "Café Brindle",
-   "file": "03 - Glass Hours - Café Brindle (with Bo Rix).flac",
+   "file": "03 - Glass Hours - Café Brindle (with Velvet Harbor).flac",
    "owned": true
   },
   {
@@ -12688,6 +13090,12 @@
    "owned": false
   },
   {
+   "id": "2-number-album-with",
+   "library": "Café Brindle",
+   "file": "03 - Glass Hours - Café Brindle (with Bo Rix).flac",
+   "owned": false
+  },
+  {
    "id": "2-number-artist-album-exact",
    "library": "Café Brindle",
    "file": "03 - Velvet Harbor - Glass Hours - Café Brindle.flac",
@@ -12736,9 +13144,9 @@
    "owned": true
   },
   {
-   "id": "2-number-artist-album-with",
+   "id": "2-number-artist-album-with-artist",
    "library": "Café Brindle",
-   "file": "03 - Velvet Harbor - Glass Hours - Café Brindle (with Bo Rix).flac",
+   "file": "03 - Velvet Harbor - Glass Hours - Café Brindle (with Velvet Harbor).flac",
    "owned": true
   },
   {
@@ -12874,6 +13282,12 @@
    "owned": false
   },
   {
+   "id": "2-number-artist-album-with",
+   "library": "Café Brindle",
+   "file": "03 - Velvet Harbor - Glass Hours - Café Brindle (with Bo Rix).flac",
+   "owned": false
+  },
+  {
    "id": "2-artist-title-exact",
    "library": "Café Brindle",
    "file": "Velvet Harbor - Café Brindle.flac",
@@ -12922,9 +13336,9 @@
    "owned": true
   },
   {
-   "id": "2-artist-title-with",
+   "id": "2-artist-title-with-artist",
    "library": "Café Brindle",
-   "file": "Velvet Harbor - Café Brindle (with Bo Rix).flac",
+   "file": "Velvet Harbor - Café Brindle (with Velvet Harbor).flac",
    "owned": true
   },
   {
@@ -13060,6 +13474,12 @@
    "owned": false
   },
   {
+   "id": "2-artist-title-with",
+   "library": "Café Brindle",
+   "file": "Velvet Harbor - Café Brindle (with Bo Rix).flac",
+   "owned": false
+  },
+  {
    "id": "2-underscores-exact",
    "library": "Café Brindle",
    "file": "03_Café_Brindle.flac",
@@ -13108,9 +13528,9 @@
    "owned": true
   },
   {
-   "id": "2-underscores-with",
+   "id": "2-underscores-with-artist",
    "library": "Café Brindle",
-   "file": "03_Café_Brindle_(with_Bo_Rix).flac",
+   "file": "03_Café_Brindle_(with_Velvet_Harbor).flac",
    "owned": true
   },
   {
@@ -13246,6 +13666,12 @@
    "owned": false
   },
   {
+   "id": "2-underscores-with",
+   "library": "Café Brindle",
+   "file": "03_Café_Brindle_(with_Bo_Rix).flac",
+   "owned": false
+  },
+  {
    "id": "2-scene-exact",
    "library": "Café Brindle",
    "file": "03-velvet_harbor-café_brindle.flac",
@@ -13294,9 +13720,9 @@
    "owned": true
   },
   {
-   "id": "2-scene-with",
+   "id": "2-scene-with-artist",
    "library": "Café Brindle",
-   "file": "03-velvet_harbor-café_brindle_(with_bo_rix).flac",
+   "file": "03-velvet_harbor-café_brindle_(with_velvet_harbor).flac",
    "owned": true
   },
   {
@@ -13432,6 +13858,12 @@
    "owned": false
   },
   {
+   "id": "2-scene-with",
+   "library": "Café Brindle",
+   "file": "03-velvet_harbor-café_brindle_(with_bo_rix).flac",
+   "owned": false
+  },
+  {
    "id": "2-mp3-exact",
    "library": "Café Brindle",
    "file": "03 - Café Brindle.MP3",
@@ -13480,9 +13912,9 @@
    "owned": true
   },
   {
-   "id": "2-mp3-with",
+   "id": "2-mp3-with-artist",
    "library": "Café Brindle",
-   "file": "03 - Café Brindle (with Bo Rix).MP3",
+   "file": "03 - Café Brindle (with Velvet Harbor).MP3",
    "owned": true
   },
   {
@@ -13618,6 +14050,12 @@
    "owned": false
   },
   {
+   "id": "2-mp3-with",
+   "library": "Café Brindle",
+   "file": "03 - Café Brindle (with Bo Rix).MP3",
+   "owned": false
+  },
+  {
    "id": "2-en-dash-exact",
    "library": "Café Brindle",
    "file": "03 – Café Brindle.flac",
@@ -13666,9 +14104,9 @@
    "owned": true
   },
   {
-   "id": "2-en-dash-with",
+   "id": "2-en-dash-with-artist",
    "library": "Café Brindle",
-   "file": "03 – Café Brindle (with Bo Rix).flac",
+   "file": "03 – Café Brindle (with Velvet Harbor).flac",
    "owned": true
   },
   {
@@ -13804,6 +14242,12 @@
    "owned": false
   },
   {
+   "id": "2-en-dash-with",
+   "library": "Café Brindle",
+   "file": "03 – Café Brindle (with Bo Rix).flac",
+   "owned": false
+  },
+  {
    "id": "2-em-dash-exact",
    "library": "Café Brindle",
    "file": "03 — Café Brindle.flac",
@@ -13852,9 +14296,9 @@
    "owned": true
   },
   {
-   "id": "2-em-dash-with",
+   "id": "2-em-dash-with-artist",
    "library": "Café Brindle",
-   "file": "03 — Café Brindle (with Bo Rix).flac",
+   "file": "03 — Café Brindle (with Velvet Harbor).flac",
    "owned": true
   },
   {
@@ -13990,6 +14434,12 @@
    "owned": false
   },
   {
+   "id": "2-em-dash-with",
+   "library": "Café Brindle",
+   "file": "03 — Café Brindle (with Bo Rix).flac",
+   "owned": false
+  },
+  {
    "id": "2-en-dash-artist-exact",
    "library": "Café Brindle",
    "file": "03 – Velvet Harbor – Café Brindle.flac",
@@ -14038,9 +14488,9 @@
    "owned": true
   },
   {
-   "id": "2-en-dash-artist-with",
+   "id": "2-en-dash-artist-with-artist",
    "library": "Café Brindle",
-   "file": "03 – Velvet Harbor – Café Brindle (with Bo Rix).flac",
+   "file": "03 – Velvet Harbor – Café Brindle (with Velvet Harbor).flac",
    "owned": true
   },
   {
@@ -14176,6 +14626,12 @@
    "owned": false
   },
   {
+   "id": "2-en-dash-artist-with",
+   "library": "Café Brindle",
+   "file": "03 – Velvet Harbor – Café Brindle (with Bo Rix).flac",
+   "owned": false
+  },
+  {
    "id": "2-number-the-artist-exact",
    "library": "Café Brindle",
    "file": "03 - The Velvet Harbor - Café Brindle.flac",
@@ -14224,9 +14680,9 @@
    "owned": true
   },
   {
-   "id": "2-number-the-artist-with",
+   "id": "2-number-the-artist-with-artist",
    "library": "Café Brindle",
-   "file": "03 - The Velvet Harbor - Café Brindle (with Bo Rix).flac",
+   "file": "03 - The Velvet Harbor - Café Brindle (with Velvet Harbor).flac",
    "owned": true
   },
   {
@@ -14362,6 +14818,12 @@
    "owned": false
   },
   {
+   "id": "2-number-the-artist-with",
+   "library": "Café Brindle",
+   "file": "03 - The Velvet Harbor - Café Brindle (with Bo Rix).flac",
+   "owned": false
+  },
+  {
    "id": "2-paren-number-exact",
    "library": "Café Brindle",
    "file": "(03) Café Brindle.flac",
@@ -14410,9 +14872,9 @@
    "owned": true
   },
   {
-   "id": "2-paren-number-with",
+   "id": "2-paren-number-with-artist",
    "library": "Café Brindle",
-   "file": "(03) Café Brindle (with Bo Rix).flac",
+   "file": "(03) Café Brindle (with Velvet Harbor).flac",
    "owned": true
   },
   {
@@ -14548,6 +15010,12 @@
    "owned": false
   },
   {
+   "id": "2-paren-number-with",
+   "library": "Café Brindle",
+   "file": "(03) Café Brindle (with Bo Rix).flac",
+   "owned": false
+  },
+  {
    "id": "2-square-number-exact",
    "library": "Café Brindle",
    "file": "[03] Café Brindle.flac",
@@ -14596,9 +15064,9 @@
    "owned": true
   },
   {
-   "id": "2-square-number-with",
+   "id": "2-square-number-with-artist",
    "library": "Café Brindle",
-   "file": "[03] Café Brindle (with Bo Rix).flac",
+   "file": "[03] Café Brindle (with Velvet Harbor).flac",
    "owned": true
   },
   {
@@ -14734,6 +15202,12 @@
    "owned": false
   },
   {
+   "id": "2-square-number-with",
+   "library": "Café Brindle",
+   "file": "[03] Café Brindle (with Bo Rix).flac",
+   "owned": false
+  },
+  {
    "id": "2-square-number-dash-exact",
    "library": "Café Brindle",
    "file": "[03] - Café Brindle.flac",
@@ -14782,9 +15256,9 @@
    "owned": true
   },
   {
-   "id": "2-square-number-dash-with",
+   "id": "2-square-number-dash-with-artist",
    "library": "Café Brindle",
-   "file": "[03] - Café Brindle (with Bo Rix).flac",
+   "file": "[03] - Café Brindle (with Velvet Harbor).flac",
    "owned": true
   },
   {
@@ -14920,6 +15394,12 @@
    "owned": false
   },
   {
+   "id": "2-square-number-dash-with",
+   "library": "Café Brindle",
+   "file": "[03] - Café Brindle (with Bo Rix).flac",
+   "owned": false
+  },
+  {
    "id": "2-title-artist-exact",
    "library": "Café Brindle",
    "file": "03 Café Brindle - Velvet Harbor.flac",
@@ -14968,9 +15448,9 @@
    "owned": true
   },
   {
-   "id": "2-title-artist-with",
+   "id": "2-title-artist-with-artist",
    "library": "Café Brindle",
-   "file": "03 Café Brindle (with Bo Rix) - Velvet Harbor.flac",
+   "file": "03 Café Brindle (with Velvet Harbor) - Velvet Harbor.flac",
    "owned": true
   },
   {
@@ -15106,6 +15586,12 @@
    "owned": false
   },
   {
+   "id": "2-title-artist-with",
+   "library": "Café Brindle",
+   "file": "03 Café Brindle (with Bo Rix) - Velvet Harbor.flac",
+   "owned": false
+  },
+  {
    "id": "2-number-title-artist-exact",
    "library": "Café Brindle",
    "file": "03 - Café Brindle - Velvet Harbor.flac",
@@ -15154,9 +15640,9 @@
    "owned": true
   },
   {
-   "id": "2-number-title-artist-with",
+   "id": "2-number-title-artist-with-artist",
    "library": "Café Brindle",
-   "file": "03 - Café Brindle (with Bo Rix) - Velvet Harbor.flac",
+   "file": "03 - Café Brindle (with Velvet Harbor) - Velvet Harbor.flac",
    "owned": true
   },
   {
@@ -15292,6 +15778,12 @@
    "owned": false
   },
   {
+   "id": "2-number-title-artist-with",
+   "library": "Café Brindle",
+   "file": "03 - Café Brindle (with Bo Rix) - Velvet Harbor.flac",
+   "owned": false
+  },
+  {
    "id": "2-number-guest-exact",
    "library": "Café Brindle",
    "file": "03 - Mira Okonkwo - Café Brindle.flac",
@@ -15340,9 +15832,9 @@
    "owned": true
   },
   {
-   "id": "2-number-guest-with",
+   "id": "2-number-guest-with-artist",
    "library": "Café Brindle",
-   "file": "03 - Mira Okonkwo - Café Brindle (with Bo Rix).flac",
+   "file": "03 - Mira Okonkwo - Café Brindle (with Velvet Harbor).flac",
    "owned": true
   },
   {
@@ -15478,6 +15970,12 @@
    "owned": false
   },
   {
+   "id": "2-number-guest-with",
+   "library": "Café Brindle",
+   "file": "03 - Mira Okonkwo - Café Brindle (with Bo Rix).flac",
+   "owned": false
+  },
+  {
    "id": "2-number-va-exact",
    "library": "Café Brindle",
    "file": "03 - VA - Café Brindle.flac",
@@ -15526,9 +16024,9 @@
    "owned": true
   },
   {
-   "id": "2-number-va-with",
+   "id": "2-number-va-with-artist",
    "library": "Café Brindle",
-   "file": "03 - VA - Café Brindle (with Bo Rix).flac",
+   "file": "03 - VA - Café Brindle (with Velvet Harbor).flac",
    "owned": true
   },
   {
@@ -15664,6 +16162,12 @@
    "owned": false
   },
   {
+   "id": "2-number-va-with",
+   "library": "Café Brindle",
+   "file": "03 - VA - Café Brindle (with Bo Rix).flac",
+   "owned": false
+  },
+  {
    "id": "2-library-labelled",
    "library": "Café Brindle (Remastered)",
    "file": "01 Café Brindle.flac",
@@ -15730,9 +16234,9 @@
    "owned": true
   },
   {
-   "id": "3-plain-with",
+   "id": "3-plain-with-artist",
    "library": "Salt & Ember",
-   "file": "Salt & Ember (with Bo Rix).flac",
+   "file": "Salt & Ember (with Velvet Harbor).flac",
    "owned": true
   },
   {
@@ -15868,6 +16372,12 @@
    "owned": false
   },
   {
+   "id": "3-plain-with",
+   "library": "Salt & Ember",
+   "file": "Salt & Ember (with Bo Rix).flac",
+   "owned": false
+  },
+  {
    "id": "3-numbered-exact",
    "library": "Salt & Ember",
    "file": "03 - Salt & Ember.flac",
@@ -15916,9 +16426,9 @@
    "owned": true
   },
   {
-   "id": "3-numbered-with",
+   "id": "3-numbered-with-artist",
    "library": "Salt & Ember",
-   "file": "03 - Salt & Ember (with Bo Rix).flac",
+   "file": "03 - Salt & Ember (with Velvet Harbor).flac",
    "owned": true
   },
   {
@@ -16054,6 +16564,12 @@
    "owned": false
   },
   {
+   "id": "3-numbered-with",
+   "library": "Salt & Ember",
+   "file": "03 - Salt & Ember (with Bo Rix).flac",
+   "owned": false
+  },
+  {
    "id": "3-dotted-exact",
    "library": "Salt & Ember",
    "file": "03. Salt & Ember.flac",
@@ -16102,9 +16618,9 @@
    "owned": true
   },
   {
-   "id": "3-dotted-with",
+   "id": "3-dotted-with-artist",
    "library": "Salt & Ember",
-   "file": "03. Salt & Ember (with Bo Rix).flac",
+   "file": "03. Salt & Ember (with Velvet Harbor).flac",
    "owned": true
   },
   {
@@ -16240,6 +16756,12 @@
    "owned": false
   },
   {
+   "id": "3-dotted-with",
+   "library": "Salt & Ember",
+   "file": "03. Salt & Ember (with Bo Rix).flac",
+   "owned": false
+  },
+  {
    "id": "3-spaced-exact",
    "library": "Salt & Ember",
    "file": "03 Salt & Ember.flac",
@@ -16288,9 +16810,9 @@
    "owned": true
   },
   {
-   "id": "3-spaced-with",
+   "id": "3-spaced-with-artist",
    "library": "Salt & Ember",
-   "file": "03 Salt & Ember (with Bo Rix).flac",
+   "file": "03 Salt & Ember (with Velvet Harbor).flac",
    "owned": true
   },
   {
@@ -16426,6 +16948,12 @@
    "owned": false
   },
   {
+   "id": "3-spaced-with",
+   "library": "Salt & Ember",
+   "file": "03 Salt & Ember (with Bo Rix).flac",
+   "owned": false
+  },
+  {
    "id": "3-one-digit-exact",
    "library": "Salt & Ember",
    "file": "3 - Salt & Ember.flac",
@@ -16474,9 +17002,9 @@
    "owned": true
   },
   {
-   "id": "3-one-digit-with",
+   "id": "3-one-digit-with-artist",
    "library": "Salt & Ember",
-   "file": "3 - Salt & Ember (with Bo Rix).flac",
+   "file": "3 - Salt & Ember (with Velvet Harbor).flac",
    "owned": true
   },
   {
@@ -16612,6 +17140,12 @@
    "owned": false
   },
   {
+   "id": "3-one-digit-with",
+   "library": "Salt & Ember",
+   "file": "3 - Salt & Ember (with Bo Rix).flac",
+   "owned": false
+  },
+  {
    "id": "3-disc-exact",
    "library": "Salt & Ember",
    "file": "2-03 Salt & Ember.flac",
@@ -16660,9 +17194,9 @@
    "owned": true
   },
   {
-   "id": "3-disc-with",
+   "id": "3-disc-with-artist",
    "library": "Salt & Ember",
-   "file": "2-03 Salt & Ember (with Bo Rix).flac",
+   "file": "2-03 Salt & Ember (with Velvet Harbor).flac",
    "owned": true
   },
   {
@@ -16798,6 +17332,12 @@
    "owned": false
   },
   {
+   "id": "3-disc-with",
+   "library": "Salt & Ember",
+   "file": "2-03 Salt & Ember (with Bo Rix).flac",
+   "owned": false
+  },
+  {
    "id": "3-disc-dot-exact",
    "library": "Salt & Ember",
    "file": "2.03 Salt & Ember.flac",
@@ -16846,9 +17386,9 @@
    "owned": true
   },
   {
-   "id": "3-disc-dot-with",
+   "id": "3-disc-dot-with-artist",
    "library": "Salt & Ember",
-   "file": "2.03 Salt & Ember (with Bo Rix).flac",
+   "file": "2.03 Salt & Ember (with Velvet Harbor).flac",
    "owned": true
   },
   {
@@ -16984,6 +17524,12 @@
    "owned": false
   },
   {
+   "id": "3-disc-dot-with",
+   "library": "Salt & Ember",
+   "file": "2.03 Salt & Ember (with Bo Rix).flac",
+   "owned": false
+  },
+  {
    "id": "3-vinyl-exact",
    "library": "Salt & Ember",
    "file": "A3 Salt & Ember.flac",
@@ -17032,9 +17578,9 @@
    "owned": true
   },
   {
-   "id": "3-vinyl-with",
+   "id": "3-vinyl-with-artist",
    "library": "Salt & Ember",
-   "file": "A3 Salt & Ember (with Bo Rix).flac",
+   "file": "A3 Salt & Ember (with Velvet Harbor).flac",
    "owned": true
   },
   {
@@ -17170,6 +17716,12 @@
    "owned": false
   },
   {
+   "id": "3-vinyl-with",
+   "library": "Salt & Ember",
+   "file": "A3 Salt & Ember (with Bo Rix).flac",
+   "owned": false
+  },
+  {
    "id": "3-full-name-exact",
    "library": "Salt & Ember",
    "file": "Velvet Harbor - Glass Hours - 03 - Salt & Ember.flac",
@@ -17218,9 +17770,9 @@
    "owned": true
   },
   {
-   "id": "3-full-name-with",
+   "id": "3-full-name-with-artist",
    "library": "Salt & Ember",
-   "file": "Velvet Harbor - Glass Hours - 03 - Salt & Ember (with Bo Rix).flac",
+   "file": "Velvet Harbor - Glass Hours - 03 - Salt & Ember (with Velvet Harbor).flac",
    "owned": true
   },
   {
@@ -17356,6 +17908,12 @@
    "owned": false
   },
   {
+   "id": "3-full-name-with",
+   "library": "Salt & Ember",
+   "file": "Velvet Harbor - Glass Hours - 03 - Salt & Ember (with Bo Rix).flac",
+   "owned": false
+  },
+  {
    "id": "3-artist-number-exact",
    "library": "Salt & Ember",
    "file": "Velvet Harbor - 03 - Salt & Ember.flac",
@@ -17404,9 +17962,9 @@
    "owned": true
   },
   {
-   "id": "3-artist-number-with",
+   "id": "3-artist-number-with-artist",
    "library": "Salt & Ember",
-   "file": "Velvet Harbor - 03 - Salt & Ember (with Bo Rix).flac",
+   "file": "Velvet Harbor - 03 - Salt & Ember (with Velvet Harbor).flac",
    "owned": true
   },
   {
@@ -17542,6 +18100,12 @@
    "owned": false
   },
   {
+   "id": "3-artist-number-with",
+   "library": "Salt & Ember",
+   "file": "Velvet Harbor - 03 - Salt & Ember (with Bo Rix).flac",
+   "owned": false
+  },
+  {
    "id": "3-number-artist-exact",
    "library": "Salt & Ember",
    "file": "03 - Velvet Harbor - Salt & Ember.flac",
@@ -17590,9 +18154,9 @@
    "owned": true
   },
   {
-   "id": "3-number-artist-with",
+   "id": "3-number-artist-with-artist",
    "library": "Salt & Ember",
-   "file": "03 - Velvet Harbor - Salt & Ember (with Bo Rix).flac",
+   "file": "03 - Velvet Harbor - Salt & Ember (with Velvet Harbor).flac",
    "owned": true
   },
   {
@@ -17728,6 +18292,12 @@
    "owned": false
   },
   {
+   "id": "3-number-artist-with",
+   "library": "Salt & Ember",
+   "file": "03 - Velvet Harbor - Salt & Ember (with Bo Rix).flac",
+   "owned": false
+  },
+  {
    "id": "3-number-album-exact",
    "library": "Salt & Ember",
    "file": "03 - Glass Hours - Salt & Ember.flac",
@@ -17776,9 +18346,9 @@
    "owned": true
   },
   {
-   "id": "3-number-album-with",
+   "id": "3-number-album-with-artist",
    "library": "Salt & Ember",
-   "file": "03 - Glass Hours - Salt & Ember (with Bo Rix).flac",
+   "file": "03 - Glass Hours - Salt & Ember (with Velvet Harbor).flac",
    "owned": true
   },
   {
@@ -17914,6 +18484,12 @@
    "owned": false
   },
   {
+   "id": "3-number-album-with",
+   "library": "Salt & Ember",
+   "file": "03 - Glass Hours - Salt & Ember (with Bo Rix).flac",
+   "owned": false
+  },
+  {
    "id": "3-number-artist-album-exact",
    "library": "Salt & Ember",
    "file": "03 - Velvet Harbor - Glass Hours - Salt & Ember.flac",
@@ -17962,9 +18538,9 @@
    "owned": true
   },
   {
-   "id": "3-number-artist-album-with",
+   "id": "3-number-artist-album-with-artist",
    "library": "Salt & Ember",
-   "file": "03 - Velvet Harbor - Glass Hours - Salt & Ember (with Bo Rix).flac",
+   "file": "03 - Velvet Harbor - Glass Hours - Salt & Ember (with Velvet Harbor).flac",
    "owned": true
   },
   {
@@ -18100,6 +18676,12 @@
    "owned": false
   },
   {
+   "id": "3-number-artist-album-with",
+   "library": "Salt & Ember",
+   "file": "03 - Velvet Harbor - Glass Hours - Salt & Ember (with Bo Rix).flac",
+   "owned": false
+  },
+  {
    "id": "3-artist-title-exact",
    "library": "Salt & Ember",
    "file": "Velvet Harbor - Salt & Ember.flac",
@@ -18148,9 +18730,9 @@
    "owned": true
   },
   {
-   "id": "3-artist-title-with",
+   "id": "3-artist-title-with-artist",
    "library": "Salt & Ember",
-   "file": "Velvet Harbor - Salt & Ember (with Bo Rix).flac",
+   "file": "Velvet Harbor - Salt & Ember (with Velvet Harbor).flac",
    "owned": true
   },
   {
@@ -18286,6 +18868,12 @@
    "owned": false
   },
   {
+   "id": "3-artist-title-with",
+   "library": "Salt & Ember",
+   "file": "Velvet Harbor - Salt & Ember (with Bo Rix).flac",
+   "owned": false
+  },
+  {
    "id": "3-underscores-exact",
    "library": "Salt & Ember",
    "file": "03_Salt_&_Ember.flac",
@@ -18334,9 +18922,9 @@
    "owned": true
   },
   {
-   "id": "3-underscores-with",
+   "id": "3-underscores-with-artist",
    "library": "Salt & Ember",
-   "file": "03_Salt_&_Ember_(with_Bo_Rix).flac",
+   "file": "03_Salt_&_Ember_(with_Velvet_Harbor).flac",
    "owned": true
   },
   {
@@ -18472,6 +19060,12 @@
    "owned": false
   },
   {
+   "id": "3-underscores-with",
+   "library": "Salt & Ember",
+   "file": "03_Salt_&_Ember_(with_Bo_Rix).flac",
+   "owned": false
+  },
+  {
    "id": "3-scene-exact",
    "library": "Salt & Ember",
    "file": "03-velvet_harbor-salt_&_ember.flac",
@@ -18520,9 +19114,9 @@
    "owned": true
   },
   {
-   "id": "3-scene-with",
+   "id": "3-scene-with-artist",
    "library": "Salt & Ember",
-   "file": "03-velvet_harbor-salt_&_ember_(with_bo_rix).flac",
+   "file": "03-velvet_harbor-salt_&_ember_(with_velvet_harbor).flac",
    "owned": true
   },
   {
@@ -18658,6 +19252,12 @@
    "owned": false
   },
   {
+   "id": "3-scene-with",
+   "library": "Salt & Ember",
+   "file": "03-velvet_harbor-salt_&_ember_(with_bo_rix).flac",
+   "owned": false
+  },
+  {
    "id": "3-mp3-exact",
    "library": "Salt & Ember",
    "file": "03 - Salt & Ember.MP3",
@@ -18706,9 +19306,9 @@
    "owned": true
   },
   {
-   "id": "3-mp3-with",
+   "id": "3-mp3-with-artist",
    "library": "Salt & Ember",
-   "file": "03 - Salt & Ember (with Bo Rix).MP3",
+   "file": "03 - Salt & Ember (with Velvet Harbor).MP3",
    "owned": true
   },
   {
@@ -18844,6 +19444,12 @@
    "owned": false
   },
   {
+   "id": "3-mp3-with",
+   "library": "Salt & Ember",
+   "file": "03 - Salt & Ember (with Bo Rix).MP3",
+   "owned": false
+  },
+  {
    "id": "3-en-dash-exact",
    "library": "Salt & Ember",
    "file": "03 – Salt & Ember.flac",
@@ -18892,9 +19498,9 @@
    "owned": true
   },
   {
-   "id": "3-en-dash-with",
+   "id": "3-en-dash-with-artist",
    "library": "Salt & Ember",
-   "file": "03 – Salt & Ember (with Bo Rix).flac",
+   "file": "03 – Salt & Ember (with Velvet Harbor).flac",
    "owned": true
   },
   {
@@ -19030,6 +19636,12 @@
    "owned": false
   },
   {
+   "id": "3-en-dash-with",
+   "library": "Salt & Ember",
+   "file": "03 – Salt & Ember (with Bo Rix).flac",
+   "owned": false
+  },
+  {
    "id": "3-em-dash-exact",
    "library": "Salt & Ember",
    "file": "03 — Salt & Ember.flac",
@@ -19078,9 +19690,9 @@
    "owned": true
   },
   {
-   "id": "3-em-dash-with",
+   "id": "3-em-dash-with-artist",
    "library": "Salt & Ember",
-   "file": "03 — Salt & Ember (with Bo Rix).flac",
+   "file": "03 — Salt & Ember (with Velvet Harbor).flac",
    "owned": true
   },
   {
@@ -19216,6 +19828,12 @@
    "owned": false
   },
   {
+   "id": "3-em-dash-with",
+   "library": "Salt & Ember",
+   "file": "03 — Salt & Ember (with Bo Rix).flac",
+   "owned": false
+  },
+  {
    "id": "3-en-dash-artist-exact",
    "library": "Salt & Ember",
    "file": "03 – Velvet Harbor – Salt & Ember.flac",
@@ -19264,9 +19882,9 @@
    "owned": true
   },
   {
-   "id": "3-en-dash-artist-with",
+   "id": "3-en-dash-artist-with-artist",
    "library": "Salt & Ember",
-   "file": "03 – Velvet Harbor – Salt & Ember (with Bo Rix).flac",
+   "file": "03 – Velvet Harbor – Salt & Ember (with Velvet Harbor).flac",
    "owned": true
   },
   {
@@ -19402,6 +20020,12 @@
    "owned": false
   },
   {
+   "id": "3-en-dash-artist-with",
+   "library": "Salt & Ember",
+   "file": "03 – Velvet Harbor – Salt & Ember (with Bo Rix).flac",
+   "owned": false
+  },
+  {
    "id": "3-number-the-artist-exact",
    "library": "Salt & Ember",
    "file": "03 - The Velvet Harbor - Salt & Ember.flac",
@@ -19450,9 +20074,9 @@
    "owned": true
   },
   {
-   "id": "3-number-the-artist-with",
+   "id": "3-number-the-artist-with-artist",
    "library": "Salt & Ember",
-   "file": "03 - The Velvet Harbor - Salt & Ember (with Bo Rix).flac",
+   "file": "03 - The Velvet Harbor - Salt & Ember (with Velvet Harbor).flac",
    "owned": true
   },
   {
@@ -19588,6 +20212,12 @@
    "owned": false
   },
   {
+   "id": "3-number-the-artist-with",
+   "library": "Salt & Ember",
+   "file": "03 - The Velvet Harbor - Salt & Ember (with Bo Rix).flac",
+   "owned": false
+  },
+  {
    "id": "3-paren-number-exact",
    "library": "Salt & Ember",
    "file": "(03) Salt & Ember.flac",
@@ -19636,9 +20266,9 @@
    "owned": true
   },
   {
-   "id": "3-paren-number-with",
+   "id": "3-paren-number-with-artist",
    "library": "Salt & Ember",
-   "file": "(03) Salt & Ember (with Bo Rix).flac",
+   "file": "(03) Salt & Ember (with Velvet Harbor).flac",
    "owned": true
   },
   {
@@ -19774,6 +20404,12 @@
    "owned": false
   },
   {
+   "id": "3-paren-number-with",
+   "library": "Salt & Ember",
+   "file": "(03) Salt & Ember (with Bo Rix).flac",
+   "owned": false
+  },
+  {
    "id": "3-square-number-exact",
    "library": "Salt & Ember",
    "file": "[03] Salt & Ember.flac",
@@ -19822,9 +20458,9 @@
    "owned": true
   },
   {
-   "id": "3-square-number-with",
+   "id": "3-square-number-with-artist",
    "library": "Salt & Ember",
-   "file": "[03] Salt & Ember (with Bo Rix).flac",
+   "file": "[03] Salt & Ember (with Velvet Harbor).flac",
    "owned": true
   },
   {
@@ -19960,6 +20596,12 @@
    "owned": false
   },
   {
+   "id": "3-square-number-with",
+   "library": "Salt & Ember",
+   "file": "[03] Salt & Ember (with Bo Rix).flac",
+   "owned": false
+  },
+  {
    "id": "3-square-number-dash-exact",
    "library": "Salt & Ember",
    "file": "[03] - Salt & Ember.flac",
@@ -20008,9 +20650,9 @@
    "owned": true
   },
   {
-   "id": "3-square-number-dash-with",
+   "id": "3-square-number-dash-with-artist",
    "library": "Salt & Ember",
-   "file": "[03] - Salt & Ember (with Bo Rix).flac",
+   "file": "[03] - Salt & Ember (with Velvet Harbor).flac",
    "owned": true
   },
   {
@@ -20146,6 +20788,12 @@
    "owned": false
   },
   {
+   "id": "3-square-number-dash-with",
+   "library": "Salt & Ember",
+   "file": "[03] - Salt & Ember (with Bo Rix).flac",
+   "owned": false
+  },
+  {
    "id": "3-title-artist-exact",
    "library": "Salt & Ember",
    "file": "03 Salt & Ember - Velvet Harbor.flac",
@@ -20194,9 +20842,9 @@
    "owned": true
   },
   {
-   "id": "3-title-artist-with",
+   "id": "3-title-artist-with-artist",
    "library": "Salt & Ember",
-   "file": "03 Salt & Ember (with Bo Rix) - Velvet Harbor.flac",
+   "file": "03 Salt & Ember (with Velvet Harbor) - Velvet Harbor.flac",
    "owned": true
   },
   {
@@ -20332,6 +20980,12 @@
    "owned": false
   },
   {
+   "id": "3-title-artist-with",
+   "library": "Salt & Ember",
+   "file": "03 Salt & Ember (with Bo Rix) - Velvet Harbor.flac",
+   "owned": false
+  },
+  {
    "id": "3-number-title-artist-exact",
    "library": "Salt & Ember",
    "file": "03 - Salt & Ember - Velvet Harbor.flac",
@@ -20380,9 +21034,9 @@
    "owned": true
   },
   {
-   "id": "3-number-title-artist-with",
+   "id": "3-number-title-artist-with-artist",
    "library": "Salt & Ember",
-   "file": "03 - Salt & Ember (with Bo Rix) - Velvet Harbor.flac",
+   "file": "03 - Salt & Ember (with Velvet Harbor) - Velvet Harbor.flac",
    "owned": true
   },
   {
@@ -20518,6 +21172,12 @@
    "owned": false
   },
   {
+   "id": "3-number-title-artist-with",
+   "library": "Salt & Ember",
+   "file": "03 - Salt & Ember (with Bo Rix) - Velvet Harbor.flac",
+   "owned": false
+  },
+  {
    "id": "3-number-guest-exact",
    "library": "Salt & Ember",
    "file": "03 - Mira Okonkwo - Salt & Ember.flac",
@@ -20566,9 +21226,9 @@
    "owned": true
   },
   {
-   "id": "3-number-guest-with",
+   "id": "3-number-guest-with-artist",
    "library": "Salt & Ember",
-   "file": "03 - Mira Okonkwo - Salt & Ember (with Bo Rix).flac",
+   "file": "03 - Mira Okonkwo - Salt & Ember (with Velvet Harbor).flac",
    "owned": true
   },
   {
@@ -20704,6 +21364,12 @@
    "owned": false
   },
   {
+   "id": "3-number-guest-with",
+   "library": "Salt & Ember",
+   "file": "03 - Mira Okonkwo - Salt & Ember (with Bo Rix).flac",
+   "owned": false
+  },
+  {
    "id": "3-number-va-exact",
    "library": "Salt & Ember",
    "file": "03 - VA - Salt & Ember.flac",
@@ -20752,9 +21418,9 @@
    "owned": true
   },
   {
-   "id": "3-number-va-with",
+   "id": "3-number-va-with-artist",
    "library": "Salt & Ember",
-   "file": "03 - VA - Salt & Ember (with Bo Rix).flac",
+   "file": "03 - VA - Salt & Ember (with Velvet Harbor).flac",
    "owned": true
   },
   {
@@ -20890,6 +21556,12 @@
    "owned": false
   },
   {
+   "id": "3-number-va-with",
+   "library": "Salt & Ember",
+   "file": "03 - VA - Salt & Ember (with Bo Rix).flac",
+   "owned": false
+  },
+  {
    "id": "3-library-labelled",
    "library": "Salt & Ember (Remastered)",
    "file": "01 Salt & Ember.flac",
@@ -20956,9 +21628,9 @@
    "owned": true
   },
   {
-   "id": "4-plain-with",
+   "id": "4-plain-with-artist",
    "library": "Hullo, Kestrel!",
-   "file": "Hullo, Kestrel! (with Bo Rix).flac",
+   "file": "Hullo, Kestrel! (with Velvet Harbor).flac",
    "owned": true
   },
   {
@@ -21094,6 +21766,12 @@
    "owned": false
   },
   {
+   "id": "4-plain-with",
+   "library": "Hullo, Kestrel!",
+   "file": "Hullo, Kestrel! (with Bo Rix).flac",
+   "owned": false
+  },
+  {
    "id": "4-numbered-exact",
    "library": "Hullo, Kestrel!",
    "file": "03 - Hullo, Kestrel!.flac",
@@ -21142,9 +21820,9 @@
    "owned": true
   },
   {
-   "id": "4-numbered-with",
+   "id": "4-numbered-with-artist",
    "library": "Hullo, Kestrel!",
-   "file": "03 - Hullo, Kestrel! (with Bo Rix).flac",
+   "file": "03 - Hullo, Kestrel! (with Velvet Harbor).flac",
    "owned": true
   },
   {
@@ -21280,6 +21958,12 @@
    "owned": false
   },
   {
+   "id": "4-numbered-with",
+   "library": "Hullo, Kestrel!",
+   "file": "03 - Hullo, Kestrel! (with Bo Rix).flac",
+   "owned": false
+  },
+  {
    "id": "4-dotted-exact",
    "library": "Hullo, Kestrel!",
    "file": "03. Hullo, Kestrel!.flac",
@@ -21328,9 +22012,9 @@
    "owned": true
   },
   {
-   "id": "4-dotted-with",
+   "id": "4-dotted-with-artist",
    "library": "Hullo, Kestrel!",
-   "file": "03. Hullo, Kestrel! (with Bo Rix).flac",
+   "file": "03. Hullo, Kestrel! (with Velvet Harbor).flac",
    "owned": true
   },
   {
@@ -21466,6 +22150,12 @@
    "owned": false
   },
   {
+   "id": "4-dotted-with",
+   "library": "Hullo, Kestrel!",
+   "file": "03. Hullo, Kestrel! (with Bo Rix).flac",
+   "owned": false
+  },
+  {
    "id": "4-spaced-exact",
    "library": "Hullo, Kestrel!",
    "file": "03 Hullo, Kestrel!.flac",
@@ -21514,9 +22204,9 @@
    "owned": true
   },
   {
-   "id": "4-spaced-with",
+   "id": "4-spaced-with-artist",
    "library": "Hullo, Kestrel!",
-   "file": "03 Hullo, Kestrel! (with Bo Rix).flac",
+   "file": "03 Hullo, Kestrel! (with Velvet Harbor).flac",
    "owned": true
   },
   {
@@ -21652,6 +22342,12 @@
    "owned": false
   },
   {
+   "id": "4-spaced-with",
+   "library": "Hullo, Kestrel!",
+   "file": "03 Hullo, Kestrel! (with Bo Rix).flac",
+   "owned": false
+  },
+  {
    "id": "4-one-digit-exact",
    "library": "Hullo, Kestrel!",
    "file": "3 - Hullo, Kestrel!.flac",
@@ -21700,9 +22396,9 @@
    "owned": true
   },
   {
-   "id": "4-one-digit-with",
+   "id": "4-one-digit-with-artist",
    "library": "Hullo, Kestrel!",
-   "file": "3 - Hullo, Kestrel! (with Bo Rix).flac",
+   "file": "3 - Hullo, Kestrel! (with Velvet Harbor).flac",
    "owned": true
   },
   {
@@ -21838,6 +22534,12 @@
    "owned": false
   },
   {
+   "id": "4-one-digit-with",
+   "library": "Hullo, Kestrel!",
+   "file": "3 - Hullo, Kestrel! (with Bo Rix).flac",
+   "owned": false
+  },
+  {
    "id": "4-disc-exact",
    "library": "Hullo, Kestrel!",
    "file": "2-03 Hullo, Kestrel!.flac",
@@ -21886,9 +22588,9 @@
    "owned": true
   },
   {
-   "id": "4-disc-with",
+   "id": "4-disc-with-artist",
    "library": "Hullo, Kestrel!",
-   "file": "2-03 Hullo, Kestrel! (with Bo Rix).flac",
+   "file": "2-03 Hullo, Kestrel! (with Velvet Harbor).flac",
    "owned": true
   },
   {
@@ -22024,6 +22726,12 @@
    "owned": false
   },
   {
+   "id": "4-disc-with",
+   "library": "Hullo, Kestrel!",
+   "file": "2-03 Hullo, Kestrel! (with Bo Rix).flac",
+   "owned": false
+  },
+  {
    "id": "4-disc-dot-exact",
    "library": "Hullo, Kestrel!",
    "file": "2.03 Hullo, Kestrel!.flac",
@@ -22072,9 +22780,9 @@
    "owned": true
   },
   {
-   "id": "4-disc-dot-with",
+   "id": "4-disc-dot-with-artist",
    "library": "Hullo, Kestrel!",
-   "file": "2.03 Hullo, Kestrel! (with Bo Rix).flac",
+   "file": "2.03 Hullo, Kestrel! (with Velvet Harbor).flac",
    "owned": true
   },
   {
@@ -22210,6 +22918,12 @@
    "owned": false
   },
   {
+   "id": "4-disc-dot-with",
+   "library": "Hullo, Kestrel!",
+   "file": "2.03 Hullo, Kestrel! (with Bo Rix).flac",
+   "owned": false
+  },
+  {
    "id": "4-vinyl-exact",
    "library": "Hullo, Kestrel!",
    "file": "A3 Hullo, Kestrel!.flac",
@@ -22258,9 +22972,9 @@
    "owned": true
   },
   {
-   "id": "4-vinyl-with",
+   "id": "4-vinyl-with-artist",
    "library": "Hullo, Kestrel!",
-   "file": "A3 Hullo, Kestrel! (with Bo Rix).flac",
+   "file": "A3 Hullo, Kestrel! (with Velvet Harbor).flac",
    "owned": true
   },
   {
@@ -22396,6 +23110,12 @@
    "owned": false
   },
   {
+   "id": "4-vinyl-with",
+   "library": "Hullo, Kestrel!",
+   "file": "A3 Hullo, Kestrel! (with Bo Rix).flac",
+   "owned": false
+  },
+  {
    "id": "4-full-name-exact",
    "library": "Hullo, Kestrel!",
    "file": "Velvet Harbor - Glass Hours - 03 - Hullo, Kestrel!.flac",
@@ -22444,9 +23164,9 @@
    "owned": true
   },
   {
-   "id": "4-full-name-with",
+   "id": "4-full-name-with-artist",
    "library": "Hullo, Kestrel!",
-   "file": "Velvet Harbor - Glass Hours - 03 - Hullo, Kestrel! (with Bo Rix).flac",
+   "file": "Velvet Harbor - Glass Hours - 03 - Hullo, Kestrel! (with Velvet Harbor).flac",
    "owned": true
   },
   {
@@ -22582,6 +23302,12 @@
    "owned": false
   },
   {
+   "id": "4-full-name-with",
+   "library": "Hullo, Kestrel!",
+   "file": "Velvet Harbor - Glass Hours - 03 - Hullo, Kestrel! (with Bo Rix).flac",
+   "owned": false
+  },
+  {
    "id": "4-artist-number-exact",
    "library": "Hullo, Kestrel!",
    "file": "Velvet Harbor - 03 - Hullo, Kestrel!.flac",
@@ -22630,9 +23356,9 @@
    "owned": true
   },
   {
-   "id": "4-artist-number-with",
+   "id": "4-artist-number-with-artist",
    "library": "Hullo, Kestrel!",
-   "file": "Velvet Harbor - 03 - Hullo, Kestrel! (with Bo Rix).flac",
+   "file": "Velvet Harbor - 03 - Hullo, Kestrel! (with Velvet Harbor).flac",
    "owned": true
   },
   {
@@ -22768,6 +23494,12 @@
    "owned": false
   },
   {
+   "id": "4-artist-number-with",
+   "library": "Hullo, Kestrel!",
+   "file": "Velvet Harbor - 03 - Hullo, Kestrel! (with Bo Rix).flac",
+   "owned": false
+  },
+  {
    "id": "4-number-artist-exact",
    "library": "Hullo, Kestrel!",
    "file": "03 - Velvet Harbor - Hullo, Kestrel!.flac",
@@ -22816,9 +23548,9 @@
    "owned": true
   },
   {
-   "id": "4-number-artist-with",
+   "id": "4-number-artist-with-artist",
    "library": "Hullo, Kestrel!",
-   "file": "03 - Velvet Harbor - Hullo, Kestrel! (with Bo Rix).flac",
+   "file": "03 - Velvet Harbor - Hullo, Kestrel! (with Velvet Harbor).flac",
    "owned": true
   },
   {
@@ -22954,6 +23686,12 @@
    "owned": false
   },
   {
+   "id": "4-number-artist-with",
+   "library": "Hullo, Kestrel!",
+   "file": "03 - Velvet Harbor - Hullo, Kestrel! (with Bo Rix).flac",
+   "owned": false
+  },
+  {
    "id": "4-number-album-exact",
    "library": "Hullo, Kestrel!",
    "file": "03 - Glass Hours - Hullo, Kestrel!.flac",
@@ -23002,9 +23740,9 @@
    "owned": true
   },
   {
-   "id": "4-number-album-with",
+   "id": "4-number-album-with-artist",
    "library": "Hullo, Kestrel!",
-   "file": "03 - Glass Hours - Hullo, Kestrel! (with Bo Rix).flac",
+   "file": "03 - Glass Hours - Hullo, Kestrel! (with Velvet Harbor).flac",
    "owned": true
   },
   {
@@ -23140,6 +23878,12 @@
    "owned": false
   },
   {
+   "id": "4-number-album-with",
+   "library": "Hullo, Kestrel!",
+   "file": "03 - Glass Hours - Hullo, Kestrel! (with Bo Rix).flac",
+   "owned": false
+  },
+  {
    "id": "4-number-artist-album-exact",
    "library": "Hullo, Kestrel!",
    "file": "03 - Velvet Harbor - Glass Hours - Hullo, Kestrel!.flac",
@@ -23188,9 +23932,9 @@
    "owned": true
   },
   {
-   "id": "4-number-artist-album-with",
+   "id": "4-number-artist-album-with-artist",
    "library": "Hullo, Kestrel!",
-   "file": "03 - Velvet Harbor - Glass Hours - Hullo, Kestrel! (with Bo Rix).flac",
+   "file": "03 - Velvet Harbor - Glass Hours - Hullo, Kestrel! (with Velvet Harbor).flac",
    "owned": true
   },
   {
@@ -23326,6 +24070,12 @@
    "owned": false
   },
   {
+   "id": "4-number-artist-album-with",
+   "library": "Hullo, Kestrel!",
+   "file": "03 - Velvet Harbor - Glass Hours - Hullo, Kestrel! (with Bo Rix).flac",
+   "owned": false
+  },
+  {
    "id": "4-artist-title-exact",
    "library": "Hullo, Kestrel!",
    "file": "Velvet Harbor - Hullo, Kestrel!.flac",
@@ -23374,9 +24124,9 @@
    "owned": true
   },
   {
-   "id": "4-artist-title-with",
+   "id": "4-artist-title-with-artist",
    "library": "Hullo, Kestrel!",
-   "file": "Velvet Harbor - Hullo, Kestrel! (with Bo Rix).flac",
+   "file": "Velvet Harbor - Hullo, Kestrel! (with Velvet Harbor).flac",
    "owned": true
   },
   {
@@ -23512,6 +24262,12 @@
    "owned": false
   },
   {
+   "id": "4-artist-title-with",
+   "library": "Hullo, Kestrel!",
+   "file": "Velvet Harbor - Hullo, Kestrel! (with Bo Rix).flac",
+   "owned": false
+  },
+  {
    "id": "4-underscores-exact",
    "library": "Hullo, Kestrel!",
    "file": "03_Hullo,_Kestrel!.flac",
@@ -23560,9 +24316,9 @@
    "owned": true
   },
   {
-   "id": "4-underscores-with",
+   "id": "4-underscores-with-artist",
    "library": "Hullo, Kestrel!",
-   "file": "03_Hullo,_Kestrel!_(with_Bo_Rix).flac",
+   "file": "03_Hullo,_Kestrel!_(with_Velvet_Harbor).flac",
    "owned": true
   },
   {
@@ -23698,6 +24454,12 @@
    "owned": false
   },
   {
+   "id": "4-underscores-with",
+   "library": "Hullo, Kestrel!",
+   "file": "03_Hullo,_Kestrel!_(with_Bo_Rix).flac",
+   "owned": false
+  },
+  {
    "id": "4-scene-exact",
    "library": "Hullo, Kestrel!",
    "file": "03-velvet_harbor-hullo,_kestrel!.flac",
@@ -23746,9 +24508,9 @@
    "owned": true
   },
   {
-   "id": "4-scene-with",
+   "id": "4-scene-with-artist",
    "library": "Hullo, Kestrel!",
-   "file": "03-velvet_harbor-hullo,_kestrel!_(with_bo_rix).flac",
+   "file": "03-velvet_harbor-hullo,_kestrel!_(with_velvet_harbor).flac",
    "owned": true
   },
   {
@@ -23884,6 +24646,12 @@
    "owned": false
   },
   {
+   "id": "4-scene-with",
+   "library": "Hullo, Kestrel!",
+   "file": "03-velvet_harbor-hullo,_kestrel!_(with_bo_rix).flac",
+   "owned": false
+  },
+  {
    "id": "4-mp3-exact",
    "library": "Hullo, Kestrel!",
    "file": "03 - Hullo, Kestrel!.MP3",
@@ -23932,9 +24700,9 @@
    "owned": true
   },
   {
-   "id": "4-mp3-with",
+   "id": "4-mp3-with-artist",
    "library": "Hullo, Kestrel!",
-   "file": "03 - Hullo, Kestrel! (with Bo Rix).MP3",
+   "file": "03 - Hullo, Kestrel! (with Velvet Harbor).MP3",
    "owned": true
   },
   {
@@ -24070,6 +24838,12 @@
    "owned": false
   },
   {
+   "id": "4-mp3-with",
+   "library": "Hullo, Kestrel!",
+   "file": "03 - Hullo, Kestrel! (with Bo Rix).MP3",
+   "owned": false
+  },
+  {
    "id": "4-en-dash-exact",
    "library": "Hullo, Kestrel!",
    "file": "03 – Hullo, Kestrel!.flac",
@@ -24118,9 +24892,9 @@
    "owned": true
   },
   {
-   "id": "4-en-dash-with",
+   "id": "4-en-dash-with-artist",
    "library": "Hullo, Kestrel!",
-   "file": "03 – Hullo, Kestrel! (with Bo Rix).flac",
+   "file": "03 – Hullo, Kestrel! (with Velvet Harbor).flac",
    "owned": true
   },
   {
@@ -24256,6 +25030,12 @@
    "owned": false
   },
   {
+   "id": "4-en-dash-with",
+   "library": "Hullo, Kestrel!",
+   "file": "03 – Hullo, Kestrel! (with Bo Rix).flac",
+   "owned": false
+  },
+  {
    "id": "4-em-dash-exact",
    "library": "Hullo, Kestrel!",
    "file": "03 — Hullo, Kestrel!.flac",
@@ -24304,9 +25084,9 @@
    "owned": true
   },
   {
-   "id": "4-em-dash-with",
+   "id": "4-em-dash-with-artist",
    "library": "Hullo, Kestrel!",
-   "file": "03 — Hullo, Kestrel! (with Bo Rix).flac",
+   "file": "03 — Hullo, Kestrel! (with Velvet Harbor).flac",
    "owned": true
   },
   {
@@ -24442,6 +25222,12 @@
    "owned": false
   },
   {
+   "id": "4-em-dash-with",
+   "library": "Hullo, Kestrel!",
+   "file": "03 — Hullo, Kestrel! (with Bo Rix).flac",
+   "owned": false
+  },
+  {
    "id": "4-en-dash-artist-exact",
    "library": "Hullo, Kestrel!",
    "file": "03 – Velvet Harbor – Hullo, Kestrel!.flac",
@@ -24490,9 +25276,9 @@
    "owned": true
   },
   {
-   "id": "4-en-dash-artist-with",
+   "id": "4-en-dash-artist-with-artist",
    "library": "Hullo, Kestrel!",
-   "file": "03 – Velvet Harbor – Hullo, Kestrel! (with Bo Rix).flac",
+   "file": "03 – Velvet Harbor – Hullo, Kestrel! (with Velvet Harbor).flac",
    "owned": true
   },
   {
@@ -24628,6 +25414,12 @@
    "owned": false
   },
   {
+   "id": "4-en-dash-artist-with",
+   "library": "Hullo, Kestrel!",
+   "file": "03 – Velvet Harbor – Hullo, Kestrel! (with Bo Rix).flac",
+   "owned": false
+  },
+  {
    "id": "4-number-the-artist-exact",
    "library": "Hullo, Kestrel!",
    "file": "03 - The Velvet Harbor - Hullo, Kestrel!.flac",
@@ -24676,9 +25468,9 @@
    "owned": true
   },
   {
-   "id": "4-number-the-artist-with",
+   "id": "4-number-the-artist-with-artist",
    "library": "Hullo, Kestrel!",
-   "file": "03 - The Velvet Harbor - Hullo, Kestrel! (with Bo Rix).flac",
+   "file": "03 - The Velvet Harbor - Hullo, Kestrel! (with Velvet Harbor).flac",
    "owned": true
   },
   {
@@ -24814,6 +25606,12 @@
    "owned": false
   },
   {
+   "id": "4-number-the-artist-with",
+   "library": "Hullo, Kestrel!",
+   "file": "03 - The Velvet Harbor - Hullo, Kestrel! (with Bo Rix).flac",
+   "owned": false
+  },
+  {
    "id": "4-paren-number-exact",
    "library": "Hullo, Kestrel!",
    "file": "(03) Hullo, Kestrel!.flac",
@@ -24862,9 +25660,9 @@
    "owned": true
   },
   {
-   "id": "4-paren-number-with",
+   "id": "4-paren-number-with-artist",
    "library": "Hullo, Kestrel!",
-   "file": "(03) Hullo, Kestrel! (with Bo Rix).flac",
+   "file": "(03) Hullo, Kestrel! (with Velvet Harbor).flac",
    "owned": true
   },
   {
@@ -25000,6 +25798,12 @@
    "owned": false
   },
   {
+   "id": "4-paren-number-with",
+   "library": "Hullo, Kestrel!",
+   "file": "(03) Hullo, Kestrel! (with Bo Rix).flac",
+   "owned": false
+  },
+  {
    "id": "4-square-number-exact",
    "library": "Hullo, Kestrel!",
    "file": "[03] Hullo, Kestrel!.flac",
@@ -25048,9 +25852,9 @@
    "owned": true
   },
   {
-   "id": "4-square-number-with",
+   "id": "4-square-number-with-artist",
    "library": "Hullo, Kestrel!",
-   "file": "[03] Hullo, Kestrel! (with Bo Rix).flac",
+   "file": "[03] Hullo, Kestrel! (with Velvet Harbor).flac",
    "owned": true
   },
   {
@@ -25186,6 +25990,12 @@
    "owned": false
   },
   {
+   "id": "4-square-number-with",
+   "library": "Hullo, Kestrel!",
+   "file": "[03] Hullo, Kestrel! (with Bo Rix).flac",
+   "owned": false
+  },
+  {
    "id": "4-square-number-dash-exact",
    "library": "Hullo, Kestrel!",
    "file": "[03] - Hullo, Kestrel!.flac",
@@ -25234,9 +26044,9 @@
    "owned": true
   },
   {
-   "id": "4-square-number-dash-with",
+   "id": "4-square-number-dash-with-artist",
    "library": "Hullo, Kestrel!",
-   "file": "[03] - Hullo, Kestrel! (with Bo Rix).flac",
+   "file": "[03] - Hullo, Kestrel! (with Velvet Harbor).flac",
    "owned": true
   },
   {
@@ -25372,6 +26182,12 @@
    "owned": false
   },
   {
+   "id": "4-square-number-dash-with",
+   "library": "Hullo, Kestrel!",
+   "file": "[03] - Hullo, Kestrel! (with Bo Rix).flac",
+   "owned": false
+  },
+  {
    "id": "4-title-artist-exact",
    "library": "Hullo, Kestrel!",
    "file": "03 Hullo, Kestrel! - Velvet Harbor.flac",
@@ -25420,9 +26236,9 @@
    "owned": true
   },
   {
-   "id": "4-title-artist-with",
+   "id": "4-title-artist-with-artist",
    "library": "Hullo, Kestrel!",
-   "file": "03 Hullo, Kestrel! (with Bo Rix) - Velvet Harbor.flac",
+   "file": "03 Hullo, Kestrel! (with Velvet Harbor) - Velvet Harbor.flac",
    "owned": true
   },
   {
@@ -25558,6 +26374,12 @@
    "owned": false
   },
   {
+   "id": "4-title-artist-with",
+   "library": "Hullo, Kestrel!",
+   "file": "03 Hullo, Kestrel! (with Bo Rix) - Velvet Harbor.flac",
+   "owned": false
+  },
+  {
    "id": "4-number-title-artist-exact",
    "library": "Hullo, Kestrel!",
    "file": "03 - Hullo, Kestrel! - Velvet Harbor.flac",
@@ -25606,9 +26428,9 @@
    "owned": true
   },
   {
-   "id": "4-number-title-artist-with",
+   "id": "4-number-title-artist-with-artist",
    "library": "Hullo, Kestrel!",
-   "file": "03 - Hullo, Kestrel! (with Bo Rix) - Velvet Harbor.flac",
+   "file": "03 - Hullo, Kestrel! (with Velvet Harbor) - Velvet Harbor.flac",
    "owned": true
   },
   {
@@ -25744,6 +26566,12 @@
    "owned": false
   },
   {
+   "id": "4-number-title-artist-with",
+   "library": "Hullo, Kestrel!",
+   "file": "03 - Hullo, Kestrel! (with Bo Rix) - Velvet Harbor.flac",
+   "owned": false
+  },
+  {
    "id": "4-number-guest-exact",
    "library": "Hullo, Kestrel!",
    "file": "03 - Mira Okonkwo - Hullo, Kestrel!.flac",
@@ -25792,9 +26620,9 @@
    "owned": true
   },
   {
-   "id": "4-number-guest-with",
+   "id": "4-number-guest-with-artist",
    "library": "Hullo, Kestrel!",
-   "file": "03 - Mira Okonkwo - Hullo, Kestrel! (with Bo Rix).flac",
+   "file": "03 - Mira Okonkwo - Hullo, Kestrel! (with Velvet Harbor).flac",
    "owned": true
   },
   {
@@ -25930,6 +26758,12 @@
    "owned": false
   },
   {
+   "id": "4-number-guest-with",
+   "library": "Hullo, Kestrel!",
+   "file": "03 - Mira Okonkwo - Hullo, Kestrel! (with Bo Rix).flac",
+   "owned": false
+  },
+  {
    "id": "4-number-va-exact",
    "library": "Hullo, Kestrel!",
    "file": "03 - VA - Hullo, Kestrel!.flac",
@@ -25978,9 +26812,9 @@
    "owned": true
   },
   {
-   "id": "4-number-va-with",
+   "id": "4-number-va-with-artist",
    "library": "Hullo, Kestrel!",
-   "file": "03 - VA - Hullo, Kestrel! (with Bo Rix).flac",
+   "file": "03 - VA - Hullo, Kestrel! (with Velvet Harbor).flac",
    "owned": true
   },
   {
@@ -26116,6 +26950,12 @@
    "owned": false
   },
   {
+   "id": "4-number-va-with",
+   "library": "Hullo, Kestrel!",
+   "file": "03 - VA - Hullo, Kestrel! (with Bo Rix).flac",
+   "owned": false
+  },
+  {
    "id": "4-library-labelled",
    "library": "Hullo, Kestrel! (Remastered)",
    "file": "01 Hullo, Kestrel!.flac",
@@ -26182,9 +27022,9 @@
    "owned": true
   },
   {
-   "id": "5-plain-with",
+   "id": "5-plain-with-artist",
    "library": "Don't Fold Now",
-   "file": "Don't Fold Now (with Bo Rix).flac",
+   "file": "Don't Fold Now (with Velvet Harbor).flac",
    "owned": true
   },
   {
@@ -26320,6 +27160,12 @@
    "owned": false
   },
   {
+   "id": "5-plain-with",
+   "library": "Don't Fold Now",
+   "file": "Don't Fold Now (with Bo Rix).flac",
+   "owned": false
+  },
+  {
    "id": "5-numbered-exact",
    "library": "Don't Fold Now",
    "file": "03 - Don't Fold Now.flac",
@@ -26368,9 +27214,9 @@
    "owned": true
   },
   {
-   "id": "5-numbered-with",
+   "id": "5-numbered-with-artist",
    "library": "Don't Fold Now",
-   "file": "03 - Don't Fold Now (with Bo Rix).flac",
+   "file": "03 - Don't Fold Now (with Velvet Harbor).flac",
    "owned": true
   },
   {
@@ -26506,6 +27352,12 @@
    "owned": false
   },
   {
+   "id": "5-numbered-with",
+   "library": "Don't Fold Now",
+   "file": "03 - Don't Fold Now (with Bo Rix).flac",
+   "owned": false
+  },
+  {
    "id": "5-dotted-exact",
    "library": "Don't Fold Now",
    "file": "03. Don't Fold Now.flac",
@@ -26554,9 +27406,9 @@
    "owned": true
   },
   {
-   "id": "5-dotted-with",
+   "id": "5-dotted-with-artist",
    "library": "Don't Fold Now",
-   "file": "03. Don't Fold Now (with Bo Rix).flac",
+   "file": "03. Don't Fold Now (with Velvet Harbor).flac",
    "owned": true
   },
   {
@@ -26692,6 +27544,12 @@
    "owned": false
   },
   {
+   "id": "5-dotted-with",
+   "library": "Don't Fold Now",
+   "file": "03. Don't Fold Now (with Bo Rix).flac",
+   "owned": false
+  },
+  {
    "id": "5-spaced-exact",
    "library": "Don't Fold Now",
    "file": "03 Don't Fold Now.flac",
@@ -26740,9 +27598,9 @@
    "owned": true
   },
   {
-   "id": "5-spaced-with",
+   "id": "5-spaced-with-artist",
    "library": "Don't Fold Now",
-   "file": "03 Don't Fold Now (with Bo Rix).flac",
+   "file": "03 Don't Fold Now (with Velvet Harbor).flac",
    "owned": true
   },
   {
@@ -26878,6 +27736,12 @@
    "owned": false
   },
   {
+   "id": "5-spaced-with",
+   "library": "Don't Fold Now",
+   "file": "03 Don't Fold Now (with Bo Rix).flac",
+   "owned": false
+  },
+  {
    "id": "5-one-digit-exact",
    "library": "Don't Fold Now",
    "file": "3 - Don't Fold Now.flac",
@@ -26926,9 +27790,9 @@
    "owned": true
   },
   {
-   "id": "5-one-digit-with",
+   "id": "5-one-digit-with-artist",
    "library": "Don't Fold Now",
-   "file": "3 - Don't Fold Now (with Bo Rix).flac",
+   "file": "3 - Don't Fold Now (with Velvet Harbor).flac",
    "owned": true
   },
   {
@@ -27064,6 +27928,12 @@
    "owned": false
   },
   {
+   "id": "5-one-digit-with",
+   "library": "Don't Fold Now",
+   "file": "3 - Don't Fold Now (with Bo Rix).flac",
+   "owned": false
+  },
+  {
    "id": "5-disc-exact",
    "library": "Don't Fold Now",
    "file": "2-03 Don't Fold Now.flac",
@@ -27112,9 +27982,9 @@
    "owned": true
   },
   {
-   "id": "5-disc-with",
+   "id": "5-disc-with-artist",
    "library": "Don't Fold Now",
-   "file": "2-03 Don't Fold Now (with Bo Rix).flac",
+   "file": "2-03 Don't Fold Now (with Velvet Harbor).flac",
    "owned": true
   },
   {
@@ -27250,6 +28120,12 @@
    "owned": false
   },
   {
+   "id": "5-disc-with",
+   "library": "Don't Fold Now",
+   "file": "2-03 Don't Fold Now (with Bo Rix).flac",
+   "owned": false
+  },
+  {
    "id": "5-disc-dot-exact",
    "library": "Don't Fold Now",
    "file": "2.03 Don't Fold Now.flac",
@@ -27298,9 +28174,9 @@
    "owned": true
   },
   {
-   "id": "5-disc-dot-with",
+   "id": "5-disc-dot-with-artist",
    "library": "Don't Fold Now",
-   "file": "2.03 Don't Fold Now (with Bo Rix).flac",
+   "file": "2.03 Don't Fold Now (with Velvet Harbor).flac",
    "owned": true
   },
   {
@@ -27436,6 +28312,12 @@
    "owned": false
   },
   {
+   "id": "5-disc-dot-with",
+   "library": "Don't Fold Now",
+   "file": "2.03 Don't Fold Now (with Bo Rix).flac",
+   "owned": false
+  },
+  {
    "id": "5-vinyl-exact",
    "library": "Don't Fold Now",
    "file": "A3 Don't Fold Now.flac",
@@ -27484,9 +28366,9 @@
    "owned": true
   },
   {
-   "id": "5-vinyl-with",
+   "id": "5-vinyl-with-artist",
    "library": "Don't Fold Now",
-   "file": "A3 Don't Fold Now (with Bo Rix).flac",
+   "file": "A3 Don't Fold Now (with Velvet Harbor).flac",
    "owned": true
   },
   {
@@ -27622,6 +28504,12 @@
    "owned": false
   },
   {
+   "id": "5-vinyl-with",
+   "library": "Don't Fold Now",
+   "file": "A3 Don't Fold Now (with Bo Rix).flac",
+   "owned": false
+  },
+  {
    "id": "5-full-name-exact",
    "library": "Don't Fold Now",
    "file": "Velvet Harbor - Glass Hours - 03 - Don't Fold Now.flac",
@@ -27670,9 +28558,9 @@
    "owned": true
   },
   {
-   "id": "5-full-name-with",
+   "id": "5-full-name-with-artist",
    "library": "Don't Fold Now",
-   "file": "Velvet Harbor - Glass Hours - 03 - Don't Fold Now (with Bo Rix).flac",
+   "file": "Velvet Harbor - Glass Hours - 03 - Don't Fold Now (with Velvet Harbor).flac",
    "owned": true
   },
   {
@@ -27808,6 +28696,12 @@
    "owned": false
   },
   {
+   "id": "5-full-name-with",
+   "library": "Don't Fold Now",
+   "file": "Velvet Harbor - Glass Hours - 03 - Don't Fold Now (with Bo Rix).flac",
+   "owned": false
+  },
+  {
    "id": "5-artist-number-exact",
    "library": "Don't Fold Now",
    "file": "Velvet Harbor - 03 - Don't Fold Now.flac",
@@ -27856,9 +28750,9 @@
    "owned": true
   },
   {
-   "id": "5-artist-number-with",
+   "id": "5-artist-number-with-artist",
    "library": "Don't Fold Now",
-   "file": "Velvet Harbor - 03 - Don't Fold Now (with Bo Rix).flac",
+   "file": "Velvet Harbor - 03 - Don't Fold Now (with Velvet Harbor).flac",
    "owned": true
   },
   {
@@ -27994,6 +28888,12 @@
    "owned": false
   },
   {
+   "id": "5-artist-number-with",
+   "library": "Don't Fold Now",
+   "file": "Velvet Harbor - 03 - Don't Fold Now (with Bo Rix).flac",
+   "owned": false
+  },
+  {
    "id": "5-number-artist-exact",
    "library": "Don't Fold Now",
    "file": "03 - Velvet Harbor - Don't Fold Now.flac",
@@ -28042,9 +28942,9 @@
    "owned": true
   },
   {
-   "id": "5-number-artist-with",
+   "id": "5-number-artist-with-artist",
    "library": "Don't Fold Now",
-   "file": "03 - Velvet Harbor - Don't Fold Now (with Bo Rix).flac",
+   "file": "03 - Velvet Harbor - Don't Fold Now (with Velvet Harbor).flac",
    "owned": true
   },
   {
@@ -28180,6 +29080,12 @@
    "owned": false
   },
   {
+   "id": "5-number-artist-with",
+   "library": "Don't Fold Now",
+   "file": "03 - Velvet Harbor - Don't Fold Now (with Bo Rix).flac",
+   "owned": false
+  },
+  {
    "id": "5-number-album-exact",
    "library": "Don't Fold Now",
    "file": "03 - Glass Hours - Don't Fold Now.flac",
@@ -28228,9 +29134,9 @@
    "owned": true
   },
   {
-   "id": "5-number-album-with",
+   "id": "5-number-album-with-artist",
    "library": "Don't Fold Now",
-   "file": "03 - Glass Hours - Don't Fold Now (with Bo Rix).flac",
+   "file": "03 - Glass Hours - Don't Fold Now (with Velvet Harbor).flac",
    "owned": true
   },
   {
@@ -28366,6 +29272,12 @@
    "owned": false
   },
   {
+   "id": "5-number-album-with",
+   "library": "Don't Fold Now",
+   "file": "03 - Glass Hours - Don't Fold Now (with Bo Rix).flac",
+   "owned": false
+  },
+  {
    "id": "5-number-artist-album-exact",
    "library": "Don't Fold Now",
    "file": "03 - Velvet Harbor - Glass Hours - Don't Fold Now.flac",
@@ -28414,9 +29326,9 @@
    "owned": true
   },
   {
-   "id": "5-number-artist-album-with",
+   "id": "5-number-artist-album-with-artist",
    "library": "Don't Fold Now",
-   "file": "03 - Velvet Harbor - Glass Hours - Don't Fold Now (with Bo Rix).flac",
+   "file": "03 - Velvet Harbor - Glass Hours - Don't Fold Now (with Velvet Harbor).flac",
    "owned": true
   },
   {
@@ -28552,6 +29464,12 @@
    "owned": false
   },
   {
+   "id": "5-number-artist-album-with",
+   "library": "Don't Fold Now",
+   "file": "03 - Velvet Harbor - Glass Hours - Don't Fold Now (with Bo Rix).flac",
+   "owned": false
+  },
+  {
    "id": "5-artist-title-exact",
    "library": "Don't Fold Now",
    "file": "Velvet Harbor - Don't Fold Now.flac",
@@ -28600,9 +29518,9 @@
    "owned": true
   },
   {
-   "id": "5-artist-title-with",
+   "id": "5-artist-title-with-artist",
    "library": "Don't Fold Now",
-   "file": "Velvet Harbor - Don't Fold Now (with Bo Rix).flac",
+   "file": "Velvet Harbor - Don't Fold Now (with Velvet Harbor).flac",
    "owned": true
   },
   {
@@ -28738,6 +29656,12 @@
    "owned": false
   },
   {
+   "id": "5-artist-title-with",
+   "library": "Don't Fold Now",
+   "file": "Velvet Harbor - Don't Fold Now (with Bo Rix).flac",
+   "owned": false
+  },
+  {
    "id": "5-underscores-exact",
    "library": "Don't Fold Now",
    "file": "03_Don't_Fold_Now.flac",
@@ -28786,9 +29710,9 @@
    "owned": true
   },
   {
-   "id": "5-underscores-with",
+   "id": "5-underscores-with-artist",
    "library": "Don't Fold Now",
-   "file": "03_Don't_Fold_Now_(with_Bo_Rix).flac",
+   "file": "03_Don't_Fold_Now_(with_Velvet_Harbor).flac",
    "owned": true
   },
   {
@@ -28924,6 +29848,12 @@
    "owned": false
   },
   {
+   "id": "5-underscores-with",
+   "library": "Don't Fold Now",
+   "file": "03_Don't_Fold_Now_(with_Bo_Rix).flac",
+   "owned": false
+  },
+  {
    "id": "5-scene-exact",
    "library": "Don't Fold Now",
    "file": "03-velvet_harbor-don't_fold_now.flac",
@@ -28972,9 +29902,9 @@
    "owned": true
   },
   {
-   "id": "5-scene-with",
+   "id": "5-scene-with-artist",
    "library": "Don't Fold Now",
-   "file": "03-velvet_harbor-don't_fold_now_(with_bo_rix).flac",
+   "file": "03-velvet_harbor-don't_fold_now_(with_velvet_harbor).flac",
    "owned": true
   },
   {
@@ -29110,6 +30040,12 @@
    "owned": false
   },
   {
+   "id": "5-scene-with",
+   "library": "Don't Fold Now",
+   "file": "03-velvet_harbor-don't_fold_now_(with_bo_rix).flac",
+   "owned": false
+  },
+  {
    "id": "5-mp3-exact",
    "library": "Don't Fold Now",
    "file": "03 - Don't Fold Now.MP3",
@@ -29158,9 +30094,9 @@
    "owned": true
   },
   {
-   "id": "5-mp3-with",
+   "id": "5-mp3-with-artist",
    "library": "Don't Fold Now",
-   "file": "03 - Don't Fold Now (with Bo Rix).MP3",
+   "file": "03 - Don't Fold Now (with Velvet Harbor).MP3",
    "owned": true
   },
   {
@@ -29296,6 +30232,12 @@
    "owned": false
   },
   {
+   "id": "5-mp3-with",
+   "library": "Don't Fold Now",
+   "file": "03 - Don't Fold Now (with Bo Rix).MP3",
+   "owned": false
+  },
+  {
    "id": "5-en-dash-exact",
    "library": "Don't Fold Now",
    "file": "03 – Don't Fold Now.flac",
@@ -29344,9 +30286,9 @@
    "owned": true
   },
   {
-   "id": "5-en-dash-with",
+   "id": "5-en-dash-with-artist",
    "library": "Don't Fold Now",
-   "file": "03 – Don't Fold Now (with Bo Rix).flac",
+   "file": "03 – Don't Fold Now (with Velvet Harbor).flac",
    "owned": true
   },
   {
@@ -29482,6 +30424,12 @@
    "owned": false
   },
   {
+   "id": "5-en-dash-with",
+   "library": "Don't Fold Now",
+   "file": "03 – Don't Fold Now (with Bo Rix).flac",
+   "owned": false
+  },
+  {
    "id": "5-em-dash-exact",
    "library": "Don't Fold Now",
    "file": "03 — Don't Fold Now.flac",
@@ -29530,9 +30478,9 @@
    "owned": true
   },
   {
-   "id": "5-em-dash-with",
+   "id": "5-em-dash-with-artist",
    "library": "Don't Fold Now",
-   "file": "03 — Don't Fold Now (with Bo Rix).flac",
+   "file": "03 — Don't Fold Now (with Velvet Harbor).flac",
    "owned": true
   },
   {
@@ -29668,6 +30616,12 @@
    "owned": false
   },
   {
+   "id": "5-em-dash-with",
+   "library": "Don't Fold Now",
+   "file": "03 — Don't Fold Now (with Bo Rix).flac",
+   "owned": false
+  },
+  {
    "id": "5-en-dash-artist-exact",
    "library": "Don't Fold Now",
    "file": "03 – Velvet Harbor – Don't Fold Now.flac",
@@ -29716,9 +30670,9 @@
    "owned": true
   },
   {
-   "id": "5-en-dash-artist-with",
+   "id": "5-en-dash-artist-with-artist",
    "library": "Don't Fold Now",
-   "file": "03 – Velvet Harbor – Don't Fold Now (with Bo Rix).flac",
+   "file": "03 – Velvet Harbor – Don't Fold Now (with Velvet Harbor).flac",
    "owned": true
   },
   {
@@ -29854,6 +30808,12 @@
    "owned": false
   },
   {
+   "id": "5-en-dash-artist-with",
+   "library": "Don't Fold Now",
+   "file": "03 – Velvet Harbor – Don't Fold Now (with Bo Rix).flac",
+   "owned": false
+  },
+  {
    "id": "5-number-the-artist-exact",
    "library": "Don't Fold Now",
    "file": "03 - The Velvet Harbor - Don't Fold Now.flac",
@@ -29902,9 +30862,9 @@
    "owned": true
   },
   {
-   "id": "5-number-the-artist-with",
+   "id": "5-number-the-artist-with-artist",
    "library": "Don't Fold Now",
-   "file": "03 - The Velvet Harbor - Don't Fold Now (with Bo Rix).flac",
+   "file": "03 - The Velvet Harbor - Don't Fold Now (with Velvet Harbor).flac",
    "owned": true
   },
   {
@@ -30040,6 +31000,12 @@
    "owned": false
   },
   {
+   "id": "5-number-the-artist-with",
+   "library": "Don't Fold Now",
+   "file": "03 - The Velvet Harbor - Don't Fold Now (with Bo Rix).flac",
+   "owned": false
+  },
+  {
    "id": "5-paren-number-exact",
    "library": "Don't Fold Now",
    "file": "(03) Don't Fold Now.flac",
@@ -30088,9 +31054,9 @@
    "owned": true
   },
   {
-   "id": "5-paren-number-with",
+   "id": "5-paren-number-with-artist",
    "library": "Don't Fold Now",
-   "file": "(03) Don't Fold Now (with Bo Rix).flac",
+   "file": "(03) Don't Fold Now (with Velvet Harbor).flac",
    "owned": true
   },
   {
@@ -30226,6 +31192,12 @@
    "owned": false
   },
   {
+   "id": "5-paren-number-with",
+   "library": "Don't Fold Now",
+   "file": "(03) Don't Fold Now (with Bo Rix).flac",
+   "owned": false
+  },
+  {
    "id": "5-square-number-exact",
    "library": "Don't Fold Now",
    "file": "[03] Don't Fold Now.flac",
@@ -30274,9 +31246,9 @@
    "owned": true
   },
   {
-   "id": "5-square-number-with",
+   "id": "5-square-number-with-artist",
    "library": "Don't Fold Now",
-   "file": "[03] Don't Fold Now (with Bo Rix).flac",
+   "file": "[03] Don't Fold Now (with Velvet Harbor).flac",
    "owned": true
   },
   {
@@ -30412,6 +31384,12 @@
    "owned": false
   },
   {
+   "id": "5-square-number-with",
+   "library": "Don't Fold Now",
+   "file": "[03] Don't Fold Now (with Bo Rix).flac",
+   "owned": false
+  },
+  {
    "id": "5-square-number-dash-exact",
    "library": "Don't Fold Now",
    "file": "[03] - Don't Fold Now.flac",
@@ -30460,9 +31438,9 @@
    "owned": true
   },
   {
-   "id": "5-square-number-dash-with",
+   "id": "5-square-number-dash-with-artist",
    "library": "Don't Fold Now",
-   "file": "[03] - Don't Fold Now (with Bo Rix).flac",
+   "file": "[03] - Don't Fold Now (with Velvet Harbor).flac",
    "owned": true
   },
   {
@@ -30598,6 +31576,12 @@
    "owned": false
   },
   {
+   "id": "5-square-number-dash-with",
+   "library": "Don't Fold Now",
+   "file": "[03] - Don't Fold Now (with Bo Rix).flac",
+   "owned": false
+  },
+  {
    "id": "5-title-artist-exact",
    "library": "Don't Fold Now",
    "file": "03 Don't Fold Now - Velvet Harbor.flac",
@@ -30646,9 +31630,9 @@
    "owned": true
   },
   {
-   "id": "5-title-artist-with",
+   "id": "5-title-artist-with-artist",
    "library": "Don't Fold Now",
-   "file": "03 Don't Fold Now (with Bo Rix) - Velvet Harbor.flac",
+   "file": "03 Don't Fold Now (with Velvet Harbor) - Velvet Harbor.flac",
    "owned": true
   },
   {
@@ -30784,6 +31768,12 @@
    "owned": false
   },
   {
+   "id": "5-title-artist-with",
+   "library": "Don't Fold Now",
+   "file": "03 Don't Fold Now (with Bo Rix) - Velvet Harbor.flac",
+   "owned": false
+  },
+  {
    "id": "5-number-title-artist-exact",
    "library": "Don't Fold Now",
    "file": "03 - Don't Fold Now - Velvet Harbor.flac",
@@ -30832,9 +31822,9 @@
    "owned": true
   },
   {
-   "id": "5-number-title-artist-with",
+   "id": "5-number-title-artist-with-artist",
    "library": "Don't Fold Now",
-   "file": "03 - Don't Fold Now (with Bo Rix) - Velvet Harbor.flac",
+   "file": "03 - Don't Fold Now (with Velvet Harbor) - Velvet Harbor.flac",
    "owned": true
   },
   {
@@ -30970,6 +31960,12 @@
    "owned": false
   },
   {
+   "id": "5-number-title-artist-with",
+   "library": "Don't Fold Now",
+   "file": "03 - Don't Fold Now (with Bo Rix) - Velvet Harbor.flac",
+   "owned": false
+  },
+  {
    "id": "5-number-guest-exact",
    "library": "Don't Fold Now",
    "file": "03 - Mira Okonkwo - Don't Fold Now.flac",
@@ -31018,9 +32014,9 @@
    "owned": true
   },
   {
-   "id": "5-number-guest-with",
+   "id": "5-number-guest-with-artist",
    "library": "Don't Fold Now",
-   "file": "03 - Mira Okonkwo - Don't Fold Now (with Bo Rix).flac",
+   "file": "03 - Mira Okonkwo - Don't Fold Now (with Velvet Harbor).flac",
    "owned": true
   },
   {
@@ -31156,6 +32152,12 @@
    "owned": false
   },
   {
+   "id": "5-number-guest-with",
+   "library": "Don't Fold Now",
+   "file": "03 - Mira Okonkwo - Don't Fold Now (with Bo Rix).flac",
+   "owned": false
+  },
+  {
    "id": "5-number-va-exact",
    "library": "Don't Fold Now",
    "file": "03 - VA - Don't Fold Now.flac",
@@ -31204,9 +32206,9 @@
    "owned": true
   },
   {
-   "id": "5-number-va-with",
+   "id": "5-number-va-with-artist",
    "library": "Don't Fold Now",
-   "file": "03 - VA - Don't Fold Now (with Bo Rix).flac",
+   "file": "03 - VA - Don't Fold Now (with Velvet Harbor).flac",
    "owned": true
   },
   {
@@ -31342,6 +32344,12 @@
    "owned": false
   },
   {
+   "id": "5-number-va-with",
+   "library": "Don't Fold Now",
+   "file": "03 - VA - Don't Fold Now (with Bo Rix).flac",
+   "owned": false
+  },
+  {
    "id": "5-library-labelled",
    "library": "Don't Fold Now (Remastered)",
    "file": "01 Don't Fold Now.flac",
@@ -31408,9 +32416,9 @@
    "owned": true
   },
   {
-   "id": "6-plain-with",
+   "id": "6-plain-with-artist",
    "library": "Copper Weather",
-   "file": "Copper Weather (with Bo Rix).flac",
+   "file": "Copper Weather (with Velvet Harbor).flac",
    "owned": true
   },
   {
@@ -31546,6 +32554,12 @@
    "owned": false
   },
   {
+   "id": "6-plain-with",
+   "library": "Copper Weather",
+   "file": "Copper Weather (with Bo Rix).flac",
+   "owned": false
+  },
+  {
    "id": "6-numbered-exact",
    "library": "Copper Weather",
    "file": "03 - Copper Weather.flac",
@@ -31594,9 +32608,9 @@
    "owned": true
   },
   {
-   "id": "6-numbered-with",
+   "id": "6-numbered-with-artist",
    "library": "Copper Weather",
-   "file": "03 - Copper Weather (with Bo Rix).flac",
+   "file": "03 - Copper Weather (with Velvet Harbor).flac",
    "owned": true
   },
   {
@@ -31732,6 +32746,12 @@
    "owned": false
   },
   {
+   "id": "6-numbered-with",
+   "library": "Copper Weather",
+   "file": "03 - Copper Weather (with Bo Rix).flac",
+   "owned": false
+  },
+  {
    "id": "6-dotted-exact",
    "library": "Copper Weather",
    "file": "03. Copper Weather.flac",
@@ -31780,9 +32800,9 @@
    "owned": true
   },
   {
-   "id": "6-dotted-with",
+   "id": "6-dotted-with-artist",
    "library": "Copper Weather",
-   "file": "03. Copper Weather (with Bo Rix).flac",
+   "file": "03. Copper Weather (with Velvet Harbor).flac",
    "owned": true
   },
   {
@@ -31918,6 +32938,12 @@
    "owned": false
   },
   {
+   "id": "6-dotted-with",
+   "library": "Copper Weather",
+   "file": "03. Copper Weather (with Bo Rix).flac",
+   "owned": false
+  },
+  {
    "id": "6-spaced-exact",
    "library": "Copper Weather",
    "file": "03 Copper Weather.flac",
@@ -31966,9 +32992,9 @@
    "owned": true
   },
   {
-   "id": "6-spaced-with",
+   "id": "6-spaced-with-artist",
    "library": "Copper Weather",
-   "file": "03 Copper Weather (with Bo Rix).flac",
+   "file": "03 Copper Weather (with Velvet Harbor).flac",
    "owned": true
   },
   {
@@ -32104,6 +33130,12 @@
    "owned": false
   },
   {
+   "id": "6-spaced-with",
+   "library": "Copper Weather",
+   "file": "03 Copper Weather (with Bo Rix).flac",
+   "owned": false
+  },
+  {
    "id": "6-one-digit-exact",
    "library": "Copper Weather",
    "file": "3 - Copper Weather.flac",
@@ -32152,9 +33184,9 @@
    "owned": true
   },
   {
-   "id": "6-one-digit-with",
+   "id": "6-one-digit-with-artist",
    "library": "Copper Weather",
-   "file": "3 - Copper Weather (with Bo Rix).flac",
+   "file": "3 - Copper Weather (with Velvet Harbor).flac",
    "owned": true
   },
   {
@@ -32290,6 +33322,12 @@
    "owned": false
   },
   {
+   "id": "6-one-digit-with",
+   "library": "Copper Weather",
+   "file": "3 - Copper Weather (with Bo Rix).flac",
+   "owned": false
+  },
+  {
    "id": "6-disc-exact",
    "library": "Copper Weather",
    "file": "2-03 Copper Weather.flac",
@@ -32338,9 +33376,9 @@
    "owned": true
   },
   {
-   "id": "6-disc-with",
+   "id": "6-disc-with-artist",
    "library": "Copper Weather",
-   "file": "2-03 Copper Weather (with Bo Rix).flac",
+   "file": "2-03 Copper Weather (with Velvet Harbor).flac",
    "owned": true
   },
   {
@@ -32476,6 +33514,12 @@
    "owned": false
   },
   {
+   "id": "6-disc-with",
+   "library": "Copper Weather",
+   "file": "2-03 Copper Weather (with Bo Rix).flac",
+   "owned": false
+  },
+  {
    "id": "6-disc-dot-exact",
    "library": "Copper Weather",
    "file": "2.03 Copper Weather.flac",
@@ -32524,9 +33568,9 @@
    "owned": true
   },
   {
-   "id": "6-disc-dot-with",
+   "id": "6-disc-dot-with-artist",
    "library": "Copper Weather",
-   "file": "2.03 Copper Weather (with Bo Rix).flac",
+   "file": "2.03 Copper Weather (with Velvet Harbor).flac",
    "owned": true
   },
   {
@@ -32662,6 +33706,12 @@
    "owned": false
   },
   {
+   "id": "6-disc-dot-with",
+   "library": "Copper Weather",
+   "file": "2.03 Copper Weather (with Bo Rix).flac",
+   "owned": false
+  },
+  {
    "id": "6-vinyl-exact",
    "library": "Copper Weather",
    "file": "A3 Copper Weather.flac",
@@ -32710,9 +33760,9 @@
    "owned": true
   },
   {
-   "id": "6-vinyl-with",
+   "id": "6-vinyl-with-artist",
    "library": "Copper Weather",
-   "file": "A3 Copper Weather (with Bo Rix).flac",
+   "file": "A3 Copper Weather (with Velvet Harbor).flac",
    "owned": true
   },
   {
@@ -32848,6 +33898,12 @@
    "owned": false
   },
   {
+   "id": "6-vinyl-with",
+   "library": "Copper Weather",
+   "file": "A3 Copper Weather (with Bo Rix).flac",
+   "owned": false
+  },
+  {
    "id": "6-full-name-exact",
    "library": "Copper Weather",
    "file": "Velvet Harbor - Glass Hours - 03 - Copper Weather.flac",
@@ -32896,9 +33952,9 @@
    "owned": true
   },
   {
-   "id": "6-full-name-with",
+   "id": "6-full-name-with-artist",
    "library": "Copper Weather",
-   "file": "Velvet Harbor - Glass Hours - 03 - Copper Weather (with Bo Rix).flac",
+   "file": "Velvet Harbor - Glass Hours - 03 - Copper Weather (with Velvet Harbor).flac",
    "owned": true
   },
   {
@@ -33034,6 +34090,12 @@
    "owned": false
   },
   {
+   "id": "6-full-name-with",
+   "library": "Copper Weather",
+   "file": "Velvet Harbor - Glass Hours - 03 - Copper Weather (with Bo Rix).flac",
+   "owned": false
+  },
+  {
    "id": "6-artist-number-exact",
    "library": "Copper Weather",
    "file": "Velvet Harbor - 03 - Copper Weather.flac",
@@ -33082,9 +34144,9 @@
    "owned": true
   },
   {
-   "id": "6-artist-number-with",
+   "id": "6-artist-number-with-artist",
    "library": "Copper Weather",
-   "file": "Velvet Harbor - 03 - Copper Weather (with Bo Rix).flac",
+   "file": "Velvet Harbor - 03 - Copper Weather (with Velvet Harbor).flac",
    "owned": true
   },
   {
@@ -33220,6 +34282,12 @@
    "owned": false
   },
   {
+   "id": "6-artist-number-with",
+   "library": "Copper Weather",
+   "file": "Velvet Harbor - 03 - Copper Weather (with Bo Rix).flac",
+   "owned": false
+  },
+  {
    "id": "6-number-artist-exact",
    "library": "Copper Weather",
    "file": "03 - Velvet Harbor - Copper Weather.flac",
@@ -33268,9 +34336,9 @@
    "owned": true
   },
   {
-   "id": "6-number-artist-with",
+   "id": "6-number-artist-with-artist",
    "library": "Copper Weather",
-   "file": "03 - Velvet Harbor - Copper Weather (with Bo Rix).flac",
+   "file": "03 - Velvet Harbor - Copper Weather (with Velvet Harbor).flac",
    "owned": true
   },
   {
@@ -33406,6 +34474,12 @@
    "owned": false
   },
   {
+   "id": "6-number-artist-with",
+   "library": "Copper Weather",
+   "file": "03 - Velvet Harbor - Copper Weather (with Bo Rix).flac",
+   "owned": false
+  },
+  {
    "id": "6-number-album-exact",
    "library": "Copper Weather",
    "file": "03 - Glass Hours - Copper Weather.flac",
@@ -33454,9 +34528,9 @@
    "owned": true
   },
   {
-   "id": "6-number-album-with",
+   "id": "6-number-album-with-artist",
    "library": "Copper Weather",
-   "file": "03 - Glass Hours - Copper Weather (with Bo Rix).flac",
+   "file": "03 - Glass Hours - Copper Weather (with Velvet Harbor).flac",
    "owned": true
   },
   {
@@ -33592,6 +34666,12 @@
    "owned": false
   },
   {
+   "id": "6-number-album-with",
+   "library": "Copper Weather",
+   "file": "03 - Glass Hours - Copper Weather (with Bo Rix).flac",
+   "owned": false
+  },
+  {
    "id": "6-number-artist-album-exact",
    "library": "Copper Weather",
    "file": "03 - Velvet Harbor - Glass Hours - Copper Weather.flac",
@@ -33640,9 +34720,9 @@
    "owned": true
   },
   {
-   "id": "6-number-artist-album-with",
+   "id": "6-number-artist-album-with-artist",
    "library": "Copper Weather",
-   "file": "03 - Velvet Harbor - Glass Hours - Copper Weather (with Bo Rix).flac",
+   "file": "03 - Velvet Harbor - Glass Hours - Copper Weather (with Velvet Harbor).flac",
    "owned": true
   },
   {
@@ -33778,6 +34858,12 @@
    "owned": false
   },
   {
+   "id": "6-number-artist-album-with",
+   "library": "Copper Weather",
+   "file": "03 - Velvet Harbor - Glass Hours - Copper Weather (with Bo Rix).flac",
+   "owned": false
+  },
+  {
    "id": "6-artist-title-exact",
    "library": "Copper Weather",
    "file": "Velvet Harbor - Copper Weather.flac",
@@ -33826,9 +34912,9 @@
    "owned": true
   },
   {
-   "id": "6-artist-title-with",
+   "id": "6-artist-title-with-artist",
    "library": "Copper Weather",
-   "file": "Velvet Harbor - Copper Weather (with Bo Rix).flac",
+   "file": "Velvet Harbor - Copper Weather (with Velvet Harbor).flac",
    "owned": true
   },
   {
@@ -33964,6 +35050,12 @@
    "owned": false
   },
   {
+   "id": "6-artist-title-with",
+   "library": "Copper Weather",
+   "file": "Velvet Harbor - Copper Weather (with Bo Rix).flac",
+   "owned": false
+  },
+  {
    "id": "6-underscores-exact",
    "library": "Copper Weather",
    "file": "03_Copper_Weather.flac",
@@ -34012,9 +35104,9 @@
    "owned": true
   },
   {
-   "id": "6-underscores-with",
+   "id": "6-underscores-with-artist",
    "library": "Copper Weather",
-   "file": "03_Copper_Weather_(with_Bo_Rix).flac",
+   "file": "03_Copper_Weather_(with_Velvet_Harbor).flac",
    "owned": true
   },
   {
@@ -34150,6 +35242,12 @@
    "owned": false
   },
   {
+   "id": "6-underscores-with",
+   "library": "Copper Weather",
+   "file": "03_Copper_Weather_(with_Bo_Rix).flac",
+   "owned": false
+  },
+  {
    "id": "6-scene-exact",
    "library": "Copper Weather",
    "file": "03-velvet_harbor-copper_weather.flac",
@@ -34198,9 +35296,9 @@
    "owned": true
   },
   {
-   "id": "6-scene-with",
+   "id": "6-scene-with-artist",
    "library": "Copper Weather",
-   "file": "03-velvet_harbor-copper_weather_(with_bo_rix).flac",
+   "file": "03-velvet_harbor-copper_weather_(with_velvet_harbor).flac",
    "owned": true
   },
   {
@@ -34336,6 +35434,12 @@
    "owned": false
   },
   {
+   "id": "6-scene-with",
+   "library": "Copper Weather",
+   "file": "03-velvet_harbor-copper_weather_(with_bo_rix).flac",
+   "owned": false
+  },
+  {
    "id": "6-mp3-exact",
    "library": "Copper Weather",
    "file": "03 - Copper Weather.MP3",
@@ -34384,9 +35488,9 @@
    "owned": true
   },
   {
-   "id": "6-mp3-with",
+   "id": "6-mp3-with-artist",
    "library": "Copper Weather",
-   "file": "03 - Copper Weather (with Bo Rix).MP3",
+   "file": "03 - Copper Weather (with Velvet Harbor).MP3",
    "owned": true
   },
   {
@@ -34522,6 +35626,12 @@
    "owned": false
   },
   {
+   "id": "6-mp3-with",
+   "library": "Copper Weather",
+   "file": "03 - Copper Weather (with Bo Rix).MP3",
+   "owned": false
+  },
+  {
    "id": "6-en-dash-exact",
    "library": "Copper Weather",
    "file": "03 – Copper Weather.flac",
@@ -34570,9 +35680,9 @@
    "owned": true
   },
   {
-   "id": "6-en-dash-with",
+   "id": "6-en-dash-with-artist",
    "library": "Copper Weather",
-   "file": "03 – Copper Weather (with Bo Rix).flac",
+   "file": "03 – Copper Weather (with Velvet Harbor).flac",
    "owned": true
   },
   {
@@ -34708,6 +35818,12 @@
    "owned": false
   },
   {
+   "id": "6-en-dash-with",
+   "library": "Copper Weather",
+   "file": "03 – Copper Weather (with Bo Rix).flac",
+   "owned": false
+  },
+  {
    "id": "6-em-dash-exact",
    "library": "Copper Weather",
    "file": "03 — Copper Weather.flac",
@@ -34756,9 +35872,9 @@
    "owned": true
   },
   {
-   "id": "6-em-dash-with",
+   "id": "6-em-dash-with-artist",
    "library": "Copper Weather",
-   "file": "03 — Copper Weather (with Bo Rix).flac",
+   "file": "03 — Copper Weather (with Velvet Harbor).flac",
    "owned": true
   },
   {
@@ -34894,6 +36010,12 @@
    "owned": false
   },
   {
+   "id": "6-em-dash-with",
+   "library": "Copper Weather",
+   "file": "03 — Copper Weather (with Bo Rix).flac",
+   "owned": false
+  },
+  {
    "id": "6-en-dash-artist-exact",
    "library": "Copper Weather",
    "file": "03 – Velvet Harbor – Copper Weather.flac",
@@ -34942,9 +36064,9 @@
    "owned": true
   },
   {
-   "id": "6-en-dash-artist-with",
+   "id": "6-en-dash-artist-with-artist",
    "library": "Copper Weather",
-   "file": "03 – Velvet Harbor – Copper Weather (with Bo Rix).flac",
+   "file": "03 – Velvet Harbor – Copper Weather (with Velvet Harbor).flac",
    "owned": true
   },
   {
@@ -35080,6 +36202,12 @@
    "owned": false
   },
   {
+   "id": "6-en-dash-artist-with",
+   "library": "Copper Weather",
+   "file": "03 – Velvet Harbor – Copper Weather (with Bo Rix).flac",
+   "owned": false
+  },
+  {
    "id": "6-number-the-artist-exact",
    "library": "Copper Weather",
    "file": "03 - The Velvet Harbor - Copper Weather.flac",
@@ -35128,9 +36256,9 @@
    "owned": true
   },
   {
-   "id": "6-number-the-artist-with",
+   "id": "6-number-the-artist-with-artist",
    "library": "Copper Weather",
-   "file": "03 - The Velvet Harbor - Copper Weather (with Bo Rix).flac",
+   "file": "03 - The Velvet Harbor - Copper Weather (with Velvet Harbor).flac",
    "owned": true
   },
   {
@@ -35266,6 +36394,12 @@
    "owned": false
   },
   {
+   "id": "6-number-the-artist-with",
+   "library": "Copper Weather",
+   "file": "03 - The Velvet Harbor - Copper Weather (with Bo Rix).flac",
+   "owned": false
+  },
+  {
    "id": "6-paren-number-exact",
    "library": "Copper Weather",
    "file": "(03) Copper Weather.flac",
@@ -35314,9 +36448,9 @@
    "owned": true
   },
   {
-   "id": "6-paren-number-with",
+   "id": "6-paren-number-with-artist",
    "library": "Copper Weather",
-   "file": "(03) Copper Weather (with Bo Rix).flac",
+   "file": "(03) Copper Weather (with Velvet Harbor).flac",
    "owned": true
   },
   {
@@ -35452,6 +36586,12 @@
    "owned": false
   },
   {
+   "id": "6-paren-number-with",
+   "library": "Copper Weather",
+   "file": "(03) Copper Weather (with Bo Rix).flac",
+   "owned": false
+  },
+  {
    "id": "6-square-number-exact",
    "library": "Copper Weather",
    "file": "[03] Copper Weather.flac",
@@ -35500,9 +36640,9 @@
    "owned": true
   },
   {
-   "id": "6-square-number-with",
+   "id": "6-square-number-with-artist",
    "library": "Copper Weather",
-   "file": "[03] Copper Weather (with Bo Rix).flac",
+   "file": "[03] Copper Weather (with Velvet Harbor).flac",
    "owned": true
   },
   {
@@ -35638,6 +36778,12 @@
    "owned": false
   },
   {
+   "id": "6-square-number-with",
+   "library": "Copper Weather",
+   "file": "[03] Copper Weather (with Bo Rix).flac",
+   "owned": false
+  },
+  {
    "id": "6-square-number-dash-exact",
    "library": "Copper Weather",
    "file": "[03] - Copper Weather.flac",
@@ -35686,9 +36832,9 @@
    "owned": true
   },
   {
-   "id": "6-square-number-dash-with",
+   "id": "6-square-number-dash-with-artist",
    "library": "Copper Weather",
-   "file": "[03] - Copper Weather (with Bo Rix).flac",
+   "file": "[03] - Copper Weather (with Velvet Harbor).flac",
    "owned": true
   },
   {
@@ -35824,6 +36970,12 @@
    "owned": false
   },
   {
+   "id": "6-square-number-dash-with",
+   "library": "Copper Weather",
+   "file": "[03] - Copper Weather (with Bo Rix).flac",
+   "owned": false
+  },
+  {
    "id": "6-title-artist-exact",
    "library": "Copper Weather",
    "file": "03 Copper Weather - Velvet Harbor.flac",
@@ -35872,9 +37024,9 @@
    "owned": true
   },
   {
-   "id": "6-title-artist-with",
+   "id": "6-title-artist-with-artist",
    "library": "Copper Weather",
-   "file": "03 Copper Weather (with Bo Rix) - Velvet Harbor.flac",
+   "file": "03 Copper Weather (with Velvet Harbor) - Velvet Harbor.flac",
    "owned": true
   },
   {
@@ -36010,6 +37162,12 @@
    "owned": false
   },
   {
+   "id": "6-title-artist-with",
+   "library": "Copper Weather",
+   "file": "03 Copper Weather (with Bo Rix) - Velvet Harbor.flac",
+   "owned": false
+  },
+  {
    "id": "6-number-title-artist-exact",
    "library": "Copper Weather",
    "file": "03 - Copper Weather - Velvet Harbor.flac",
@@ -36058,9 +37216,9 @@
    "owned": true
   },
   {
-   "id": "6-number-title-artist-with",
+   "id": "6-number-title-artist-with-artist",
    "library": "Copper Weather",
-   "file": "03 - Copper Weather (with Bo Rix) - Velvet Harbor.flac",
+   "file": "03 - Copper Weather (with Velvet Harbor) - Velvet Harbor.flac",
    "owned": true
   },
   {
@@ -36196,6 +37354,12 @@
    "owned": false
   },
   {
+   "id": "6-number-title-artist-with",
+   "library": "Copper Weather",
+   "file": "03 - Copper Weather (with Bo Rix) - Velvet Harbor.flac",
+   "owned": false
+  },
+  {
    "id": "6-number-guest-exact",
    "library": "Copper Weather",
    "file": "03 - Mira Okonkwo - Copper Weather.flac",
@@ -36244,9 +37408,9 @@
    "owned": true
   },
   {
-   "id": "6-number-guest-with",
+   "id": "6-number-guest-with-artist",
    "library": "Copper Weather",
-   "file": "03 - Mira Okonkwo - Copper Weather (with Bo Rix).flac",
+   "file": "03 - Mira Okonkwo - Copper Weather (with Velvet Harbor).flac",
    "owned": true
   },
   {
@@ -36382,6 +37546,12 @@
    "owned": false
   },
   {
+   "id": "6-number-guest-with",
+   "library": "Copper Weather",
+   "file": "03 - Mira Okonkwo - Copper Weather (with Bo Rix).flac",
+   "owned": false
+  },
+  {
    "id": "6-number-va-exact",
    "library": "Copper Weather",
    "file": "03 - VA - Copper Weather.flac",
@@ -36430,9 +37600,9 @@
    "owned": true
   },
   {
-   "id": "6-number-va-with",
+   "id": "6-number-va-with-artist",
    "library": "Copper Weather",
-   "file": "03 - VA - Copper Weather (with Bo Rix).flac",
+   "file": "03 - VA - Copper Weather (with Velvet Harbor).flac",
    "owned": true
   },
   {
@@ -36568,6 +37738,12 @@
    "owned": false
   },
   {
+   "id": "6-number-va-with",
+   "library": "Copper Weather",
+   "file": "03 - VA - Copper Weather (with Bo Rix).flac",
+   "owned": false
+  },
+  {
    "id": "6-library-labelled",
    "library": "Copper Weather (Remastered)",
    "file": "01 Copper Weather.flac",
@@ -36634,9 +37810,9 @@
    "owned": true
   },
   {
-   "id": "7-plain-with",
+   "id": "7-plain-with-artist",
    "library": "Velvet Noon",
-   "file": "Velvet Noon (with Bo Rix).flac",
+   "file": "Velvet Noon (with Velvet Harbor).flac",
    "owned": true
   },
   {
@@ -36772,6 +37948,12 @@
    "owned": false
   },
   {
+   "id": "7-plain-with",
+   "library": "Velvet Noon",
+   "file": "Velvet Noon (with Bo Rix).flac",
+   "owned": false
+  },
+  {
    "id": "7-numbered-exact",
    "library": "Velvet Noon",
    "file": "03 - Velvet Noon.flac",
@@ -36820,9 +38002,9 @@
    "owned": true
   },
   {
-   "id": "7-numbered-with",
+   "id": "7-numbered-with-artist",
    "library": "Velvet Noon",
-   "file": "03 - Velvet Noon (with Bo Rix).flac",
+   "file": "03 - Velvet Noon (with Velvet Harbor).flac",
    "owned": true
   },
   {
@@ -36958,6 +38140,12 @@
    "owned": false
   },
   {
+   "id": "7-numbered-with",
+   "library": "Velvet Noon",
+   "file": "03 - Velvet Noon (with Bo Rix).flac",
+   "owned": false
+  },
+  {
    "id": "7-dotted-exact",
    "library": "Velvet Noon",
    "file": "03. Velvet Noon.flac",
@@ -37006,9 +38194,9 @@
    "owned": true
   },
   {
-   "id": "7-dotted-with",
+   "id": "7-dotted-with-artist",
    "library": "Velvet Noon",
-   "file": "03. Velvet Noon (with Bo Rix).flac",
+   "file": "03. Velvet Noon (with Velvet Harbor).flac",
    "owned": true
   },
   {
@@ -37144,6 +38332,12 @@
    "owned": false
   },
   {
+   "id": "7-dotted-with",
+   "library": "Velvet Noon",
+   "file": "03. Velvet Noon (with Bo Rix).flac",
+   "owned": false
+  },
+  {
    "id": "7-spaced-exact",
    "library": "Velvet Noon",
    "file": "03 Velvet Noon.flac",
@@ -37192,9 +38386,9 @@
    "owned": true
   },
   {
-   "id": "7-spaced-with",
+   "id": "7-spaced-with-artist",
    "library": "Velvet Noon",
-   "file": "03 Velvet Noon (with Bo Rix).flac",
+   "file": "03 Velvet Noon (with Velvet Harbor).flac",
    "owned": true
   },
   {
@@ -37330,6 +38524,12 @@
    "owned": false
   },
   {
+   "id": "7-spaced-with",
+   "library": "Velvet Noon",
+   "file": "03 Velvet Noon (with Bo Rix).flac",
+   "owned": false
+  },
+  {
    "id": "7-one-digit-exact",
    "library": "Velvet Noon",
    "file": "3 - Velvet Noon.flac",
@@ -37378,9 +38578,9 @@
    "owned": true
   },
   {
-   "id": "7-one-digit-with",
+   "id": "7-one-digit-with-artist",
    "library": "Velvet Noon",
-   "file": "3 - Velvet Noon (with Bo Rix).flac",
+   "file": "3 - Velvet Noon (with Velvet Harbor).flac",
    "owned": true
   },
   {
@@ -37516,6 +38716,12 @@
    "owned": false
   },
   {
+   "id": "7-one-digit-with",
+   "library": "Velvet Noon",
+   "file": "3 - Velvet Noon (with Bo Rix).flac",
+   "owned": false
+  },
+  {
    "id": "7-disc-exact",
    "library": "Velvet Noon",
    "file": "2-03 Velvet Noon.flac",
@@ -37564,9 +38770,9 @@
    "owned": true
   },
   {
-   "id": "7-disc-with",
+   "id": "7-disc-with-artist",
    "library": "Velvet Noon",
-   "file": "2-03 Velvet Noon (with Bo Rix).flac",
+   "file": "2-03 Velvet Noon (with Velvet Harbor).flac",
    "owned": true
   },
   {
@@ -37702,6 +38908,12 @@
    "owned": false
   },
   {
+   "id": "7-disc-with",
+   "library": "Velvet Noon",
+   "file": "2-03 Velvet Noon (with Bo Rix).flac",
+   "owned": false
+  },
+  {
    "id": "7-disc-dot-exact",
    "library": "Velvet Noon",
    "file": "2.03 Velvet Noon.flac",
@@ -37750,9 +38962,9 @@
    "owned": true
   },
   {
-   "id": "7-disc-dot-with",
+   "id": "7-disc-dot-with-artist",
    "library": "Velvet Noon",
-   "file": "2.03 Velvet Noon (with Bo Rix).flac",
+   "file": "2.03 Velvet Noon (with Velvet Harbor).flac",
    "owned": true
   },
   {
@@ -37888,6 +39100,12 @@
    "owned": false
   },
   {
+   "id": "7-disc-dot-with",
+   "library": "Velvet Noon",
+   "file": "2.03 Velvet Noon (with Bo Rix).flac",
+   "owned": false
+  },
+  {
    "id": "7-vinyl-exact",
    "library": "Velvet Noon",
    "file": "A3 Velvet Noon.flac",
@@ -37936,9 +39154,9 @@
    "owned": true
   },
   {
-   "id": "7-vinyl-with",
+   "id": "7-vinyl-with-artist",
    "library": "Velvet Noon",
-   "file": "A3 Velvet Noon (with Bo Rix).flac",
+   "file": "A3 Velvet Noon (with Velvet Harbor).flac",
    "owned": true
   },
   {
@@ -38074,6 +39292,12 @@
    "owned": false
   },
   {
+   "id": "7-vinyl-with",
+   "library": "Velvet Noon",
+   "file": "A3 Velvet Noon (with Bo Rix).flac",
+   "owned": false
+  },
+  {
    "id": "7-full-name-exact",
    "library": "Velvet Noon",
    "file": "Velvet Harbor - Glass Hours - 03 - Velvet Noon.flac",
@@ -38122,9 +39346,9 @@
    "owned": true
   },
   {
-   "id": "7-full-name-with",
+   "id": "7-full-name-with-artist",
    "library": "Velvet Noon",
-   "file": "Velvet Harbor - Glass Hours - 03 - Velvet Noon (with Bo Rix).flac",
+   "file": "Velvet Harbor - Glass Hours - 03 - Velvet Noon (with Velvet Harbor).flac",
    "owned": true
   },
   {
@@ -38260,6 +39484,12 @@
    "owned": false
   },
   {
+   "id": "7-full-name-with",
+   "library": "Velvet Noon",
+   "file": "Velvet Harbor - Glass Hours - 03 - Velvet Noon (with Bo Rix).flac",
+   "owned": false
+  },
+  {
    "id": "7-artist-number-exact",
    "library": "Velvet Noon",
    "file": "Velvet Harbor - 03 - Velvet Noon.flac",
@@ -38308,9 +39538,9 @@
    "owned": true
   },
   {
-   "id": "7-artist-number-with",
+   "id": "7-artist-number-with-artist",
    "library": "Velvet Noon",
-   "file": "Velvet Harbor - 03 - Velvet Noon (with Bo Rix).flac",
+   "file": "Velvet Harbor - 03 - Velvet Noon (with Velvet Harbor).flac",
    "owned": true
   },
   {
@@ -38446,6 +39676,12 @@
    "owned": false
   },
   {
+   "id": "7-artist-number-with",
+   "library": "Velvet Noon",
+   "file": "Velvet Harbor - 03 - Velvet Noon (with Bo Rix).flac",
+   "owned": false
+  },
+  {
    "id": "7-number-artist-exact",
    "library": "Velvet Noon",
    "file": "03 - Velvet Harbor - Velvet Noon.flac",
@@ -38494,9 +39730,9 @@
    "owned": true
   },
   {
-   "id": "7-number-artist-with",
+   "id": "7-number-artist-with-artist",
    "library": "Velvet Noon",
-   "file": "03 - Velvet Harbor - Velvet Noon (with Bo Rix).flac",
+   "file": "03 - Velvet Harbor - Velvet Noon (with Velvet Harbor).flac",
    "owned": true
   },
   {
@@ -38632,6 +39868,12 @@
    "owned": false
   },
   {
+   "id": "7-number-artist-with",
+   "library": "Velvet Noon",
+   "file": "03 - Velvet Harbor - Velvet Noon (with Bo Rix).flac",
+   "owned": false
+  },
+  {
    "id": "7-number-album-exact",
    "library": "Velvet Noon",
    "file": "03 - Glass Hours - Velvet Noon.flac",
@@ -38680,9 +39922,9 @@
    "owned": true
   },
   {
-   "id": "7-number-album-with",
+   "id": "7-number-album-with-artist",
    "library": "Velvet Noon",
-   "file": "03 - Glass Hours - Velvet Noon (with Bo Rix).flac",
+   "file": "03 - Glass Hours - Velvet Noon (with Velvet Harbor).flac",
    "owned": true
   },
   {
@@ -38818,6 +40060,12 @@
    "owned": false
   },
   {
+   "id": "7-number-album-with",
+   "library": "Velvet Noon",
+   "file": "03 - Glass Hours - Velvet Noon (with Bo Rix).flac",
+   "owned": false
+  },
+  {
    "id": "7-number-artist-album-exact",
    "library": "Velvet Noon",
    "file": "03 - Velvet Harbor - Glass Hours - Velvet Noon.flac",
@@ -38866,9 +40114,9 @@
    "owned": true
   },
   {
-   "id": "7-number-artist-album-with",
+   "id": "7-number-artist-album-with-artist",
    "library": "Velvet Noon",
-   "file": "03 - Velvet Harbor - Glass Hours - Velvet Noon (with Bo Rix).flac",
+   "file": "03 - Velvet Harbor - Glass Hours - Velvet Noon (with Velvet Harbor).flac",
    "owned": true
   },
   {
@@ -39004,6 +40252,12 @@
    "owned": false
   },
   {
+   "id": "7-number-artist-album-with",
+   "library": "Velvet Noon",
+   "file": "03 - Velvet Harbor - Glass Hours - Velvet Noon (with Bo Rix).flac",
+   "owned": false
+  },
+  {
    "id": "7-artist-title-exact",
    "library": "Velvet Noon",
    "file": "Velvet Harbor - Velvet Noon.flac",
@@ -39052,9 +40306,9 @@
    "owned": true
   },
   {
-   "id": "7-artist-title-with",
+   "id": "7-artist-title-with-artist",
    "library": "Velvet Noon",
-   "file": "Velvet Harbor - Velvet Noon (with Bo Rix).flac",
+   "file": "Velvet Harbor - Velvet Noon (with Velvet Harbor).flac",
    "owned": true
   },
   {
@@ -39190,6 +40444,12 @@
    "owned": false
   },
   {
+   "id": "7-artist-title-with",
+   "library": "Velvet Noon",
+   "file": "Velvet Harbor - Velvet Noon (with Bo Rix).flac",
+   "owned": false
+  },
+  {
    "id": "7-underscores-exact",
    "library": "Velvet Noon",
    "file": "03_Velvet_Noon.flac",
@@ -39238,9 +40498,9 @@
    "owned": true
   },
   {
-   "id": "7-underscores-with",
+   "id": "7-underscores-with-artist",
    "library": "Velvet Noon",
-   "file": "03_Velvet_Noon_(with_Bo_Rix).flac",
+   "file": "03_Velvet_Noon_(with_Velvet_Harbor).flac",
    "owned": true
   },
   {
@@ -39376,6 +40636,12 @@
    "owned": false
   },
   {
+   "id": "7-underscores-with",
+   "library": "Velvet Noon",
+   "file": "03_Velvet_Noon_(with_Bo_Rix).flac",
+   "owned": false
+  },
+  {
    "id": "7-scene-exact",
    "library": "Velvet Noon",
    "file": "03-velvet_harbor-velvet_noon.flac",
@@ -39424,9 +40690,9 @@
    "owned": true
   },
   {
-   "id": "7-scene-with",
+   "id": "7-scene-with-artist",
    "library": "Velvet Noon",
-   "file": "03-velvet_harbor-velvet_noon_(with_bo_rix).flac",
+   "file": "03-velvet_harbor-velvet_noon_(with_velvet_harbor).flac",
    "owned": true
   },
   {
@@ -39562,6 +40828,12 @@
    "owned": false
   },
   {
+   "id": "7-scene-with",
+   "library": "Velvet Noon",
+   "file": "03-velvet_harbor-velvet_noon_(with_bo_rix).flac",
+   "owned": false
+  },
+  {
    "id": "7-mp3-exact",
    "library": "Velvet Noon",
    "file": "03 - Velvet Noon.MP3",
@@ -39610,9 +40882,9 @@
    "owned": true
   },
   {
-   "id": "7-mp3-with",
+   "id": "7-mp3-with-artist",
    "library": "Velvet Noon",
-   "file": "03 - Velvet Noon (with Bo Rix).MP3",
+   "file": "03 - Velvet Noon (with Velvet Harbor).MP3",
    "owned": true
   },
   {
@@ -39748,6 +41020,12 @@
    "owned": false
   },
   {
+   "id": "7-mp3-with",
+   "library": "Velvet Noon",
+   "file": "03 - Velvet Noon (with Bo Rix).MP3",
+   "owned": false
+  },
+  {
    "id": "7-en-dash-exact",
    "library": "Velvet Noon",
    "file": "03 – Velvet Noon.flac",
@@ -39796,9 +41074,9 @@
    "owned": true
   },
   {
-   "id": "7-en-dash-with",
+   "id": "7-en-dash-with-artist",
    "library": "Velvet Noon",
-   "file": "03 – Velvet Noon (with Bo Rix).flac",
+   "file": "03 – Velvet Noon (with Velvet Harbor).flac",
    "owned": true
   },
   {
@@ -39934,6 +41212,12 @@
    "owned": false
   },
   {
+   "id": "7-en-dash-with",
+   "library": "Velvet Noon",
+   "file": "03 – Velvet Noon (with Bo Rix).flac",
+   "owned": false
+  },
+  {
    "id": "7-em-dash-exact",
    "library": "Velvet Noon",
    "file": "03 — Velvet Noon.flac",
@@ -39982,9 +41266,9 @@
    "owned": true
   },
   {
-   "id": "7-em-dash-with",
+   "id": "7-em-dash-with-artist",
    "library": "Velvet Noon",
-   "file": "03 — Velvet Noon (with Bo Rix).flac",
+   "file": "03 — Velvet Noon (with Velvet Harbor).flac",
    "owned": true
   },
   {
@@ -40120,6 +41404,12 @@
    "owned": false
   },
   {
+   "id": "7-em-dash-with",
+   "library": "Velvet Noon",
+   "file": "03 — Velvet Noon (with Bo Rix).flac",
+   "owned": false
+  },
+  {
    "id": "7-en-dash-artist-exact",
    "library": "Velvet Noon",
    "file": "03 – Velvet Harbor – Velvet Noon.flac",
@@ -40168,9 +41458,9 @@
    "owned": true
   },
   {
-   "id": "7-en-dash-artist-with",
+   "id": "7-en-dash-artist-with-artist",
    "library": "Velvet Noon",
-   "file": "03 – Velvet Harbor – Velvet Noon (with Bo Rix).flac",
+   "file": "03 – Velvet Harbor – Velvet Noon (with Velvet Harbor).flac",
    "owned": true
   },
   {
@@ -40306,6 +41596,12 @@
    "owned": false
   },
   {
+   "id": "7-en-dash-artist-with",
+   "library": "Velvet Noon",
+   "file": "03 – Velvet Harbor – Velvet Noon (with Bo Rix).flac",
+   "owned": false
+  },
+  {
    "id": "7-number-the-artist-exact",
    "library": "Velvet Noon",
    "file": "03 - The Velvet Harbor - Velvet Noon.flac",
@@ -40354,9 +41650,9 @@
    "owned": true
   },
   {
-   "id": "7-number-the-artist-with",
+   "id": "7-number-the-artist-with-artist",
    "library": "Velvet Noon",
-   "file": "03 - The Velvet Harbor - Velvet Noon (with Bo Rix).flac",
+   "file": "03 - The Velvet Harbor - Velvet Noon (with Velvet Harbor).flac",
    "owned": true
   },
   {
@@ -40492,6 +41788,12 @@
    "owned": false
   },
   {
+   "id": "7-number-the-artist-with",
+   "library": "Velvet Noon",
+   "file": "03 - The Velvet Harbor - Velvet Noon (with Bo Rix).flac",
+   "owned": false
+  },
+  {
    "id": "7-paren-number-exact",
    "library": "Velvet Noon",
    "file": "(03) Velvet Noon.flac",
@@ -40540,9 +41842,9 @@
    "owned": true
   },
   {
-   "id": "7-paren-number-with",
+   "id": "7-paren-number-with-artist",
    "library": "Velvet Noon",
-   "file": "(03) Velvet Noon (with Bo Rix).flac",
+   "file": "(03) Velvet Noon (with Velvet Harbor).flac",
    "owned": true
   },
   {
@@ -40678,6 +41980,12 @@
    "owned": false
   },
   {
+   "id": "7-paren-number-with",
+   "library": "Velvet Noon",
+   "file": "(03) Velvet Noon (with Bo Rix).flac",
+   "owned": false
+  },
+  {
    "id": "7-square-number-exact",
    "library": "Velvet Noon",
    "file": "[03] Velvet Noon.flac",
@@ -40726,9 +42034,9 @@
    "owned": true
   },
   {
-   "id": "7-square-number-with",
+   "id": "7-square-number-with-artist",
    "library": "Velvet Noon",
-   "file": "[03] Velvet Noon (with Bo Rix).flac",
+   "file": "[03] Velvet Noon (with Velvet Harbor).flac",
    "owned": true
   },
   {
@@ -40864,6 +42172,12 @@
    "owned": false
   },
   {
+   "id": "7-square-number-with",
+   "library": "Velvet Noon",
+   "file": "[03] Velvet Noon (with Bo Rix).flac",
+   "owned": false
+  },
+  {
    "id": "7-square-number-dash-exact",
    "library": "Velvet Noon",
    "file": "[03] - Velvet Noon.flac",
@@ -40912,9 +42226,9 @@
    "owned": true
   },
   {
-   "id": "7-square-number-dash-with",
+   "id": "7-square-number-dash-with-artist",
    "library": "Velvet Noon",
-   "file": "[03] - Velvet Noon (with Bo Rix).flac",
+   "file": "[03] - Velvet Noon (with Velvet Harbor).flac",
    "owned": true
   },
   {
@@ -41050,6 +42364,12 @@
    "owned": false
   },
   {
+   "id": "7-square-number-dash-with",
+   "library": "Velvet Noon",
+   "file": "[03] - Velvet Noon (with Bo Rix).flac",
+   "owned": false
+  },
+  {
    "id": "7-title-artist-exact",
    "library": "Velvet Noon",
    "file": "03 Velvet Noon - Velvet Harbor.flac",
@@ -41098,9 +42418,9 @@
    "owned": true
   },
   {
-   "id": "7-title-artist-with",
+   "id": "7-title-artist-with-artist",
    "library": "Velvet Noon",
-   "file": "03 Velvet Noon (with Bo Rix) - Velvet Harbor.flac",
+   "file": "03 Velvet Noon (with Velvet Harbor) - Velvet Harbor.flac",
    "owned": true
   },
   {
@@ -41236,6 +42556,12 @@
    "owned": false
   },
   {
+   "id": "7-title-artist-with",
+   "library": "Velvet Noon",
+   "file": "03 Velvet Noon (with Bo Rix) - Velvet Harbor.flac",
+   "owned": false
+  },
+  {
    "id": "7-number-title-artist-exact",
    "library": "Velvet Noon",
    "file": "03 - Velvet Noon - Velvet Harbor.flac",
@@ -41284,9 +42610,9 @@
    "owned": true
   },
   {
-   "id": "7-number-title-artist-with",
+   "id": "7-number-title-artist-with-artist",
    "library": "Velvet Noon",
-   "file": "03 - Velvet Noon (with Bo Rix) - Velvet Harbor.flac",
+   "file": "03 - Velvet Noon (with Velvet Harbor) - Velvet Harbor.flac",
    "owned": true
   },
   {
@@ -41422,6 +42748,12 @@
    "owned": false
   },
   {
+   "id": "7-number-title-artist-with",
+   "library": "Velvet Noon",
+   "file": "03 - Velvet Noon (with Bo Rix) - Velvet Harbor.flac",
+   "owned": false
+  },
+  {
    "id": "7-number-guest-exact",
    "library": "Velvet Noon",
    "file": "03 - Mira Okonkwo - Velvet Noon.flac",
@@ -41470,9 +42802,9 @@
    "owned": true
   },
   {
-   "id": "7-number-guest-with",
+   "id": "7-number-guest-with-artist",
    "library": "Velvet Noon",
-   "file": "03 - Mira Okonkwo - Velvet Noon (with Bo Rix).flac",
+   "file": "03 - Mira Okonkwo - Velvet Noon (with Velvet Harbor).flac",
    "owned": true
   },
   {
@@ -41608,6 +42940,12 @@
    "owned": false
   },
   {
+   "id": "7-number-guest-with",
+   "library": "Velvet Noon",
+   "file": "03 - Mira Okonkwo - Velvet Noon (with Bo Rix).flac",
+   "owned": false
+  },
+  {
    "id": "7-number-va-exact",
    "library": "Velvet Noon",
    "file": "03 - VA - Velvet Noon.flac",
@@ -41656,9 +42994,9 @@
    "owned": true
   },
   {
-   "id": "7-number-va-with",
+   "id": "7-number-va-with-artist",
    "library": "Velvet Noon",
-   "file": "03 - VA - Velvet Noon (with Bo Rix).flac",
+   "file": "03 - VA - Velvet Noon (with Velvet Harbor).flac",
    "owned": true
   },
   {
@@ -41794,6 +43132,12 @@
    "owned": false
   },
   {
+   "id": "7-number-va-with",
+   "library": "Velvet Noon",
+   "file": "03 - VA - Velvet Noon (with Bo Rix).flac",
+   "owned": false
+  },
+  {
    "id": "7-library-labelled",
    "library": "Velvet Noon (Remastered)",
    "file": "01 Velvet Noon.flac",
@@ -41860,9 +43204,9 @@
    "owned": true
   },
   {
-   "id": "8-plain-with",
+   "id": "8-plain-with-artist",
    "library": "Paper Moon Waltz",
-   "file": "Paper Moon Waltz (with Bo Rix).flac",
+   "file": "Paper Moon Waltz (with Velvet Harbor).flac",
    "owned": true
   },
   {
@@ -41998,6 +43342,12 @@
    "owned": false
   },
   {
+   "id": "8-plain-with",
+   "library": "Paper Moon Waltz",
+   "file": "Paper Moon Waltz (with Bo Rix).flac",
+   "owned": false
+  },
+  {
    "id": "8-numbered-exact",
    "library": "Paper Moon Waltz",
    "file": "03 - Paper Moon Waltz.flac",
@@ -42046,9 +43396,9 @@
    "owned": true
   },
   {
-   "id": "8-numbered-with",
+   "id": "8-numbered-with-artist",
    "library": "Paper Moon Waltz",
-   "file": "03 - Paper Moon Waltz (with Bo Rix).flac",
+   "file": "03 - Paper Moon Waltz (with Velvet Harbor).flac",
    "owned": true
   },
   {
@@ -42184,6 +43534,12 @@
    "owned": false
   },
   {
+   "id": "8-numbered-with",
+   "library": "Paper Moon Waltz",
+   "file": "03 - Paper Moon Waltz (with Bo Rix).flac",
+   "owned": false
+  },
+  {
    "id": "8-dotted-exact",
    "library": "Paper Moon Waltz",
    "file": "03. Paper Moon Waltz.flac",
@@ -42232,9 +43588,9 @@
    "owned": true
   },
   {
-   "id": "8-dotted-with",
+   "id": "8-dotted-with-artist",
    "library": "Paper Moon Waltz",
-   "file": "03. Paper Moon Waltz (with Bo Rix).flac",
+   "file": "03. Paper Moon Waltz (with Velvet Harbor).flac",
    "owned": true
   },
   {
@@ -42370,6 +43726,12 @@
    "owned": false
   },
   {
+   "id": "8-dotted-with",
+   "library": "Paper Moon Waltz",
+   "file": "03. Paper Moon Waltz (with Bo Rix).flac",
+   "owned": false
+  },
+  {
    "id": "8-spaced-exact",
    "library": "Paper Moon Waltz",
    "file": "03 Paper Moon Waltz.flac",
@@ -42418,9 +43780,9 @@
    "owned": true
   },
   {
-   "id": "8-spaced-with",
+   "id": "8-spaced-with-artist",
    "library": "Paper Moon Waltz",
-   "file": "03 Paper Moon Waltz (with Bo Rix).flac",
+   "file": "03 Paper Moon Waltz (with Velvet Harbor).flac",
    "owned": true
   },
   {
@@ -42556,6 +43918,12 @@
    "owned": false
   },
   {
+   "id": "8-spaced-with",
+   "library": "Paper Moon Waltz",
+   "file": "03 Paper Moon Waltz (with Bo Rix).flac",
+   "owned": false
+  },
+  {
    "id": "8-one-digit-exact",
    "library": "Paper Moon Waltz",
    "file": "3 - Paper Moon Waltz.flac",
@@ -42604,9 +43972,9 @@
    "owned": true
   },
   {
-   "id": "8-one-digit-with",
+   "id": "8-one-digit-with-artist",
    "library": "Paper Moon Waltz",
-   "file": "3 - Paper Moon Waltz (with Bo Rix).flac",
+   "file": "3 - Paper Moon Waltz (with Velvet Harbor).flac",
    "owned": true
   },
   {
@@ -42742,6 +44110,12 @@
    "owned": false
   },
   {
+   "id": "8-one-digit-with",
+   "library": "Paper Moon Waltz",
+   "file": "3 - Paper Moon Waltz (with Bo Rix).flac",
+   "owned": false
+  },
+  {
    "id": "8-disc-exact",
    "library": "Paper Moon Waltz",
    "file": "2-03 Paper Moon Waltz.flac",
@@ -42790,9 +44164,9 @@
    "owned": true
   },
   {
-   "id": "8-disc-with",
+   "id": "8-disc-with-artist",
    "library": "Paper Moon Waltz",
-   "file": "2-03 Paper Moon Waltz (with Bo Rix).flac",
+   "file": "2-03 Paper Moon Waltz (with Velvet Harbor).flac",
    "owned": true
   },
   {
@@ -42928,6 +44302,12 @@
    "owned": false
   },
   {
+   "id": "8-disc-with",
+   "library": "Paper Moon Waltz",
+   "file": "2-03 Paper Moon Waltz (with Bo Rix).flac",
+   "owned": false
+  },
+  {
    "id": "8-disc-dot-exact",
    "library": "Paper Moon Waltz",
    "file": "2.03 Paper Moon Waltz.flac",
@@ -42976,9 +44356,9 @@
    "owned": true
   },
   {
-   "id": "8-disc-dot-with",
+   "id": "8-disc-dot-with-artist",
    "library": "Paper Moon Waltz",
-   "file": "2.03 Paper Moon Waltz (with Bo Rix).flac",
+   "file": "2.03 Paper Moon Waltz (with Velvet Harbor).flac",
    "owned": true
   },
   {
@@ -43114,6 +44494,12 @@
    "owned": false
   },
   {
+   "id": "8-disc-dot-with",
+   "library": "Paper Moon Waltz",
+   "file": "2.03 Paper Moon Waltz (with Bo Rix).flac",
+   "owned": false
+  },
+  {
    "id": "8-vinyl-exact",
    "library": "Paper Moon Waltz",
    "file": "A3 Paper Moon Waltz.flac",
@@ -43162,9 +44548,9 @@
    "owned": true
   },
   {
-   "id": "8-vinyl-with",
+   "id": "8-vinyl-with-artist",
    "library": "Paper Moon Waltz",
-   "file": "A3 Paper Moon Waltz (with Bo Rix).flac",
+   "file": "A3 Paper Moon Waltz (with Velvet Harbor).flac",
    "owned": true
   },
   {
@@ -43300,6 +44686,12 @@
    "owned": false
   },
   {
+   "id": "8-vinyl-with",
+   "library": "Paper Moon Waltz",
+   "file": "A3 Paper Moon Waltz (with Bo Rix).flac",
+   "owned": false
+  },
+  {
    "id": "8-full-name-exact",
    "library": "Paper Moon Waltz",
    "file": "Velvet Harbor - Glass Hours - 03 - Paper Moon Waltz.flac",
@@ -43348,9 +44740,9 @@
    "owned": true
   },
   {
-   "id": "8-full-name-with",
+   "id": "8-full-name-with-artist",
    "library": "Paper Moon Waltz",
-   "file": "Velvet Harbor - Glass Hours - 03 - Paper Moon Waltz (with Bo Rix).flac",
+   "file": "Velvet Harbor - Glass Hours - 03 - Paper Moon Waltz (with Velvet Harbor).flac",
    "owned": true
   },
   {
@@ -43486,6 +44878,12 @@
    "owned": false
   },
   {
+   "id": "8-full-name-with",
+   "library": "Paper Moon Waltz",
+   "file": "Velvet Harbor - Glass Hours - 03 - Paper Moon Waltz (with Bo Rix).flac",
+   "owned": false
+  },
+  {
    "id": "8-artist-number-exact",
    "library": "Paper Moon Waltz",
    "file": "Velvet Harbor - 03 - Paper Moon Waltz.flac",
@@ -43534,9 +44932,9 @@
    "owned": true
   },
   {
-   "id": "8-artist-number-with",
+   "id": "8-artist-number-with-artist",
    "library": "Paper Moon Waltz",
-   "file": "Velvet Harbor - 03 - Paper Moon Waltz (with Bo Rix).flac",
+   "file": "Velvet Harbor - 03 - Paper Moon Waltz (with Velvet Harbor).flac",
    "owned": true
   },
   {
@@ -43672,6 +45070,12 @@
    "owned": false
   },
   {
+   "id": "8-artist-number-with",
+   "library": "Paper Moon Waltz",
+   "file": "Velvet Harbor - 03 - Paper Moon Waltz (with Bo Rix).flac",
+   "owned": false
+  },
+  {
    "id": "8-number-artist-exact",
    "library": "Paper Moon Waltz",
    "file": "03 - Velvet Harbor - Paper Moon Waltz.flac",
@@ -43720,9 +45124,9 @@
    "owned": true
   },
   {
-   "id": "8-number-artist-with",
+   "id": "8-number-artist-with-artist",
    "library": "Paper Moon Waltz",
-   "file": "03 - Velvet Harbor - Paper Moon Waltz (with Bo Rix).flac",
+   "file": "03 - Velvet Harbor - Paper Moon Waltz (with Velvet Harbor).flac",
    "owned": true
   },
   {
@@ -43858,6 +45262,12 @@
    "owned": false
   },
   {
+   "id": "8-number-artist-with",
+   "library": "Paper Moon Waltz",
+   "file": "03 - Velvet Harbor - Paper Moon Waltz (with Bo Rix).flac",
+   "owned": false
+  },
+  {
    "id": "8-number-album-exact",
    "library": "Paper Moon Waltz",
    "file": "03 - Glass Hours - Paper Moon Waltz.flac",
@@ -43906,9 +45316,9 @@
    "owned": true
   },
   {
-   "id": "8-number-album-with",
+   "id": "8-number-album-with-artist",
    "library": "Paper Moon Waltz",
-   "file": "03 - Glass Hours - Paper Moon Waltz (with Bo Rix).flac",
+   "file": "03 - Glass Hours - Paper Moon Waltz (with Velvet Harbor).flac",
    "owned": true
   },
   {
@@ -44044,6 +45454,12 @@
    "owned": false
   },
   {
+   "id": "8-number-album-with",
+   "library": "Paper Moon Waltz",
+   "file": "03 - Glass Hours - Paper Moon Waltz (with Bo Rix).flac",
+   "owned": false
+  },
+  {
    "id": "8-number-artist-album-exact",
    "library": "Paper Moon Waltz",
    "file": "03 - Velvet Harbor - Glass Hours - Paper Moon Waltz.flac",
@@ -44092,9 +45508,9 @@
    "owned": true
   },
   {
-   "id": "8-number-artist-album-with",
+   "id": "8-number-artist-album-with-artist",
    "library": "Paper Moon Waltz",
-   "file": "03 - Velvet Harbor - Glass Hours - Paper Moon Waltz (with Bo Rix).flac",
+   "file": "03 - Velvet Harbor - Glass Hours - Paper Moon Waltz (with Velvet Harbor).flac",
    "owned": true
   },
   {
@@ -44230,6 +45646,12 @@
    "owned": false
   },
   {
+   "id": "8-number-artist-album-with",
+   "library": "Paper Moon Waltz",
+   "file": "03 - Velvet Harbor - Glass Hours - Paper Moon Waltz (with Bo Rix).flac",
+   "owned": false
+  },
+  {
    "id": "8-artist-title-exact",
    "library": "Paper Moon Waltz",
    "file": "Velvet Harbor - Paper Moon Waltz.flac",
@@ -44278,9 +45700,9 @@
    "owned": true
   },
   {
-   "id": "8-artist-title-with",
+   "id": "8-artist-title-with-artist",
    "library": "Paper Moon Waltz",
-   "file": "Velvet Harbor - Paper Moon Waltz (with Bo Rix).flac",
+   "file": "Velvet Harbor - Paper Moon Waltz (with Velvet Harbor).flac",
    "owned": true
   },
   {
@@ -44416,6 +45838,12 @@
    "owned": false
   },
   {
+   "id": "8-artist-title-with",
+   "library": "Paper Moon Waltz",
+   "file": "Velvet Harbor - Paper Moon Waltz (with Bo Rix).flac",
+   "owned": false
+  },
+  {
    "id": "8-underscores-exact",
    "library": "Paper Moon Waltz",
    "file": "03_Paper_Moon_Waltz.flac",
@@ -44464,9 +45892,9 @@
    "owned": true
   },
   {
-   "id": "8-underscores-with",
+   "id": "8-underscores-with-artist",
    "library": "Paper Moon Waltz",
-   "file": "03_Paper_Moon_Waltz_(with_Bo_Rix).flac",
+   "file": "03_Paper_Moon_Waltz_(with_Velvet_Harbor).flac",
    "owned": true
   },
   {
@@ -44602,6 +46030,12 @@
    "owned": false
   },
   {
+   "id": "8-underscores-with",
+   "library": "Paper Moon Waltz",
+   "file": "03_Paper_Moon_Waltz_(with_Bo_Rix).flac",
+   "owned": false
+  },
+  {
    "id": "8-scene-exact",
    "library": "Paper Moon Waltz",
    "file": "03-velvet_harbor-paper_moon_waltz.flac",
@@ -44650,9 +46084,9 @@
    "owned": true
   },
   {
-   "id": "8-scene-with",
+   "id": "8-scene-with-artist",
    "library": "Paper Moon Waltz",
-   "file": "03-velvet_harbor-paper_moon_waltz_(with_bo_rix).flac",
+   "file": "03-velvet_harbor-paper_moon_waltz_(with_velvet_harbor).flac",
    "owned": true
   },
   {
@@ -44788,6 +46222,12 @@
    "owned": false
   },
   {
+   "id": "8-scene-with",
+   "library": "Paper Moon Waltz",
+   "file": "03-velvet_harbor-paper_moon_waltz_(with_bo_rix).flac",
+   "owned": false
+  },
+  {
    "id": "8-mp3-exact",
    "library": "Paper Moon Waltz",
    "file": "03 - Paper Moon Waltz.MP3",
@@ -44836,9 +46276,9 @@
    "owned": true
   },
   {
-   "id": "8-mp3-with",
+   "id": "8-mp3-with-artist",
    "library": "Paper Moon Waltz",
-   "file": "03 - Paper Moon Waltz (with Bo Rix).MP3",
+   "file": "03 - Paper Moon Waltz (with Velvet Harbor).MP3",
    "owned": true
   },
   {
@@ -44974,6 +46414,12 @@
    "owned": false
   },
   {
+   "id": "8-mp3-with",
+   "library": "Paper Moon Waltz",
+   "file": "03 - Paper Moon Waltz (with Bo Rix).MP3",
+   "owned": false
+  },
+  {
    "id": "8-en-dash-exact",
    "library": "Paper Moon Waltz",
    "file": "03 – Paper Moon Waltz.flac",
@@ -45022,9 +46468,9 @@
    "owned": true
   },
   {
-   "id": "8-en-dash-with",
+   "id": "8-en-dash-with-artist",
    "library": "Paper Moon Waltz",
-   "file": "03 – Paper Moon Waltz (with Bo Rix).flac",
+   "file": "03 – Paper Moon Waltz (with Velvet Harbor).flac",
    "owned": true
   },
   {
@@ -45160,6 +46606,12 @@
    "owned": false
   },
   {
+   "id": "8-en-dash-with",
+   "library": "Paper Moon Waltz",
+   "file": "03 – Paper Moon Waltz (with Bo Rix).flac",
+   "owned": false
+  },
+  {
    "id": "8-em-dash-exact",
    "library": "Paper Moon Waltz",
    "file": "03 — Paper Moon Waltz.flac",
@@ -45208,9 +46660,9 @@
    "owned": true
   },
   {
-   "id": "8-em-dash-with",
+   "id": "8-em-dash-with-artist",
    "library": "Paper Moon Waltz",
-   "file": "03 — Paper Moon Waltz (with Bo Rix).flac",
+   "file": "03 — Paper Moon Waltz (with Velvet Harbor).flac",
    "owned": true
   },
   {
@@ -45346,6 +46798,12 @@
    "owned": false
   },
   {
+   "id": "8-em-dash-with",
+   "library": "Paper Moon Waltz",
+   "file": "03 — Paper Moon Waltz (with Bo Rix).flac",
+   "owned": false
+  },
+  {
    "id": "8-en-dash-artist-exact",
    "library": "Paper Moon Waltz",
    "file": "03 – Velvet Harbor – Paper Moon Waltz.flac",
@@ -45394,9 +46852,9 @@
    "owned": true
   },
   {
-   "id": "8-en-dash-artist-with",
+   "id": "8-en-dash-artist-with-artist",
    "library": "Paper Moon Waltz",
-   "file": "03 – Velvet Harbor – Paper Moon Waltz (with Bo Rix).flac",
+   "file": "03 – Velvet Harbor – Paper Moon Waltz (with Velvet Harbor).flac",
    "owned": true
   },
   {
@@ -45532,6 +46990,12 @@
    "owned": false
   },
   {
+   "id": "8-en-dash-artist-with",
+   "library": "Paper Moon Waltz",
+   "file": "03 – Velvet Harbor – Paper Moon Waltz (with Bo Rix).flac",
+   "owned": false
+  },
+  {
    "id": "8-number-the-artist-exact",
    "library": "Paper Moon Waltz",
    "file": "03 - The Velvet Harbor - Paper Moon Waltz.flac",
@@ -45580,9 +47044,9 @@
    "owned": true
   },
   {
-   "id": "8-number-the-artist-with",
+   "id": "8-number-the-artist-with-artist",
    "library": "Paper Moon Waltz",
-   "file": "03 - The Velvet Harbor - Paper Moon Waltz (with Bo Rix).flac",
+   "file": "03 - The Velvet Harbor - Paper Moon Waltz (with Velvet Harbor).flac",
    "owned": true
   },
   {
@@ -45718,6 +47182,12 @@
    "owned": false
   },
   {
+   "id": "8-number-the-artist-with",
+   "library": "Paper Moon Waltz",
+   "file": "03 - The Velvet Harbor - Paper Moon Waltz (with Bo Rix).flac",
+   "owned": false
+  },
+  {
    "id": "8-paren-number-exact",
    "library": "Paper Moon Waltz",
    "file": "(03) Paper Moon Waltz.flac",
@@ -45766,9 +47236,9 @@
    "owned": true
   },
   {
-   "id": "8-paren-number-with",
+   "id": "8-paren-number-with-artist",
    "library": "Paper Moon Waltz",
-   "file": "(03) Paper Moon Waltz (with Bo Rix).flac",
+   "file": "(03) Paper Moon Waltz (with Velvet Harbor).flac",
    "owned": true
   },
   {
@@ -45904,6 +47374,12 @@
    "owned": false
   },
   {
+   "id": "8-paren-number-with",
+   "library": "Paper Moon Waltz",
+   "file": "(03) Paper Moon Waltz (with Bo Rix).flac",
+   "owned": false
+  },
+  {
    "id": "8-square-number-exact",
    "library": "Paper Moon Waltz",
    "file": "[03] Paper Moon Waltz.flac",
@@ -45952,9 +47428,9 @@
    "owned": true
   },
   {
-   "id": "8-square-number-with",
+   "id": "8-square-number-with-artist",
    "library": "Paper Moon Waltz",
-   "file": "[03] Paper Moon Waltz (with Bo Rix).flac",
+   "file": "[03] Paper Moon Waltz (with Velvet Harbor).flac",
    "owned": true
   },
   {
@@ -46090,6 +47566,12 @@
    "owned": false
   },
   {
+   "id": "8-square-number-with",
+   "library": "Paper Moon Waltz",
+   "file": "[03] Paper Moon Waltz (with Bo Rix).flac",
+   "owned": false
+  },
+  {
    "id": "8-square-number-dash-exact",
    "library": "Paper Moon Waltz",
    "file": "[03] - Paper Moon Waltz.flac",
@@ -46138,9 +47620,9 @@
    "owned": true
   },
   {
-   "id": "8-square-number-dash-with",
+   "id": "8-square-number-dash-with-artist",
    "library": "Paper Moon Waltz",
-   "file": "[03] - Paper Moon Waltz (with Bo Rix).flac",
+   "file": "[03] - Paper Moon Waltz (with Velvet Harbor).flac",
    "owned": true
   },
   {
@@ -46276,6 +47758,12 @@
    "owned": false
   },
   {
+   "id": "8-square-number-dash-with",
+   "library": "Paper Moon Waltz",
+   "file": "[03] - Paper Moon Waltz (with Bo Rix).flac",
+   "owned": false
+  },
+  {
    "id": "8-title-artist-exact",
    "library": "Paper Moon Waltz",
    "file": "03 Paper Moon Waltz - Velvet Harbor.flac",
@@ -46324,9 +47812,9 @@
    "owned": true
   },
   {
-   "id": "8-title-artist-with",
+   "id": "8-title-artist-with-artist",
    "library": "Paper Moon Waltz",
-   "file": "03 Paper Moon Waltz (with Bo Rix) - Velvet Harbor.flac",
+   "file": "03 Paper Moon Waltz (with Velvet Harbor) - Velvet Harbor.flac",
    "owned": true
   },
   {
@@ -46462,6 +47950,12 @@
    "owned": false
   },
   {
+   "id": "8-title-artist-with",
+   "library": "Paper Moon Waltz",
+   "file": "03 Paper Moon Waltz (with Bo Rix) - Velvet Harbor.flac",
+   "owned": false
+  },
+  {
    "id": "8-number-title-artist-exact",
    "library": "Paper Moon Waltz",
    "file": "03 - Paper Moon Waltz - Velvet Harbor.flac",
@@ -46510,9 +48004,9 @@
    "owned": true
   },
   {
-   "id": "8-number-title-artist-with",
+   "id": "8-number-title-artist-with-artist",
    "library": "Paper Moon Waltz",
-   "file": "03 - Paper Moon Waltz (with Bo Rix) - Velvet Harbor.flac",
+   "file": "03 - Paper Moon Waltz (with Velvet Harbor) - Velvet Harbor.flac",
    "owned": true
   },
   {
@@ -46648,6 +48142,12 @@
    "owned": false
   },
   {
+   "id": "8-number-title-artist-with",
+   "library": "Paper Moon Waltz",
+   "file": "03 - Paper Moon Waltz (with Bo Rix) - Velvet Harbor.flac",
+   "owned": false
+  },
+  {
    "id": "8-number-guest-exact",
    "library": "Paper Moon Waltz",
    "file": "03 - Mira Okonkwo - Paper Moon Waltz.flac",
@@ -46696,9 +48196,9 @@
    "owned": true
   },
   {
-   "id": "8-number-guest-with",
+   "id": "8-number-guest-with-artist",
    "library": "Paper Moon Waltz",
-   "file": "03 - Mira Okonkwo - Paper Moon Waltz (with Bo Rix).flac",
+   "file": "03 - Mira Okonkwo - Paper Moon Waltz (with Velvet Harbor).flac",
    "owned": true
   },
   {
@@ -46834,6 +48334,12 @@
    "owned": false
   },
   {
+   "id": "8-number-guest-with",
+   "library": "Paper Moon Waltz",
+   "file": "03 - Mira Okonkwo - Paper Moon Waltz (with Bo Rix).flac",
+   "owned": false
+  },
+  {
    "id": "8-number-va-exact",
    "library": "Paper Moon Waltz",
    "file": "03 - VA - Paper Moon Waltz.flac",
@@ -46882,9 +48388,9 @@
    "owned": true
   },
   {
-   "id": "8-number-va-with",
+   "id": "8-number-va-with-artist",
    "library": "Paper Moon Waltz",
-   "file": "03 - VA - Paper Moon Waltz (with Bo Rix).flac",
+   "file": "03 - VA - Paper Moon Waltz (with Velvet Harbor).flac",
    "owned": true
   },
   {
@@ -47020,6 +48526,12 @@
    "owned": false
   },
   {
+   "id": "8-number-va-with",
+   "library": "Paper Moon Waltz",
+   "file": "03 - VA - Paper Moon Waltz (with Bo Rix).flac",
+   "owned": false
+  },
+  {
    "id": "8-library-labelled",
    "library": "Paper Moon Waltz (Remastered)",
    "file": "01 Paper Moon Waltz.flac",
@@ -47086,9 +48598,9 @@
    "owned": true
   },
   {
-   "id": "9-plain-with",
+   "id": "9-plain-with-artist",
    "library": "Seventeen Lanterns",
-   "file": "Seventeen Lanterns (with Bo Rix).flac",
+   "file": "Seventeen Lanterns (with Velvet Harbor).flac",
    "owned": true
   },
   {
@@ -47224,6 +48736,12 @@
    "owned": false
   },
   {
+   "id": "9-plain-with",
+   "library": "Seventeen Lanterns",
+   "file": "Seventeen Lanterns (with Bo Rix).flac",
+   "owned": false
+  },
+  {
    "id": "9-numbered-exact",
    "library": "Seventeen Lanterns",
    "file": "03 - Seventeen Lanterns.flac",
@@ -47272,9 +48790,9 @@
    "owned": true
   },
   {
-   "id": "9-numbered-with",
+   "id": "9-numbered-with-artist",
    "library": "Seventeen Lanterns",
-   "file": "03 - Seventeen Lanterns (with Bo Rix).flac",
+   "file": "03 - Seventeen Lanterns (with Velvet Harbor).flac",
    "owned": true
   },
   {
@@ -47410,6 +48928,12 @@
    "owned": false
   },
   {
+   "id": "9-numbered-with",
+   "library": "Seventeen Lanterns",
+   "file": "03 - Seventeen Lanterns (with Bo Rix).flac",
+   "owned": false
+  },
+  {
    "id": "9-dotted-exact",
    "library": "Seventeen Lanterns",
    "file": "03. Seventeen Lanterns.flac",
@@ -47458,9 +48982,9 @@
    "owned": true
   },
   {
-   "id": "9-dotted-with",
+   "id": "9-dotted-with-artist",
    "library": "Seventeen Lanterns",
-   "file": "03. Seventeen Lanterns (with Bo Rix).flac",
+   "file": "03. Seventeen Lanterns (with Velvet Harbor).flac",
    "owned": true
   },
   {
@@ -47596,6 +49120,12 @@
    "owned": false
   },
   {
+   "id": "9-dotted-with",
+   "library": "Seventeen Lanterns",
+   "file": "03. Seventeen Lanterns (with Bo Rix).flac",
+   "owned": false
+  },
+  {
    "id": "9-spaced-exact",
    "library": "Seventeen Lanterns",
    "file": "03 Seventeen Lanterns.flac",
@@ -47644,9 +49174,9 @@
    "owned": true
   },
   {
-   "id": "9-spaced-with",
+   "id": "9-spaced-with-artist",
    "library": "Seventeen Lanterns",
-   "file": "03 Seventeen Lanterns (with Bo Rix).flac",
+   "file": "03 Seventeen Lanterns (with Velvet Harbor).flac",
    "owned": true
   },
   {
@@ -47782,6 +49312,12 @@
    "owned": false
   },
   {
+   "id": "9-spaced-with",
+   "library": "Seventeen Lanterns",
+   "file": "03 Seventeen Lanterns (with Bo Rix).flac",
+   "owned": false
+  },
+  {
    "id": "9-one-digit-exact",
    "library": "Seventeen Lanterns",
    "file": "3 - Seventeen Lanterns.flac",
@@ -47830,9 +49366,9 @@
    "owned": true
   },
   {
-   "id": "9-one-digit-with",
+   "id": "9-one-digit-with-artist",
    "library": "Seventeen Lanterns",
-   "file": "3 - Seventeen Lanterns (with Bo Rix).flac",
+   "file": "3 - Seventeen Lanterns (with Velvet Harbor).flac",
    "owned": true
   },
   {
@@ -47968,6 +49504,12 @@
    "owned": false
   },
   {
+   "id": "9-one-digit-with",
+   "library": "Seventeen Lanterns",
+   "file": "3 - Seventeen Lanterns (with Bo Rix).flac",
+   "owned": false
+  },
+  {
    "id": "9-disc-exact",
    "library": "Seventeen Lanterns",
    "file": "2-03 Seventeen Lanterns.flac",
@@ -48016,9 +49558,9 @@
    "owned": true
   },
   {
-   "id": "9-disc-with",
+   "id": "9-disc-with-artist",
    "library": "Seventeen Lanterns",
-   "file": "2-03 Seventeen Lanterns (with Bo Rix).flac",
+   "file": "2-03 Seventeen Lanterns (with Velvet Harbor).flac",
    "owned": true
   },
   {
@@ -48154,6 +49696,12 @@
    "owned": false
   },
   {
+   "id": "9-disc-with",
+   "library": "Seventeen Lanterns",
+   "file": "2-03 Seventeen Lanterns (with Bo Rix).flac",
+   "owned": false
+  },
+  {
    "id": "9-disc-dot-exact",
    "library": "Seventeen Lanterns",
    "file": "2.03 Seventeen Lanterns.flac",
@@ -48202,9 +49750,9 @@
    "owned": true
   },
   {
-   "id": "9-disc-dot-with",
+   "id": "9-disc-dot-with-artist",
    "library": "Seventeen Lanterns",
-   "file": "2.03 Seventeen Lanterns (with Bo Rix).flac",
+   "file": "2.03 Seventeen Lanterns (with Velvet Harbor).flac",
    "owned": true
   },
   {
@@ -48340,6 +49888,12 @@
    "owned": false
   },
   {
+   "id": "9-disc-dot-with",
+   "library": "Seventeen Lanterns",
+   "file": "2.03 Seventeen Lanterns (with Bo Rix).flac",
+   "owned": false
+  },
+  {
    "id": "9-vinyl-exact",
    "library": "Seventeen Lanterns",
    "file": "A3 Seventeen Lanterns.flac",
@@ -48388,9 +49942,9 @@
    "owned": true
   },
   {
-   "id": "9-vinyl-with",
+   "id": "9-vinyl-with-artist",
    "library": "Seventeen Lanterns",
-   "file": "A3 Seventeen Lanterns (with Bo Rix).flac",
+   "file": "A3 Seventeen Lanterns (with Velvet Harbor).flac",
    "owned": true
   },
   {
@@ -48526,6 +50080,12 @@
    "owned": false
   },
   {
+   "id": "9-vinyl-with",
+   "library": "Seventeen Lanterns",
+   "file": "A3 Seventeen Lanterns (with Bo Rix).flac",
+   "owned": false
+  },
+  {
    "id": "9-full-name-exact",
    "library": "Seventeen Lanterns",
    "file": "Velvet Harbor - Glass Hours - 03 - Seventeen Lanterns.flac",
@@ -48574,9 +50134,9 @@
    "owned": true
   },
   {
-   "id": "9-full-name-with",
+   "id": "9-full-name-with-artist",
    "library": "Seventeen Lanterns",
-   "file": "Velvet Harbor - Glass Hours - 03 - Seventeen Lanterns (with Bo Rix).flac",
+   "file": "Velvet Harbor - Glass Hours - 03 - Seventeen Lanterns (with Velvet Harbor).flac",
    "owned": true
   },
   {
@@ -48712,6 +50272,12 @@
    "owned": false
   },
   {
+   "id": "9-full-name-with",
+   "library": "Seventeen Lanterns",
+   "file": "Velvet Harbor - Glass Hours - 03 - Seventeen Lanterns (with Bo Rix).flac",
+   "owned": false
+  },
+  {
    "id": "9-artist-number-exact",
    "library": "Seventeen Lanterns",
    "file": "Velvet Harbor - 03 - Seventeen Lanterns.flac",
@@ -48760,9 +50326,9 @@
    "owned": true
   },
   {
-   "id": "9-artist-number-with",
+   "id": "9-artist-number-with-artist",
    "library": "Seventeen Lanterns",
-   "file": "Velvet Harbor - 03 - Seventeen Lanterns (with Bo Rix).flac",
+   "file": "Velvet Harbor - 03 - Seventeen Lanterns (with Velvet Harbor).flac",
    "owned": true
   },
   {
@@ -48898,6 +50464,12 @@
    "owned": false
   },
   {
+   "id": "9-artist-number-with",
+   "library": "Seventeen Lanterns",
+   "file": "Velvet Harbor - 03 - Seventeen Lanterns (with Bo Rix).flac",
+   "owned": false
+  },
+  {
    "id": "9-number-artist-exact",
    "library": "Seventeen Lanterns",
    "file": "03 - Velvet Harbor - Seventeen Lanterns.flac",
@@ -48946,9 +50518,9 @@
    "owned": true
   },
   {
-   "id": "9-number-artist-with",
+   "id": "9-number-artist-with-artist",
    "library": "Seventeen Lanterns",
-   "file": "03 - Velvet Harbor - Seventeen Lanterns (with Bo Rix).flac",
+   "file": "03 - Velvet Harbor - Seventeen Lanterns (with Velvet Harbor).flac",
    "owned": true
   },
   {
@@ -49084,6 +50656,12 @@
    "owned": false
   },
   {
+   "id": "9-number-artist-with",
+   "library": "Seventeen Lanterns",
+   "file": "03 - Velvet Harbor - Seventeen Lanterns (with Bo Rix).flac",
+   "owned": false
+  },
+  {
    "id": "9-number-album-exact",
    "library": "Seventeen Lanterns",
    "file": "03 - Glass Hours - Seventeen Lanterns.flac",
@@ -49132,9 +50710,9 @@
    "owned": true
   },
   {
-   "id": "9-number-album-with",
+   "id": "9-number-album-with-artist",
    "library": "Seventeen Lanterns",
-   "file": "03 - Glass Hours - Seventeen Lanterns (with Bo Rix).flac",
+   "file": "03 - Glass Hours - Seventeen Lanterns (with Velvet Harbor).flac",
    "owned": true
   },
   {
@@ -49270,6 +50848,12 @@
    "owned": false
   },
   {
+   "id": "9-number-album-with",
+   "library": "Seventeen Lanterns",
+   "file": "03 - Glass Hours - Seventeen Lanterns (with Bo Rix).flac",
+   "owned": false
+  },
+  {
    "id": "9-number-artist-album-exact",
    "library": "Seventeen Lanterns",
    "file": "03 - Velvet Harbor - Glass Hours - Seventeen Lanterns.flac",
@@ -49318,9 +50902,9 @@
    "owned": true
   },
   {
-   "id": "9-number-artist-album-with",
+   "id": "9-number-artist-album-with-artist",
    "library": "Seventeen Lanterns",
-   "file": "03 - Velvet Harbor - Glass Hours - Seventeen Lanterns (with Bo Rix).flac",
+   "file": "03 - Velvet Harbor - Glass Hours - Seventeen Lanterns (with Velvet Harbor).flac",
    "owned": true
   },
   {
@@ -49456,6 +51040,12 @@
    "owned": false
   },
   {
+   "id": "9-number-artist-album-with",
+   "library": "Seventeen Lanterns",
+   "file": "03 - Velvet Harbor - Glass Hours - Seventeen Lanterns (with Bo Rix).flac",
+   "owned": false
+  },
+  {
    "id": "9-artist-title-exact",
    "library": "Seventeen Lanterns",
    "file": "Velvet Harbor - Seventeen Lanterns.flac",
@@ -49504,9 +51094,9 @@
    "owned": true
   },
   {
-   "id": "9-artist-title-with",
+   "id": "9-artist-title-with-artist",
    "library": "Seventeen Lanterns",
-   "file": "Velvet Harbor - Seventeen Lanterns (with Bo Rix).flac",
+   "file": "Velvet Harbor - Seventeen Lanterns (with Velvet Harbor).flac",
    "owned": true
   },
   {
@@ -49642,6 +51232,12 @@
    "owned": false
   },
   {
+   "id": "9-artist-title-with",
+   "library": "Seventeen Lanterns",
+   "file": "Velvet Harbor - Seventeen Lanterns (with Bo Rix).flac",
+   "owned": false
+  },
+  {
    "id": "9-underscores-exact",
    "library": "Seventeen Lanterns",
    "file": "03_Seventeen_Lanterns.flac",
@@ -49690,9 +51286,9 @@
    "owned": true
   },
   {
-   "id": "9-underscores-with",
+   "id": "9-underscores-with-artist",
    "library": "Seventeen Lanterns",
-   "file": "03_Seventeen_Lanterns_(with_Bo_Rix).flac",
+   "file": "03_Seventeen_Lanterns_(with_Velvet_Harbor).flac",
    "owned": true
   },
   {
@@ -49828,6 +51424,12 @@
    "owned": false
   },
   {
+   "id": "9-underscores-with",
+   "library": "Seventeen Lanterns",
+   "file": "03_Seventeen_Lanterns_(with_Bo_Rix).flac",
+   "owned": false
+  },
+  {
    "id": "9-scene-exact",
    "library": "Seventeen Lanterns",
    "file": "03-velvet_harbor-seventeen_lanterns.flac",
@@ -49876,9 +51478,9 @@
    "owned": true
   },
   {
-   "id": "9-scene-with",
+   "id": "9-scene-with-artist",
    "library": "Seventeen Lanterns",
-   "file": "03-velvet_harbor-seventeen_lanterns_(with_bo_rix).flac",
+   "file": "03-velvet_harbor-seventeen_lanterns_(with_velvet_harbor).flac",
    "owned": true
   },
   {
@@ -50014,6 +51616,12 @@
    "owned": false
   },
   {
+   "id": "9-scene-with",
+   "library": "Seventeen Lanterns",
+   "file": "03-velvet_harbor-seventeen_lanterns_(with_bo_rix).flac",
+   "owned": false
+  },
+  {
    "id": "9-mp3-exact",
    "library": "Seventeen Lanterns",
    "file": "03 - Seventeen Lanterns.MP3",
@@ -50062,9 +51670,9 @@
    "owned": true
   },
   {
-   "id": "9-mp3-with",
+   "id": "9-mp3-with-artist",
    "library": "Seventeen Lanterns",
-   "file": "03 - Seventeen Lanterns (with Bo Rix).MP3",
+   "file": "03 - Seventeen Lanterns (with Velvet Harbor).MP3",
    "owned": true
   },
   {
@@ -50200,6 +51808,12 @@
    "owned": false
   },
   {
+   "id": "9-mp3-with",
+   "library": "Seventeen Lanterns",
+   "file": "03 - Seventeen Lanterns (with Bo Rix).MP3",
+   "owned": false
+  },
+  {
    "id": "9-en-dash-exact",
    "library": "Seventeen Lanterns",
    "file": "03 – Seventeen Lanterns.flac",
@@ -50248,9 +51862,9 @@
    "owned": true
   },
   {
-   "id": "9-en-dash-with",
+   "id": "9-en-dash-with-artist",
    "library": "Seventeen Lanterns",
-   "file": "03 – Seventeen Lanterns (with Bo Rix).flac",
+   "file": "03 – Seventeen Lanterns (with Velvet Harbor).flac",
    "owned": true
   },
   {
@@ -50386,6 +52000,12 @@
    "owned": false
   },
   {
+   "id": "9-en-dash-with",
+   "library": "Seventeen Lanterns",
+   "file": "03 – Seventeen Lanterns (with Bo Rix).flac",
+   "owned": false
+  },
+  {
    "id": "9-em-dash-exact",
    "library": "Seventeen Lanterns",
    "file": "03 — Seventeen Lanterns.flac",
@@ -50434,9 +52054,9 @@
    "owned": true
   },
   {
-   "id": "9-em-dash-with",
+   "id": "9-em-dash-with-artist",
    "library": "Seventeen Lanterns",
-   "file": "03 — Seventeen Lanterns (with Bo Rix).flac",
+   "file": "03 — Seventeen Lanterns (with Velvet Harbor).flac",
    "owned": true
   },
   {
@@ -50572,6 +52192,12 @@
    "owned": false
   },
   {
+   "id": "9-em-dash-with",
+   "library": "Seventeen Lanterns",
+   "file": "03 — Seventeen Lanterns (with Bo Rix).flac",
+   "owned": false
+  },
+  {
    "id": "9-en-dash-artist-exact",
    "library": "Seventeen Lanterns",
    "file": "03 – Velvet Harbor – Seventeen Lanterns.flac",
@@ -50620,9 +52246,9 @@
    "owned": true
   },
   {
-   "id": "9-en-dash-artist-with",
+   "id": "9-en-dash-artist-with-artist",
    "library": "Seventeen Lanterns",
-   "file": "03 – Velvet Harbor – Seventeen Lanterns (with Bo Rix).flac",
+   "file": "03 – Velvet Harbor – Seventeen Lanterns (with Velvet Harbor).flac",
    "owned": true
   },
   {
@@ -50758,6 +52384,12 @@
    "owned": false
   },
   {
+   "id": "9-en-dash-artist-with",
+   "library": "Seventeen Lanterns",
+   "file": "03 – Velvet Harbor – Seventeen Lanterns (with Bo Rix).flac",
+   "owned": false
+  },
+  {
    "id": "9-number-the-artist-exact",
    "library": "Seventeen Lanterns",
    "file": "03 - The Velvet Harbor - Seventeen Lanterns.flac",
@@ -50806,9 +52438,9 @@
    "owned": true
   },
   {
-   "id": "9-number-the-artist-with",
+   "id": "9-number-the-artist-with-artist",
    "library": "Seventeen Lanterns",
-   "file": "03 - The Velvet Harbor - Seventeen Lanterns (with Bo Rix).flac",
+   "file": "03 - The Velvet Harbor - Seventeen Lanterns (with Velvet Harbor).flac",
    "owned": true
   },
   {
@@ -50944,6 +52576,12 @@
    "owned": false
   },
   {
+   "id": "9-number-the-artist-with",
+   "library": "Seventeen Lanterns",
+   "file": "03 - The Velvet Harbor - Seventeen Lanterns (with Bo Rix).flac",
+   "owned": false
+  },
+  {
    "id": "9-paren-number-exact",
    "library": "Seventeen Lanterns",
    "file": "(03) Seventeen Lanterns.flac",
@@ -50992,9 +52630,9 @@
    "owned": true
   },
   {
-   "id": "9-paren-number-with",
+   "id": "9-paren-number-with-artist",
    "library": "Seventeen Lanterns",
-   "file": "(03) Seventeen Lanterns (with Bo Rix).flac",
+   "file": "(03) Seventeen Lanterns (with Velvet Harbor).flac",
    "owned": true
   },
   {
@@ -51130,6 +52768,12 @@
    "owned": false
   },
   {
+   "id": "9-paren-number-with",
+   "library": "Seventeen Lanterns",
+   "file": "(03) Seventeen Lanterns (with Bo Rix).flac",
+   "owned": false
+  },
+  {
    "id": "9-square-number-exact",
    "library": "Seventeen Lanterns",
    "file": "[03] Seventeen Lanterns.flac",
@@ -51178,9 +52822,9 @@
    "owned": true
   },
   {
-   "id": "9-square-number-with",
+   "id": "9-square-number-with-artist",
    "library": "Seventeen Lanterns",
-   "file": "[03] Seventeen Lanterns (with Bo Rix).flac",
+   "file": "[03] Seventeen Lanterns (with Velvet Harbor).flac",
    "owned": true
   },
   {
@@ -51316,6 +52960,12 @@
    "owned": false
   },
   {
+   "id": "9-square-number-with",
+   "library": "Seventeen Lanterns",
+   "file": "[03] Seventeen Lanterns (with Bo Rix).flac",
+   "owned": false
+  },
+  {
    "id": "9-square-number-dash-exact",
    "library": "Seventeen Lanterns",
    "file": "[03] - Seventeen Lanterns.flac",
@@ -51364,9 +53014,9 @@
    "owned": true
   },
   {
-   "id": "9-square-number-dash-with",
+   "id": "9-square-number-dash-with-artist",
    "library": "Seventeen Lanterns",
-   "file": "[03] - Seventeen Lanterns (with Bo Rix).flac",
+   "file": "[03] - Seventeen Lanterns (with Velvet Harbor).flac",
    "owned": true
   },
   {
@@ -51502,6 +53152,12 @@
    "owned": false
   },
   {
+   "id": "9-square-number-dash-with",
+   "library": "Seventeen Lanterns",
+   "file": "[03] - Seventeen Lanterns (with Bo Rix).flac",
+   "owned": false
+  },
+  {
    "id": "9-title-artist-exact",
    "library": "Seventeen Lanterns",
    "file": "03 Seventeen Lanterns - Velvet Harbor.flac",
@@ -51550,9 +53206,9 @@
    "owned": true
   },
   {
-   "id": "9-title-artist-with",
+   "id": "9-title-artist-with-artist",
    "library": "Seventeen Lanterns",
-   "file": "03 Seventeen Lanterns (with Bo Rix) - Velvet Harbor.flac",
+   "file": "03 Seventeen Lanterns (with Velvet Harbor) - Velvet Harbor.flac",
    "owned": true
   },
   {
@@ -51688,6 +53344,12 @@
    "owned": false
   },
   {
+   "id": "9-title-artist-with",
+   "library": "Seventeen Lanterns",
+   "file": "03 Seventeen Lanterns (with Bo Rix) - Velvet Harbor.flac",
+   "owned": false
+  },
+  {
    "id": "9-number-title-artist-exact",
    "library": "Seventeen Lanterns",
    "file": "03 - Seventeen Lanterns - Velvet Harbor.flac",
@@ -51736,9 +53398,9 @@
    "owned": true
   },
   {
-   "id": "9-number-title-artist-with",
+   "id": "9-number-title-artist-with-artist",
    "library": "Seventeen Lanterns",
-   "file": "03 - Seventeen Lanterns (with Bo Rix) - Velvet Harbor.flac",
+   "file": "03 - Seventeen Lanterns (with Velvet Harbor) - Velvet Harbor.flac",
    "owned": true
   },
   {
@@ -51874,6 +53536,12 @@
    "owned": false
   },
   {
+   "id": "9-number-title-artist-with",
+   "library": "Seventeen Lanterns",
+   "file": "03 - Seventeen Lanterns (with Bo Rix) - Velvet Harbor.flac",
+   "owned": false
+  },
+  {
    "id": "9-number-guest-exact",
    "library": "Seventeen Lanterns",
    "file": "03 - Mira Okonkwo - Seventeen Lanterns.flac",
@@ -51922,9 +53590,9 @@
    "owned": true
   },
   {
-   "id": "9-number-guest-with",
+   "id": "9-number-guest-with-artist",
    "library": "Seventeen Lanterns",
-   "file": "03 - Mira Okonkwo - Seventeen Lanterns (with Bo Rix).flac",
+   "file": "03 - Mira Okonkwo - Seventeen Lanterns (with Velvet Harbor).flac",
    "owned": true
   },
   {
@@ -52060,6 +53728,12 @@
    "owned": false
   },
   {
+   "id": "9-number-guest-with",
+   "library": "Seventeen Lanterns",
+   "file": "03 - Mira Okonkwo - Seventeen Lanterns (with Bo Rix).flac",
+   "owned": false
+  },
+  {
    "id": "9-number-va-exact",
    "library": "Seventeen Lanterns",
    "file": "03 - VA - Seventeen Lanterns.flac",
@@ -52108,9 +53782,9 @@
    "owned": true
   },
   {
-   "id": "9-number-va-with",
+   "id": "9-number-va-with-artist",
    "library": "Seventeen Lanterns",
-   "file": "03 - VA - Seventeen Lanterns (with Bo Rix).flac",
+   "file": "03 - VA - Seventeen Lanterns (with Velvet Harbor).flac",
    "owned": true
   },
   {
@@ -52243,6 +53917,12 @@
    "id": "9-number-va-reprise",
    "library": "Seventeen Lanterns",
    "file": "03 - VA - Seventeen Lanterns (Reprise).flac",
+   "owned": false
+  },
+  {
+   "id": "9-number-va-with",
+   "library": "Seventeen Lanterns",
+   "file": "03 - VA - Seventeen Lanterns (with Bo Rix).flac",
    "owned": false
   },
   {

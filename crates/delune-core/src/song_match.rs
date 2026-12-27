@@ -1280,6 +1280,69 @@ mod tests {
         assert!(!same_song("?!", "..."));
     }
 
+    /// The tenth review: who a credit names, where a title is from, work numbers, significant
+    /// numbers, and tags after a dash.
+    #[test]
+    fn credits_sources_and_numbers_name_recordings() {
+        let c = ["Velvet Harbor", "Glass Hours"];
+        let owns = |file: &str, library: &str| file_match(file, library, &c) > 0;
+        // "With" someone else is another recording; with the album's artist it isn't.
+        assert!(!owns("01 Sundial (with Bo Rix).flac", "Sundial"));
+        assert!(!owns("01 Sundial.flac", "Sundial (with Bo Rix)"));
+        assert!(owns("01 Sundial.flac", "Sundial (with Velvet Harbor)"));
+        assert!(owns("01 Sundial (with Velvet Harbor).flac", "Sundial"));
+        for group in
+            ["the Kestrel Trio", "Moss Quartet", "Harbor Orchestra", "Elm Philharmonic", "the Choir", "Brass Band"]
+        {
+            assert!(!owns(&format!("01 Sundial (feat. {group}).flac"), "Sundial"), "{group}");
+            assert!(!owns(&format!("01 Sundial (with {group}).flac"), "Sundial"), "{group}");
+        }
+        assert!(owns("01 Sundial (feat. Bo Rix).flac", "Sundial"));
+        // A source names a release kind or a quoted title; a venue or a tour is another recording.
+        for source in [
+            "From the Film",
+            "From the Motion Picture Soundtrack",
+            "From \u{201c}Paper Ships\u{201d}",
+            "Taken from the Album",
+        ] {
+            assert!(owns(&format!("01 Sundial ({source}).flac"), "Sundial"), "{source}");
+            assert!(owns(&format!("01 Sundial - {source}.flac"), "Sundial"), "{source}");
+        }
+        for venue in ["From the Concert", "From the Tour", "From Elm Hall", "From the Session", "From Live at Elm Hall"]
+        {
+            assert!(!owns(&format!("01 Sundial ({venue}).flac"), "Sundial"), "{venue}");
+            assert!(!owns(&format!("01 Sundial - {venue}.flac"), "Sundial"), "{venue}");
+        }
+        // Catalogue numbers never hide a version; classical work numbers are the work.
+        for code in ["RMX-1234", "MIX01", "EDIT2", "DEMO3", "LIVE77", "V2", "VER-2", "REV3", "TAKE4", "DUB1"] {
+            assert!(!is_catalogue(code), "{code}");
+            assert!(!owns(&format!("01 Sundial [{code}].flac"), "Sundial"), "{code}");
+        }
+        assert!(is_catalogue("ABC-1234"));
+        for work in
+            ["BWV 1007", "Op. 27", "K. 545", "KV 331", "Hob. XVI", "D. 960", "RV 269", "HWV 56", "S. 244", "WoO 59"]
+        {
+            assert!(!owns(&format!("01 Sundial ({work}).flac"), "Sundial"), "{work}");
+        }
+        // Numbers that name a version or a part stay; a disc number doesn't.
+        for token in ["V2", "Ver2", "Rev2", "Mk2", "No2", "Act2", "Pt2", "Part2", "Rmx2"] {
+            assert!(!owns(&format!("01 Sundial {token}.flac"), "Sundial"), "{token}");
+            assert!(!owns(&format!("01 Sundial ({token}).flac"), "Sundial"), "{token}");
+        }
+        assert!(owns("01 Sundial (CD1).flac", "Sundial"));
+        // The tags a bracket drops drop after a dash too, and so does a bare year's remaster.
+        for tags in [
+            " - Remastered Edition",
+            " - Official Music Video",
+            " - Remasterizado",
+            " 2011 Remastered",
+            " (Produced by Bo Rix)",
+        ] {
+            assert!(owns(&format!("01 Sundial{tags}.flac"), "Sundial"), "{tags}");
+        }
+        assert!(owns("01-velvet_harbor-ひかり_-_24-bit_remaster.mp3", "ひかり (2011)"));
+    }
+
     /// The shared table (fixtures/matching/tracks.json) the web and iOS read too.
     #[test]
     fn the_shared_track_table_holds() {
@@ -1704,10 +1767,21 @@ mod tests {
 
     #[test]
     fn notes_in_brackets() {
-        for note in ["feat. bo", "featuring bo", "ft. bo", "ft", "with bo", "prod. bo", " with bo", "2011 remaster"] {
+        for note in ["feat. bo", "featuring bo", "ft. bo", "ft", "prod. bo", "produced by bo", "2011 remaster"] {
             assert!(is_note(note), "{note:?}");
         }
-        for words in ["ftw", "with_bo", "withering", "producer", "live", "bo rix remix", "", "featherless"] {
+        for words in [
+            "ftw",
+            "with_bo",
+            "withering",
+            "producer",
+            "live",
+            "bo rix remix",
+            "",
+            "featherless",
+            "with bo",
+            " with bo",
+        ] {
             assert!(!is_note(words), "{words:?}");
         }
         for words in ["monologue", "stereophonic", "mono single version", "bonus version", "reimagined", "music video"]
@@ -1744,21 +1818,23 @@ mod tests {
         for label in labels {
             assert!(is_dash_label(label), "{label:?}");
         }
+        // The same tags as in brackets.
+        for label in
+            ["Bonus", "Album", "Digital", "Remastered 2011 Version", "Remastered Edition", "Official Music Video"]
+        {
+            assert!(is_dash_label(label), "{label:?}");
+        }
         let not = [
-            "Bonus",
-            "Album",
             "Album Mix",
             "Track Bonus",
             "Remaster Mix",
             "Mono Live",
             "Live",
             "",
-            "Remastered 2011 Version",
             "Remaster 201",
             "Remaster 20111",
             "Remaster 20a1",
             "201 Remaster",
-            "Digital",
             "Bonus Version",
             "Album Track",
             "Version Remaster",
@@ -1780,7 +1856,7 @@ mod tests {
         assert_eq!(parts("a- b"), ["a- b"]);
         assert_eq!(parts("solo"), ["solo"]);
         assert_eq!(song_key("Glass Hours - Live - 2011 Remaster"), "glasshourslive");
-        assert_eq!(song_key("Glass Hours - Bonus"), "glasshoursbonus");
+        assert_eq!(song_key("Glass Hours - Bonus"), "glasshours", "the same tags as in brackets");
     }
 
     #[test]
@@ -1789,7 +1865,7 @@ mod tests {
         assert_eq!(song_key("Glass [Hours (Live)"), "glasshourslive");
         assert_eq!(song_key("Glass Hours [Explicit] (Live)"), "glasshourslive");
         assert_eq!(song_key("(Intro)"), "intro");
-        assert_eq!(song_key("Glass Hours (with Bo Rix) [Remix]"), "glasshoursremix");
+        assert_eq!(song_key("Glass Hours (with Bo Rix) [Remix]"), "glasshourswithborixremix");
         assert_eq!(song_key("Glass Hours featuring Bo"), "glasshours");
         assert_eq!(song_key("Glass Hours ft. Bo"), "glasshours");
         assert_eq!(song_key("Glass Hours ft Bo"), "glasshoursftbo", "\"ft\" without a dot is a word");
