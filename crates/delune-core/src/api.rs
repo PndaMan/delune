@@ -3703,6 +3703,8 @@ pub enum SplitBlocked {
     TooBig,
     /// No album artist, and guests in the artist: Tags and covers looks it up.
     NoAlbumArtist,
+    /// A name says a disc, but not every piece's: two songs would take one disc and track.
+    Discs,
 }
 
 /// An album Navidrome shows as several, because its tracks disagree on album tags.

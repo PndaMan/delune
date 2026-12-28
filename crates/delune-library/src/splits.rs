@@ -50,6 +50,9 @@ pub enum Blocked {
     /// No track names an album artist and the artists differ ("feat."), so the tags already agree: what it needs is an
     /// album artist, which Tags and covers looks up.
     NoAlbumArtist,
+    /// Its names say discs, but not of every piece: as one album, two songs would take one
+    /// disc and track. Its discs need setting first.
+    Discs,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -366,6 +369,8 @@ fn find_split(root: &Path, tracks: &[(PathBuf, Read)], known: &Known, into: Opti
         Some(Blocked::Copies)
     } else if changes.len() > MAX_FILES {
         Some(Blocked::TooBig)
+    } else if crowded(tracks, &discs, &extras) {
+        Some(Blocked::Discs)
     } else if changes.is_empty() && keys.len() > 1 {
         Some(Blocked::NoAlbumArtist)
     } else {
@@ -432,6 +437,22 @@ fn name_discs(target: &mut Values, tracks: &[(PathBuf, Read)]) {
     if most > 1 {
         target.insert(Field::DiscTotal, vec![most.to_string()]);
     }
+}
+
+/// Whether, as one album with `discs` set, two songs of `tracks` would take one disc and
+/// track (the worse copies, `extras`, aside). Only asked where a name says a disc: there
+/// the fix would take the disc from the name, so it mustn't lose a place.
+fn crowded(tracks: &[(PathBuf, Read)], discs: &[Option<u32>], extras: &[PathBuf]) -> bool {
+    if !tracks.iter().any(|(_, r)| crate::merge::named_disc(r).is_some()) {
+        return false;
+    }
+    let mut places: BTreeMap<(u32, u32), String> = BTreeMap::new();
+    tracks.iter().zip(discs).filter(|((p, _), _)| !extras.contains(p)).any(|((path, read), disc)| {
+        let Some(track) = read.track else { return false };
+        let song = crate::merge::song_key(read.title.as_deref(), path);
+        let disc = disc.unwrap_or_else(|| read.disc.unwrap_or(1).max(1));
+        places.insert((disc, track), song.clone()).is_some_and(|other| other != song)
+    })
 }
 
 /// A track's disc, changed to `disc` when that's another.
@@ -1027,6 +1048,14 @@ pub fn apply_in(root: &Path, finding: &Finding, batch: &str, describe: bool) -> 
                 }
             }
         }
+    }
+    // Never two songs at one place, whatever was shown.
+    let reads: Vec<(PathBuf, Read)> = kept
+        .iter()
+        .map(|p| album_tags::read(p).map(|r| (p.clone(), r)).map_err(ApplyError::Failed))
+        .collect::<Result<_, _>>()?;
+    if crowded(&reads, &discs, &[]) {
+        return Err(ApplyError::Blocked);
     }
     let done = album_tags::harmonise_discs(root, &kept, &target, &discs, batch)
         .map_err(|e| ApplyError::Failed(e.to_string()))?;

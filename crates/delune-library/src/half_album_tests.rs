@@ -2259,3 +2259,66 @@ fn other_songs_named_as_a_second_disc_wait_for_someone() {
     }
     report(&failures, count);
 }
+
+/// A three-disc rip where only some discs' names say so ("Glass Orchard", "Glass Orchard
+/// CD2", "Glass Orchard"), untagged: the discs can't all be told, so no fix may make it one
+/// album with two songs at one disc and track. Split albums says why, and a fix that would
+/// is refused when applied.
+#[test]
+fn discs_only_some_names_say_are_never_crowded_into_one_album() {
+    let mut failures = Vec::new();
+    let variants: [[Option<&str>; 3]; 3] =
+        [[None, Some("CD2"), None], [None, None, Some("CD3")], [Some("CD1"), None, Some("CD3")]];
+    for names in variants {
+        let root = tempfile::tempdir().unwrap();
+        for (disc, name) in names.iter().enumerate() {
+            let album = name.map_or_else(|| ALBUM.to_owned(), |n| format!("{ALBUM} {n}"));
+            let folder = name.map_or_else(|| format!("{ALBUM} (part {})", disc + 1), |_| album.clone());
+            let copy = Copy { album, numbers: Numbers::FromOne, total: Some(4), ..Copy::first() };
+            copy.stage(&root.path().join(format!("{ARTIST}/{folder}")), &(disc * 4..disc * 4 + 4).collect::<Vec<_>>());
+        }
+        let case = format!("{names:?}");
+        // Songs sharing a place with another of their album: the two plain parts may be
+        // one album already, as their tags say. A fix may never add to it.
+        let crowded = |root: &Path| {
+            let mut places: BTreeMap<String, BTreeSet<(u32, u32)>> = BTreeMap::new();
+            library(root)
+                .iter()
+                .filter(|file| {
+                    let read = album_tags::read(file).unwrap();
+                    let place = (read.disc.unwrap_or(1), read.track.unwrap_or(0));
+                    !places.entry(album_tags::navidrome_key(&read)).or_default().insert(place)
+                })
+                .count()
+        };
+        let before = crowded(root.path());
+        let scan = splits::scan(root.path());
+        if !scan.findings.iter().any(|f| f.blocked == Some(splits::Blocked::Discs)) {
+            failures.push(format!("{case}: no finding says why: {:?}", outcome(root.path()).listed));
+        }
+        fix_all(root.path()).unwrap_or_else(|e| failures.push(format!("{case}: Fix all: {e}")));
+        // Every Fix pressed, even one shown as blocked.
+        for finding in splits::scan(root.path()).findings {
+            let unblocked = splits::Finding { blocked: None, ..finding };
+            let _ = splits::apply(root.path(), &unblocked);
+        }
+        let after = crowded(root.path());
+        if after > before {
+            failures.push(format!("{case}: {before} songs crowded before, {after} after"));
+        }
+        let named: BTreeSet<String> = library(root.path())
+            .iter()
+            .filter_map(|f| album_tags::read(f).unwrap().values.get(&album_tags::Field::Album).cloned())
+            .flatten()
+            .collect();
+        for name in names.iter().flatten() {
+            if !named.contains(&format!("{ALBUM} {name}")) {
+                failures.push(format!("{case}: {name} lost from the name: {named:?}"));
+            }
+        }
+        if library(root.path()).len() != 12 {
+            failures.push(format!("{case}: {} files", library(root.path()).len()));
+        }
+    }
+    report(&failures, variants.len());
+}

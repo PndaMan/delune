@@ -266,7 +266,7 @@ enum AlbumTag: String, Decodable, Sendable {
 }
 
 enum SplitBlocked: String, Decodable, Sendable {
-    case otherAlbum = "other-album", copies, tooBig = "too-big", noAlbumArtist = "no-album-artist", unknown
+    case otherAlbum = "other-album", copies, tooBig = "too-big", noAlbumArtist = "no-album-artist", discs, unknown
     init(from decoder: any Decoder) throws {
         self = SplitBlocked(rawValue: try decoder.singleValueContainer().decode(String.self)) ?? .unknown
     }
@@ -277,6 +277,7 @@ enum SplitBlocked: String, Decodable, Sendable {
         case .copies: "Some tracks are here twice. Duplicates sorts it."
         case .tooBig: "Too many tracks to fix at once."
         case .noAlbumArtist: "No album artist. Tags and covers looks it up."
+        case .discs: "Two songs would share a disc and track. Set the discs first."
         case .unknown: "Can't be fixed here."
         }
     }
