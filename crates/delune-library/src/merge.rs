@@ -374,6 +374,12 @@ pub struct Songs {
     pub releases: std::collections::BTreeSet<String>,
     /// Its album's whole names (see [`edition_key`]).
     pub names: std::collections::BTreeSet<String>,
+    /// The discs its album's names say ("Glass Orchard CD2").
+    pub named_discs: std::collections::BTreeSet<u32>,
+    /// The discs its disc tags say.
+    pub tagged_discs: std::collections::BTreeSet<u32>,
+    /// Tracks without a disc tag.
+    pub untagged_discs: usize,
 }
 
 impl Songs {
@@ -412,7 +418,15 @@ impl Songs {
             self.releases.insert(release.trim().to_lowercase());
         }
         if let Some(album) = first(Field::Album) {
-            self.names.insert(edition_key(&album_disc(album).0));
+            let (base, disc) = album_disc(album);
+            self.names.insert(edition_key(&base));
+            self.named_discs.extend(disc);
+        }
+        match read.disc.filter(|d| *d > 0) {
+            Some(d) => {
+                self.tagged_discs.insert(d);
+            }
+            None => self.untagged_discs += 1,
         }
     }
 
@@ -427,6 +441,9 @@ impl Songs {
         self.years.extend(other.years.iter().cloned());
         self.releases.extend(other.releases.iter().cloned());
         self.names.extend(other.names.iter().cloned());
+        self.named_discs.extend(other.named_discs.iter().copied());
+        self.tagged_discs.extend(other.tagged_discs.iter().copied());
+        self.untagged_discs += other.untagged_discs;
         self
     }
 
@@ -500,8 +517,36 @@ impl Songs {
     ///
     /// Two whole editions share most of their songs, and two albums of one name number
     /// the same places with other songs, so those stay two.
+    ///
+    /// Where their names say other discs ("Glass Orchard" and "Glass Orchard (Disc 2)"),
+    /// they're sure only as two discs that fit together: both named for their discs, or
+    /// both tagged with theirs, of one release, no song or place in both. Otherwise at
+    /// most [`Fill::Unsure`].
     #[must_use]
     pub fn fills_in(&self, other: &Self) -> Fill {
+        let fill = self.fills_in_by_songs(other);
+        if self.named_discs == other.named_discs {
+            return fill;
+        }
+        let apart = |a: &std::collections::BTreeSet<u32>, b: &std::collections::BTreeSet<u32>| {
+            !a.is_empty() && !b.is_empty() && a.is_disjoint(b)
+        };
+        let named = apart(&self.named_discs, &other.named_discs);
+        let tagged =
+            self.untagged_discs == 0 && other.untagged_discs == 0 && apart(&self.tagged_discs, &other.tagged_discs);
+        let fit = (named || tagged)
+            && self.titles.is_disjoint(&other.titles)
+            && self.places.is_disjoint(&other.places)
+            && self.doubled + other.doubled == 0
+            && self.same_release(other);
+        match fill {
+            _ if fit => Fill::Yes,
+            Fill::No => Fill::No,
+            Fill::Yes | Fill::Unsure => Fill::Unsure,
+        }
+    }
+
+    fn fills_in_by_songs(&self, other: &Self) -> Fill {
         let (have, arriving) = (&self.titles, &other.titles);
         if have.is_empty() || arriving.is_empty() {
             return Fill::No;
@@ -620,11 +665,13 @@ pub fn named_disc(read: &crate::album_tags::Read) -> Option<u32> {
     read.values.get(&crate::album_tags::Field::Album).and_then(|v| v.first()).and_then(|a| album_disc(a).1)
 }
 
-/// A track's disc: the one its album's name says ("Glass Orchard CD2"), else its disc
-/// tag, else 1. Each disc of a rip is often tagged as disc 1 of its own.
+/// A track's disc: its disc tag, or the disc its album's name says ("Glass Orchard CD2")
+/// where the tag says no more than disc 1, as each disc of a rip is often tagged disc 1 of
+/// its own.
 #[must_use]
 pub fn disc_of(read: &crate::album_tags::Read) -> u32 {
-    named_disc(read).or(read.disc).unwrap_or(1).max(1)
+    let tagged = read.disc.unwrap_or(1).max(1);
+    named_disc(read).filter(|n| *n > 1 && tagged == 1).unwrap_or(tagged)
 }
 
 /// An album name with case, accents and punctuation folded, and nothing else dropped.
@@ -640,7 +687,7 @@ impl Edition {
         Self {
             release_id: release_id.map(str::trim).filter(|r| !r.is_empty()).map(str::to_lowercase),
             artist: artist_key(artist),
-            album: edition_key(&album_disc(album).0),
+            album: edition_key(album),
             year,
         }
     }

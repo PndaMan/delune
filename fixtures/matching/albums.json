@@ -386,6 +386,90 @@
    "same": true
   },
   {
+   "id": "0-cd1-bare",
+   "a": {
+    "artist": "Velvet Harbor",
+    "title": "Glass Hours"
+   },
+   "b": {
+    "artist": "Velvet Harbor",
+    "title": "Glass Hours CD1"
+   },
+   "same": true
+  },
+  {
+   "id": "0-cd-space-2",
+   "a": {
+    "artist": "Velvet Harbor",
+    "title": "Glass Hours"
+   },
+   "b": {
+    "artist": "Velvet Harbor",
+    "title": "Glass Hours CD 2"
+   },
+   "same": true
+  },
+  {
+   "id": "0-disc2-bare",
+   "a": {
+    "artist": "Velvet Harbor",
+    "title": "Glass Hours"
+   },
+   "b": {
+    "artist": "Velvet Harbor",
+    "title": "Glass Hours Disc2"
+   },
+   "same": true
+  },
+  {
+   "id": "0-dash-cd1",
+   "a": {
+    "artist": "Velvet Harbor",
+    "title": "Glass Hours"
+   },
+   "b": {
+    "artist": "Velvet Harbor",
+    "title": "Glass Hours - CD1"
+   },
+   "same": true
+  },
+  {
+   "id": "0-24-96",
+   "a": {
+    "artist": "Velvet Harbor",
+    "title": "Glass Hours"
+   },
+   "b": {
+    "artist": "Velvet Harbor",
+    "title": "Glass Hours [24-96]"
+   },
+   "same": true
+  },
+  {
+   "id": "0-bare-flac",
+   "a": {
+    "artist": "Velvet Harbor",
+    "title": "Glass Hours"
+   },
+   "b": {
+    "artist": "Velvet Harbor",
+    "title": "Glass Hours FLAC"
+   },
+   "same": true
+  },
+  {
+   "id": "0-dash-web",
+   "a": {
+    "artist": "Velvet Harbor",
+    "title": "Glass Hours"
+   },
+   "b": {
+    "artist": "Velvet Harbor",
+    "title": "Glass Hours - WEB"
+   },
+   "same": true
+  },
+  {
    "id": "0-full-width-deluxe",
    "a": {
     "artist": "Velvet Harbor",
@@ -490,6 +574,90 @@
    "b": {
     "artist": "Velvet Harbor",
     "title": "Glass Hours II"
+   },
+   "same": false
+  },
+  {
+   "id": "0-number",
+   "a": {
+    "artist": "Velvet Harbor",
+    "title": "Glass Hours"
+   },
+   "b": {
+    "artist": "Velvet Harbor",
+    "title": "Glass Hours 2"
+   },
+   "same": false
+  },
+  {
+   "id": "0-opus",
+   "a": {
+    "artist": "Velvet Harbor",
+    "title": "Glass Hours"
+   },
+   "b": {
+    "artist": "Velvet Harbor",
+    "title": "Glass Hours Opus"
+   },
+   "same": false
+  },
+  {
+   "id": "0-web-word",
+   "a": {
+    "artist": "Velvet Harbor",
+    "title": "Glass Hours"
+   },
+   "b": {
+    "artist": "Velvet Harbor",
+    "title": "Glass Hours Web"
+   },
+   "same": false
+  },
+  {
+   "id": "0-bit-word",
+   "a": {
+    "artist": "Velvet Harbor",
+    "title": "Glass Hours"
+   },
+   "b": {
+    "artist": "Velvet Harbor",
+    "title": "Glass Hours 8bit"
+   },
+   "same": false
+  },
+  {
+   "id": "0-bare-rate",
+   "a": {
+    "artist": "Velvet Harbor",
+    "title": "Glass Hours"
+   },
+   "b": {
+    "artist": "Velvet Harbor",
+    "title": "Glass Hours 24-96"
+   },
+   "same": false
+  },
+  {
+   "id": "0-disco",
+   "a": {
+    "artist": "Velvet Harbor",
+    "title": "Glass Hours"
+   },
+   "b": {
+    "artist": "Velvet Harbor",
+    "title": "Glass Hours Disco"
+   },
+   "same": false
+  },
+  {
+   "id": "0-bare-cd",
+   "a": {
+    "artist": "Velvet Harbor",
+    "title": "Glass Hours"
+   },
+   "b": {
+    "artist": "Velvet Harbor",
+    "title": "Glass Hours CD"
    },
    "same": false
   },
@@ -974,6 +1142,90 @@
    "same": true
   },
   {
+   "id": "1-cd1-bare",
+   "a": {
+    "artist": "Mira Okonkwo",
+    "title": "Northern Static"
+   },
+   "b": {
+    "artist": "Mira Okonkwo",
+    "title": "Northern Static CD1"
+   },
+   "same": true
+  },
+  {
+   "id": "1-cd-space-2",
+   "a": {
+    "artist": "Mira Okonkwo",
+    "title": "Northern Static"
+   },
+   "b": {
+    "artist": "Mira Okonkwo",
+    "title": "Northern Static CD 2"
+   },
+   "same": true
+  },
+  {
+   "id": "1-disc2-bare",
+   "a": {
+    "artist": "Mira Okonkwo",
+    "title": "Northern Static"
+   },
+   "b": {
+    "artist": "Mira Okonkwo",
+    "title": "Northern Static Disc2"
+   },
+   "same": true
+  },
+  {
+   "id": "1-dash-cd1",
+   "a": {
+    "artist": "Mira Okonkwo",
+    "title": "Northern Static"
+   },
+   "b": {
+    "artist": "Mira Okonkwo",
+    "title": "Northern Static - CD1"
+   },
+   "same": true
+  },
+  {
+   "id": "1-24-96",
+   "a": {
+    "artist": "Mira Okonkwo",
+    "title": "Northern Static"
+   },
+   "b": {
+    "artist": "Mira Okonkwo",
+    "title": "Northern Static [24-96]"
+   },
+   "same": true
+  },
+  {
+   "id": "1-bare-flac",
+   "a": {
+    "artist": "Mira Okonkwo",
+    "title": "Northern Static"
+   },
+   "b": {
+    "artist": "Mira Okonkwo",
+    "title": "Northern Static FLAC"
+   },
+   "same": true
+  },
+  {
+   "id": "1-dash-web",
+   "a": {
+    "artist": "Mira Okonkwo",
+    "title": "Northern Static"
+   },
+   "b": {
+    "artist": "Mira Okonkwo",
+    "title": "Northern Static - WEB"
+   },
+   "same": true
+  },
+  {
    "id": "1-full-width-deluxe",
    "a": {
     "artist": "Mira Okonkwo",
@@ -1078,6 +1330,90 @@
    "b": {
     "artist": "Mira Okonkwo",
     "title": "Northern Static II"
+   },
+   "same": false
+  },
+  {
+   "id": "1-number",
+   "a": {
+    "artist": "Mira Okonkwo",
+    "title": "Northern Static"
+   },
+   "b": {
+    "artist": "Mira Okonkwo",
+    "title": "Northern Static 2"
+   },
+   "same": false
+  },
+  {
+   "id": "1-opus",
+   "a": {
+    "artist": "Mira Okonkwo",
+    "title": "Northern Static"
+   },
+   "b": {
+    "artist": "Mira Okonkwo",
+    "title": "Northern Static Opus"
+   },
+   "same": false
+  },
+  {
+   "id": "1-web-word",
+   "a": {
+    "artist": "Mira Okonkwo",
+    "title": "Northern Static"
+   },
+   "b": {
+    "artist": "Mira Okonkwo",
+    "title": "Northern Static Web"
+   },
+   "same": false
+  },
+  {
+   "id": "1-bit-word",
+   "a": {
+    "artist": "Mira Okonkwo",
+    "title": "Northern Static"
+   },
+   "b": {
+    "artist": "Mira Okonkwo",
+    "title": "Northern Static 8bit"
+   },
+   "same": false
+  },
+  {
+   "id": "1-bare-rate",
+   "a": {
+    "artist": "Mira Okonkwo",
+    "title": "Northern Static"
+   },
+   "b": {
+    "artist": "Mira Okonkwo",
+    "title": "Northern Static 24-96"
+   },
+   "same": false
+  },
+  {
+   "id": "1-disco",
+   "a": {
+    "artist": "Mira Okonkwo",
+    "title": "Northern Static"
+   },
+   "b": {
+    "artist": "Mira Okonkwo",
+    "title": "Northern Static Disco"
+   },
+   "same": false
+  },
+  {
+   "id": "1-bare-cd",
+   "a": {
+    "artist": "Mira Okonkwo",
+    "title": "Northern Static"
+   },
+   "b": {
+    "artist": "Mira Okonkwo",
+    "title": "Northern Static CD"
    },
    "same": false
   },
@@ -1562,6 +1898,90 @@
    "same": true
   },
   {
+   "id": "2-cd1-bare",
+   "a": {
+    "artist": "Zoë Kraal",
+    "title": "Café Brindle"
+   },
+   "b": {
+    "artist": "Zoë Kraal",
+    "title": "Café Brindle CD1"
+   },
+   "same": true
+  },
+  {
+   "id": "2-cd-space-2",
+   "a": {
+    "artist": "Zoë Kraal",
+    "title": "Café Brindle"
+   },
+   "b": {
+    "artist": "Zoë Kraal",
+    "title": "Café Brindle CD 2"
+   },
+   "same": true
+  },
+  {
+   "id": "2-disc2-bare",
+   "a": {
+    "artist": "Zoë Kraal",
+    "title": "Café Brindle"
+   },
+   "b": {
+    "artist": "Zoë Kraal",
+    "title": "Café Brindle Disc2"
+   },
+   "same": true
+  },
+  {
+   "id": "2-dash-cd1",
+   "a": {
+    "artist": "Zoë Kraal",
+    "title": "Café Brindle"
+   },
+   "b": {
+    "artist": "Zoë Kraal",
+    "title": "Café Brindle - CD1"
+   },
+   "same": true
+  },
+  {
+   "id": "2-24-96",
+   "a": {
+    "artist": "Zoë Kraal",
+    "title": "Café Brindle"
+   },
+   "b": {
+    "artist": "Zoë Kraal",
+    "title": "Café Brindle [24-96]"
+   },
+   "same": true
+  },
+  {
+   "id": "2-bare-flac",
+   "a": {
+    "artist": "Zoë Kraal",
+    "title": "Café Brindle"
+   },
+   "b": {
+    "artist": "Zoë Kraal",
+    "title": "Café Brindle FLAC"
+   },
+   "same": true
+  },
+  {
+   "id": "2-dash-web",
+   "a": {
+    "artist": "Zoë Kraal",
+    "title": "Café Brindle"
+   },
+   "b": {
+    "artist": "Zoë Kraal",
+    "title": "Café Brindle - WEB"
+   },
+   "same": true
+  },
+  {
    "id": "2-full-width-deluxe",
    "a": {
     "artist": "Zoë Kraal",
@@ -1666,6 +2086,90 @@
    "b": {
     "artist": "Zoë Kraal",
     "title": "Café Brindle II"
+   },
+   "same": false
+  },
+  {
+   "id": "2-number",
+   "a": {
+    "artist": "Zoë Kraal",
+    "title": "Café Brindle"
+   },
+   "b": {
+    "artist": "Zoë Kraal",
+    "title": "Café Brindle 2"
+   },
+   "same": false
+  },
+  {
+   "id": "2-opus",
+   "a": {
+    "artist": "Zoë Kraal",
+    "title": "Café Brindle"
+   },
+   "b": {
+    "artist": "Zoë Kraal",
+    "title": "Café Brindle Opus"
+   },
+   "same": false
+  },
+  {
+   "id": "2-web-word",
+   "a": {
+    "artist": "Zoë Kraal",
+    "title": "Café Brindle"
+   },
+   "b": {
+    "artist": "Zoë Kraal",
+    "title": "Café Brindle Web"
+   },
+   "same": false
+  },
+  {
+   "id": "2-bit-word",
+   "a": {
+    "artist": "Zoë Kraal",
+    "title": "Café Brindle"
+   },
+   "b": {
+    "artist": "Zoë Kraal",
+    "title": "Café Brindle 8bit"
+   },
+   "same": false
+  },
+  {
+   "id": "2-bare-rate",
+   "a": {
+    "artist": "Zoë Kraal",
+    "title": "Café Brindle"
+   },
+   "b": {
+    "artist": "Zoë Kraal",
+    "title": "Café Brindle 24-96"
+   },
+   "same": false
+  },
+  {
+   "id": "2-disco",
+   "a": {
+    "artist": "Zoë Kraal",
+    "title": "Café Brindle"
+   },
+   "b": {
+    "artist": "Zoë Kraal",
+    "title": "Café Brindle Disco"
+   },
+   "same": false
+  },
+  {
+   "id": "2-bare-cd",
+   "a": {
+    "artist": "Zoë Kraal",
+    "title": "Café Brindle"
+   },
+   "b": {
+    "artist": "Zoë Kraal",
+    "title": "Café Brindle CD"
    },
    "same": false
   },
@@ -2162,6 +2666,90 @@
    "same": true
   },
   {
+   "id": "3-cd1-bare",
+   "a": {
+    "artist": "The Lantern Choir",
+    "title": "Brass Wicks"
+   },
+   "b": {
+    "artist": "The Lantern Choir",
+    "title": "Brass Wicks CD1"
+   },
+   "same": true
+  },
+  {
+   "id": "3-cd-space-2",
+   "a": {
+    "artist": "The Lantern Choir",
+    "title": "Brass Wicks"
+   },
+   "b": {
+    "artist": "The Lantern Choir",
+    "title": "Brass Wicks CD 2"
+   },
+   "same": true
+  },
+  {
+   "id": "3-disc2-bare",
+   "a": {
+    "artist": "The Lantern Choir",
+    "title": "Brass Wicks"
+   },
+   "b": {
+    "artist": "The Lantern Choir",
+    "title": "Brass Wicks Disc2"
+   },
+   "same": true
+  },
+  {
+   "id": "3-dash-cd1",
+   "a": {
+    "artist": "The Lantern Choir",
+    "title": "Brass Wicks"
+   },
+   "b": {
+    "artist": "The Lantern Choir",
+    "title": "Brass Wicks - CD1"
+   },
+   "same": true
+  },
+  {
+   "id": "3-24-96",
+   "a": {
+    "artist": "The Lantern Choir",
+    "title": "Brass Wicks"
+   },
+   "b": {
+    "artist": "The Lantern Choir",
+    "title": "Brass Wicks [24-96]"
+   },
+   "same": true
+  },
+  {
+   "id": "3-bare-flac",
+   "a": {
+    "artist": "The Lantern Choir",
+    "title": "Brass Wicks"
+   },
+   "b": {
+    "artist": "The Lantern Choir",
+    "title": "Brass Wicks FLAC"
+   },
+   "same": true
+  },
+  {
+   "id": "3-dash-web",
+   "a": {
+    "artist": "The Lantern Choir",
+    "title": "Brass Wicks"
+   },
+   "b": {
+    "artist": "The Lantern Choir",
+    "title": "Brass Wicks - WEB"
+   },
+   "same": true
+  },
+  {
    "id": "3-full-width-deluxe",
    "a": {
     "artist": "The Lantern Choir",
@@ -2266,6 +2854,90 @@
    "b": {
     "artist": "The Lantern Choir",
     "title": "Brass Wicks II"
+   },
+   "same": false
+  },
+  {
+   "id": "3-number",
+   "a": {
+    "artist": "The Lantern Choir",
+    "title": "Brass Wicks"
+   },
+   "b": {
+    "artist": "The Lantern Choir",
+    "title": "Brass Wicks 2"
+   },
+   "same": false
+  },
+  {
+   "id": "3-opus",
+   "a": {
+    "artist": "The Lantern Choir",
+    "title": "Brass Wicks"
+   },
+   "b": {
+    "artist": "The Lantern Choir",
+    "title": "Brass Wicks Opus"
+   },
+   "same": false
+  },
+  {
+   "id": "3-web-word",
+   "a": {
+    "artist": "The Lantern Choir",
+    "title": "Brass Wicks"
+   },
+   "b": {
+    "artist": "The Lantern Choir",
+    "title": "Brass Wicks Web"
+   },
+   "same": false
+  },
+  {
+   "id": "3-bit-word",
+   "a": {
+    "artist": "The Lantern Choir",
+    "title": "Brass Wicks"
+   },
+   "b": {
+    "artist": "The Lantern Choir",
+    "title": "Brass Wicks 8bit"
+   },
+   "same": false
+  },
+  {
+   "id": "3-bare-rate",
+   "a": {
+    "artist": "The Lantern Choir",
+    "title": "Brass Wicks"
+   },
+   "b": {
+    "artist": "The Lantern Choir",
+    "title": "Brass Wicks 24-96"
+   },
+   "same": false
+  },
+  {
+   "id": "3-disco",
+   "a": {
+    "artist": "The Lantern Choir",
+    "title": "Brass Wicks"
+   },
+   "b": {
+    "artist": "The Lantern Choir",
+    "title": "Brass Wicks Disco"
+   },
+   "same": false
+  },
+  {
+   "id": "3-bare-cd",
+   "a": {
+    "artist": "The Lantern Choir",
+    "title": "Brass Wicks"
+   },
+   "b": {
+    "artist": "The Lantern Choir",
+    "title": "Brass Wicks CD"
    },
    "same": false
   },
@@ -2762,6 +3434,90 @@
    "same": true
   },
   {
+   "id": "4-cd1-bare",
+   "a": {
+    "artist": "Salt & Ember",
+    "title": "Kettles & Kites"
+   },
+   "b": {
+    "artist": "Salt & Ember",
+    "title": "Kettles & Kites CD1"
+   },
+   "same": true
+  },
+  {
+   "id": "4-cd-space-2",
+   "a": {
+    "artist": "Salt & Ember",
+    "title": "Kettles & Kites"
+   },
+   "b": {
+    "artist": "Salt & Ember",
+    "title": "Kettles & Kites CD 2"
+   },
+   "same": true
+  },
+  {
+   "id": "4-disc2-bare",
+   "a": {
+    "artist": "Salt & Ember",
+    "title": "Kettles & Kites"
+   },
+   "b": {
+    "artist": "Salt & Ember",
+    "title": "Kettles & Kites Disc2"
+   },
+   "same": true
+  },
+  {
+   "id": "4-dash-cd1",
+   "a": {
+    "artist": "Salt & Ember",
+    "title": "Kettles & Kites"
+   },
+   "b": {
+    "artist": "Salt & Ember",
+    "title": "Kettles & Kites - CD1"
+   },
+   "same": true
+  },
+  {
+   "id": "4-24-96",
+   "a": {
+    "artist": "Salt & Ember",
+    "title": "Kettles & Kites"
+   },
+   "b": {
+    "artist": "Salt & Ember",
+    "title": "Kettles & Kites [24-96]"
+   },
+   "same": true
+  },
+  {
+   "id": "4-bare-flac",
+   "a": {
+    "artist": "Salt & Ember",
+    "title": "Kettles & Kites"
+   },
+   "b": {
+    "artist": "Salt & Ember",
+    "title": "Kettles & Kites FLAC"
+   },
+   "same": true
+  },
+  {
+   "id": "4-dash-web",
+   "a": {
+    "artist": "Salt & Ember",
+    "title": "Kettles & Kites"
+   },
+   "b": {
+    "artist": "Salt & Ember",
+    "title": "Kettles & Kites - WEB"
+   },
+   "same": true
+  },
+  {
    "id": "4-full-width-deluxe",
    "a": {
     "artist": "Salt & Ember",
@@ -2866,6 +3622,90 @@
    "b": {
     "artist": "Salt & Ember",
     "title": "Kettles & Kites II"
+   },
+   "same": false
+  },
+  {
+   "id": "4-number",
+   "a": {
+    "artist": "Salt & Ember",
+    "title": "Kettles & Kites"
+   },
+   "b": {
+    "artist": "Salt & Ember",
+    "title": "Kettles & Kites 2"
+   },
+   "same": false
+  },
+  {
+   "id": "4-opus",
+   "a": {
+    "artist": "Salt & Ember",
+    "title": "Kettles & Kites"
+   },
+   "b": {
+    "artist": "Salt & Ember",
+    "title": "Kettles & Kites Opus"
+   },
+   "same": false
+  },
+  {
+   "id": "4-web-word",
+   "a": {
+    "artist": "Salt & Ember",
+    "title": "Kettles & Kites"
+   },
+   "b": {
+    "artist": "Salt & Ember",
+    "title": "Kettles & Kites Web"
+   },
+   "same": false
+  },
+  {
+   "id": "4-bit-word",
+   "a": {
+    "artist": "Salt & Ember",
+    "title": "Kettles & Kites"
+   },
+   "b": {
+    "artist": "Salt & Ember",
+    "title": "Kettles & Kites 8bit"
+   },
+   "same": false
+  },
+  {
+   "id": "4-bare-rate",
+   "a": {
+    "artist": "Salt & Ember",
+    "title": "Kettles & Kites"
+   },
+   "b": {
+    "artist": "Salt & Ember",
+    "title": "Kettles & Kites 24-96"
+   },
+   "same": false
+  },
+  {
+   "id": "4-disco",
+   "a": {
+    "artist": "Salt & Ember",
+    "title": "Kettles & Kites"
+   },
+   "b": {
+    "artist": "Salt & Ember",
+    "title": "Kettles & Kites Disco"
+   },
+   "same": false
+  },
+  {
+   "id": "4-bare-cd",
+   "a": {
+    "artist": "Salt & Ember",
+    "title": "Kettles & Kites"
+   },
+   "b": {
+    "artist": "Salt & Ember",
+    "title": "Kettles & Kites CD"
    },
    "same": false
   },
@@ -3350,6 +4190,90 @@
    "same": true
   },
   {
+   "id": "5-cd1-bare",
+   "a": {
+    "artist": "Jonás Pell",
+    "title": "Hullo, Kestrel!"
+   },
+   "b": {
+    "artist": "Jonás Pell",
+    "title": "Hullo, Kestrel! CD1"
+   },
+   "same": true
+  },
+  {
+   "id": "5-cd-space-2",
+   "a": {
+    "artist": "Jonás Pell",
+    "title": "Hullo, Kestrel!"
+   },
+   "b": {
+    "artist": "Jonás Pell",
+    "title": "Hullo, Kestrel! CD 2"
+   },
+   "same": true
+  },
+  {
+   "id": "5-disc2-bare",
+   "a": {
+    "artist": "Jonás Pell",
+    "title": "Hullo, Kestrel!"
+   },
+   "b": {
+    "artist": "Jonás Pell",
+    "title": "Hullo, Kestrel! Disc2"
+   },
+   "same": true
+  },
+  {
+   "id": "5-dash-cd1",
+   "a": {
+    "artist": "Jonás Pell",
+    "title": "Hullo, Kestrel!"
+   },
+   "b": {
+    "artist": "Jonás Pell",
+    "title": "Hullo, Kestrel! - CD1"
+   },
+   "same": true
+  },
+  {
+   "id": "5-24-96",
+   "a": {
+    "artist": "Jonás Pell",
+    "title": "Hullo, Kestrel!"
+   },
+   "b": {
+    "artist": "Jonás Pell",
+    "title": "Hullo, Kestrel! [24-96]"
+   },
+   "same": true
+  },
+  {
+   "id": "5-bare-flac",
+   "a": {
+    "artist": "Jonás Pell",
+    "title": "Hullo, Kestrel!"
+   },
+   "b": {
+    "artist": "Jonás Pell",
+    "title": "Hullo, Kestrel! FLAC"
+   },
+   "same": true
+  },
+  {
+   "id": "5-dash-web",
+   "a": {
+    "artist": "Jonás Pell",
+    "title": "Hullo, Kestrel!"
+   },
+   "b": {
+    "artist": "Jonás Pell",
+    "title": "Hullo, Kestrel! - WEB"
+   },
+   "same": true
+  },
+  {
    "id": "5-full-width-deluxe",
    "a": {
     "artist": "Jonás Pell",
@@ -3454,6 +4378,90 @@
    "b": {
     "artist": "Jonás Pell",
     "title": "Hullo, Kestrel! II"
+   },
+   "same": false
+  },
+  {
+   "id": "5-number",
+   "a": {
+    "artist": "Jonás Pell",
+    "title": "Hullo, Kestrel!"
+   },
+   "b": {
+    "artist": "Jonás Pell",
+    "title": "Hullo, Kestrel! 2"
+   },
+   "same": false
+  },
+  {
+   "id": "5-opus",
+   "a": {
+    "artist": "Jonás Pell",
+    "title": "Hullo, Kestrel!"
+   },
+   "b": {
+    "artist": "Jonás Pell",
+    "title": "Hullo, Kestrel! Opus"
+   },
+   "same": false
+  },
+  {
+   "id": "5-web-word",
+   "a": {
+    "artist": "Jonás Pell",
+    "title": "Hullo, Kestrel!"
+   },
+   "b": {
+    "artist": "Jonás Pell",
+    "title": "Hullo, Kestrel! Web"
+   },
+   "same": false
+  },
+  {
+   "id": "5-bit-word",
+   "a": {
+    "artist": "Jonás Pell",
+    "title": "Hullo, Kestrel!"
+   },
+   "b": {
+    "artist": "Jonás Pell",
+    "title": "Hullo, Kestrel! 8bit"
+   },
+   "same": false
+  },
+  {
+   "id": "5-bare-rate",
+   "a": {
+    "artist": "Jonás Pell",
+    "title": "Hullo, Kestrel!"
+   },
+   "b": {
+    "artist": "Jonás Pell",
+    "title": "Hullo, Kestrel! 24-96"
+   },
+   "same": false
+  },
+  {
+   "id": "5-disco",
+   "a": {
+    "artist": "Jonás Pell",
+    "title": "Hullo, Kestrel!"
+   },
+   "b": {
+    "artist": "Jonás Pell",
+    "title": "Hullo, Kestrel! Disco"
+   },
+   "same": false
+  },
+  {
+   "id": "5-bare-cd",
+   "a": {
+    "artist": "Jonás Pell",
+    "title": "Hullo, Kestrel!"
+   },
+   "b": {
+    "artist": "Jonás Pell",
+    "title": "Hullo, Kestrel! CD"
    },
    "same": false
   },
@@ -3938,6 +4946,90 @@
    "same": true
   },
   {
+   "id": "6-cd1-bare",
+   "a": {
+    "artist": "Quiet Orbit",
+    "title": "Don't Fold Now"
+   },
+   "b": {
+    "artist": "Quiet Orbit",
+    "title": "Don't Fold Now CD1"
+   },
+   "same": true
+  },
+  {
+   "id": "6-cd-space-2",
+   "a": {
+    "artist": "Quiet Orbit",
+    "title": "Don't Fold Now"
+   },
+   "b": {
+    "artist": "Quiet Orbit",
+    "title": "Don't Fold Now CD 2"
+   },
+   "same": true
+  },
+  {
+   "id": "6-disc2-bare",
+   "a": {
+    "artist": "Quiet Orbit",
+    "title": "Don't Fold Now"
+   },
+   "b": {
+    "artist": "Quiet Orbit",
+    "title": "Don't Fold Now Disc2"
+   },
+   "same": true
+  },
+  {
+   "id": "6-dash-cd1",
+   "a": {
+    "artist": "Quiet Orbit",
+    "title": "Don't Fold Now"
+   },
+   "b": {
+    "artist": "Quiet Orbit",
+    "title": "Don't Fold Now - CD1"
+   },
+   "same": true
+  },
+  {
+   "id": "6-24-96",
+   "a": {
+    "artist": "Quiet Orbit",
+    "title": "Don't Fold Now"
+   },
+   "b": {
+    "artist": "Quiet Orbit",
+    "title": "Don't Fold Now [24-96]"
+   },
+   "same": true
+  },
+  {
+   "id": "6-bare-flac",
+   "a": {
+    "artist": "Quiet Orbit",
+    "title": "Don't Fold Now"
+   },
+   "b": {
+    "artist": "Quiet Orbit",
+    "title": "Don't Fold Now FLAC"
+   },
+   "same": true
+  },
+  {
+   "id": "6-dash-web",
+   "a": {
+    "artist": "Quiet Orbit",
+    "title": "Don't Fold Now"
+   },
+   "b": {
+    "artist": "Quiet Orbit",
+    "title": "Don't Fold Now - WEB"
+   },
+   "same": true
+  },
+  {
    "id": "6-full-width-deluxe",
    "a": {
     "artist": "Quiet Orbit",
@@ -4042,6 +5134,90 @@
    "b": {
     "artist": "Quiet Orbit",
     "title": "Don't Fold Now II"
+   },
+   "same": false
+  },
+  {
+   "id": "6-number",
+   "a": {
+    "artist": "Quiet Orbit",
+    "title": "Don't Fold Now"
+   },
+   "b": {
+    "artist": "Quiet Orbit",
+    "title": "Don't Fold Now 2"
+   },
+   "same": false
+  },
+  {
+   "id": "6-opus",
+   "a": {
+    "artist": "Quiet Orbit",
+    "title": "Don't Fold Now"
+   },
+   "b": {
+    "artist": "Quiet Orbit",
+    "title": "Don't Fold Now Opus"
+   },
+   "same": false
+  },
+  {
+   "id": "6-web-word",
+   "a": {
+    "artist": "Quiet Orbit",
+    "title": "Don't Fold Now"
+   },
+   "b": {
+    "artist": "Quiet Orbit",
+    "title": "Don't Fold Now Web"
+   },
+   "same": false
+  },
+  {
+   "id": "6-bit-word",
+   "a": {
+    "artist": "Quiet Orbit",
+    "title": "Don't Fold Now"
+   },
+   "b": {
+    "artist": "Quiet Orbit",
+    "title": "Don't Fold Now 8bit"
+   },
+   "same": false
+  },
+  {
+   "id": "6-bare-rate",
+   "a": {
+    "artist": "Quiet Orbit",
+    "title": "Don't Fold Now"
+   },
+   "b": {
+    "artist": "Quiet Orbit",
+    "title": "Don't Fold Now 24-96"
+   },
+   "same": false
+  },
+  {
+   "id": "6-disco",
+   "a": {
+    "artist": "Quiet Orbit",
+    "title": "Don't Fold Now"
+   },
+   "b": {
+    "artist": "Quiet Orbit",
+    "title": "Don't Fold Now Disco"
+   },
+   "same": false
+  },
+  {
+   "id": "6-bare-cd",
+   "a": {
+    "artist": "Quiet Orbit",
+    "title": "Don't Fold Now"
+   },
+   "b": {
+    "artist": "Quiet Orbit",
+    "title": "Don't Fold Now CD"
    },
    "same": false
   },
@@ -4526,6 +5702,90 @@
    "same": true
   },
   {
+   "id": "7-cd1-bare",
+   "a": {
+    "artist": "Ilse Brandvold",
+    "title": "Copper Weather"
+   },
+   "b": {
+    "artist": "Ilse Brandvold",
+    "title": "Copper Weather CD1"
+   },
+   "same": true
+  },
+  {
+   "id": "7-cd-space-2",
+   "a": {
+    "artist": "Ilse Brandvold",
+    "title": "Copper Weather"
+   },
+   "b": {
+    "artist": "Ilse Brandvold",
+    "title": "Copper Weather CD 2"
+   },
+   "same": true
+  },
+  {
+   "id": "7-disc2-bare",
+   "a": {
+    "artist": "Ilse Brandvold",
+    "title": "Copper Weather"
+   },
+   "b": {
+    "artist": "Ilse Brandvold",
+    "title": "Copper Weather Disc2"
+   },
+   "same": true
+  },
+  {
+   "id": "7-dash-cd1",
+   "a": {
+    "artist": "Ilse Brandvold",
+    "title": "Copper Weather"
+   },
+   "b": {
+    "artist": "Ilse Brandvold",
+    "title": "Copper Weather - CD1"
+   },
+   "same": true
+  },
+  {
+   "id": "7-24-96",
+   "a": {
+    "artist": "Ilse Brandvold",
+    "title": "Copper Weather"
+   },
+   "b": {
+    "artist": "Ilse Brandvold",
+    "title": "Copper Weather [24-96]"
+   },
+   "same": true
+  },
+  {
+   "id": "7-bare-flac",
+   "a": {
+    "artist": "Ilse Brandvold",
+    "title": "Copper Weather"
+   },
+   "b": {
+    "artist": "Ilse Brandvold",
+    "title": "Copper Weather FLAC"
+   },
+   "same": true
+  },
+  {
+   "id": "7-dash-web",
+   "a": {
+    "artist": "Ilse Brandvold",
+    "title": "Copper Weather"
+   },
+   "b": {
+    "artist": "Ilse Brandvold",
+    "title": "Copper Weather - WEB"
+   },
+   "same": true
+  },
+  {
    "id": "7-full-width-deluxe",
    "a": {
     "artist": "Ilse Brandvold",
@@ -4630,6 +5890,90 @@
    "b": {
     "artist": "Ilse Brandvold",
     "title": "Copper Weather II"
+   },
+   "same": false
+  },
+  {
+   "id": "7-number",
+   "a": {
+    "artist": "Ilse Brandvold",
+    "title": "Copper Weather"
+   },
+   "b": {
+    "artist": "Ilse Brandvold",
+    "title": "Copper Weather 2"
+   },
+   "same": false
+  },
+  {
+   "id": "7-opus",
+   "a": {
+    "artist": "Ilse Brandvold",
+    "title": "Copper Weather"
+   },
+   "b": {
+    "artist": "Ilse Brandvold",
+    "title": "Copper Weather Opus"
+   },
+   "same": false
+  },
+  {
+   "id": "7-web-word",
+   "a": {
+    "artist": "Ilse Brandvold",
+    "title": "Copper Weather"
+   },
+   "b": {
+    "artist": "Ilse Brandvold",
+    "title": "Copper Weather Web"
+   },
+   "same": false
+  },
+  {
+   "id": "7-bit-word",
+   "a": {
+    "artist": "Ilse Brandvold",
+    "title": "Copper Weather"
+   },
+   "b": {
+    "artist": "Ilse Brandvold",
+    "title": "Copper Weather 8bit"
+   },
+   "same": false
+  },
+  {
+   "id": "7-bare-rate",
+   "a": {
+    "artist": "Ilse Brandvold",
+    "title": "Copper Weather"
+   },
+   "b": {
+    "artist": "Ilse Brandvold",
+    "title": "Copper Weather 24-96"
+   },
+   "same": false
+  },
+  {
+   "id": "7-disco",
+   "a": {
+    "artist": "Ilse Brandvold",
+    "title": "Copper Weather"
+   },
+   "b": {
+    "artist": "Ilse Brandvold",
+    "title": "Copper Weather Disco"
+   },
+   "same": false
+  },
+  {
+   "id": "7-bare-cd",
+   "a": {
+    "artist": "Ilse Brandvold",
+    "title": "Copper Weather"
+   },
+   "b": {
+    "artist": "Ilse Brandvold",
+    "title": "Copper Weather CD"
    },
    "same": false
   },
@@ -5126,6 +6470,90 @@
    "same": true
   },
   {
+   "id": "8-cd1-bare",
+   "a": {
+    "artist": "The Tin Lantern Club",
+    "title": "Sundial"
+   },
+   "b": {
+    "artist": "The Tin Lantern Club",
+    "title": "Sundial CD1"
+   },
+   "same": true
+  },
+  {
+   "id": "8-cd-space-2",
+   "a": {
+    "artist": "The Tin Lantern Club",
+    "title": "Sundial"
+   },
+   "b": {
+    "artist": "The Tin Lantern Club",
+    "title": "Sundial CD 2"
+   },
+   "same": true
+  },
+  {
+   "id": "8-disc2-bare",
+   "a": {
+    "artist": "The Tin Lantern Club",
+    "title": "Sundial"
+   },
+   "b": {
+    "artist": "The Tin Lantern Club",
+    "title": "Sundial Disc2"
+   },
+   "same": true
+  },
+  {
+   "id": "8-dash-cd1",
+   "a": {
+    "artist": "The Tin Lantern Club",
+    "title": "Sundial"
+   },
+   "b": {
+    "artist": "The Tin Lantern Club",
+    "title": "Sundial - CD1"
+   },
+   "same": true
+  },
+  {
+   "id": "8-24-96",
+   "a": {
+    "artist": "The Tin Lantern Club",
+    "title": "Sundial"
+   },
+   "b": {
+    "artist": "The Tin Lantern Club",
+    "title": "Sundial [24-96]"
+   },
+   "same": true
+  },
+  {
+   "id": "8-bare-flac",
+   "a": {
+    "artist": "The Tin Lantern Club",
+    "title": "Sundial"
+   },
+   "b": {
+    "artist": "The Tin Lantern Club",
+    "title": "Sundial FLAC"
+   },
+   "same": true
+  },
+  {
+   "id": "8-dash-web",
+   "a": {
+    "artist": "The Tin Lantern Club",
+    "title": "Sundial"
+   },
+   "b": {
+    "artist": "The Tin Lantern Club",
+    "title": "Sundial - WEB"
+   },
+   "same": true
+  },
+  {
    "id": "8-full-width-deluxe",
    "a": {
     "artist": "The Tin Lantern Club",
@@ -5230,6 +6658,90 @@
    "b": {
     "artist": "The Tin Lantern Club",
     "title": "Sundial II"
+   },
+   "same": false
+  },
+  {
+   "id": "8-number",
+   "a": {
+    "artist": "The Tin Lantern Club",
+    "title": "Sundial"
+   },
+   "b": {
+    "artist": "The Tin Lantern Club",
+    "title": "Sundial 2"
+   },
+   "same": false
+  },
+  {
+   "id": "8-opus",
+   "a": {
+    "artist": "The Tin Lantern Club",
+    "title": "Sundial"
+   },
+   "b": {
+    "artist": "The Tin Lantern Club",
+    "title": "Sundial Opus"
+   },
+   "same": false
+  },
+  {
+   "id": "8-web-word",
+   "a": {
+    "artist": "The Tin Lantern Club",
+    "title": "Sundial"
+   },
+   "b": {
+    "artist": "The Tin Lantern Club",
+    "title": "Sundial Web"
+   },
+   "same": false
+  },
+  {
+   "id": "8-bit-word",
+   "a": {
+    "artist": "The Tin Lantern Club",
+    "title": "Sundial"
+   },
+   "b": {
+    "artist": "The Tin Lantern Club",
+    "title": "Sundial 8bit"
+   },
+   "same": false
+  },
+  {
+   "id": "8-bare-rate",
+   "a": {
+    "artist": "The Tin Lantern Club",
+    "title": "Sundial"
+   },
+   "b": {
+    "artist": "The Tin Lantern Club",
+    "title": "Sundial 24-96"
+   },
+   "same": false
+  },
+  {
+   "id": "8-disco",
+   "a": {
+    "artist": "The Tin Lantern Club",
+    "title": "Sundial"
+   },
+   "b": {
+    "artist": "The Tin Lantern Club",
+    "title": "Sundial Disco"
+   },
+   "same": false
+  },
+  {
+   "id": "8-bare-cd",
+   "a": {
+    "artist": "The Tin Lantern Club",
+    "title": "Sundial"
+   },
+   "b": {
+    "artist": "The Tin Lantern Club",
+    "title": "Sundial CD"
    },
    "same": false
   },
@@ -5714,6 +7226,90 @@
    "same": true
   },
   {
+   "id": "9-cd1-bare",
+   "a": {
+    "artist": "Nadia Fern",
+    "title": "Velvet Noon"
+   },
+   "b": {
+    "artist": "Nadia Fern",
+    "title": "Velvet Noon CD1"
+   },
+   "same": true
+  },
+  {
+   "id": "9-cd-space-2",
+   "a": {
+    "artist": "Nadia Fern",
+    "title": "Velvet Noon"
+   },
+   "b": {
+    "artist": "Nadia Fern",
+    "title": "Velvet Noon CD 2"
+   },
+   "same": true
+  },
+  {
+   "id": "9-disc2-bare",
+   "a": {
+    "artist": "Nadia Fern",
+    "title": "Velvet Noon"
+   },
+   "b": {
+    "artist": "Nadia Fern",
+    "title": "Velvet Noon Disc2"
+   },
+   "same": true
+  },
+  {
+   "id": "9-dash-cd1",
+   "a": {
+    "artist": "Nadia Fern",
+    "title": "Velvet Noon"
+   },
+   "b": {
+    "artist": "Nadia Fern",
+    "title": "Velvet Noon - CD1"
+   },
+   "same": true
+  },
+  {
+   "id": "9-24-96",
+   "a": {
+    "artist": "Nadia Fern",
+    "title": "Velvet Noon"
+   },
+   "b": {
+    "artist": "Nadia Fern",
+    "title": "Velvet Noon [24-96]"
+   },
+   "same": true
+  },
+  {
+   "id": "9-bare-flac",
+   "a": {
+    "artist": "Nadia Fern",
+    "title": "Velvet Noon"
+   },
+   "b": {
+    "artist": "Nadia Fern",
+    "title": "Velvet Noon FLAC"
+   },
+   "same": true
+  },
+  {
+   "id": "9-dash-web",
+   "a": {
+    "artist": "Nadia Fern",
+    "title": "Velvet Noon"
+   },
+   "b": {
+    "artist": "Nadia Fern",
+    "title": "Velvet Noon - WEB"
+   },
+   "same": true
+  },
+  {
    "id": "9-full-width-deluxe",
    "a": {
     "artist": "Nadia Fern",
@@ -5818,6 +7414,90 @@
    "b": {
     "artist": "Nadia Fern",
     "title": "Velvet Noon II"
+   },
+   "same": false
+  },
+  {
+   "id": "9-number",
+   "a": {
+    "artist": "Nadia Fern",
+    "title": "Velvet Noon"
+   },
+   "b": {
+    "artist": "Nadia Fern",
+    "title": "Velvet Noon 2"
+   },
+   "same": false
+  },
+  {
+   "id": "9-opus",
+   "a": {
+    "artist": "Nadia Fern",
+    "title": "Velvet Noon"
+   },
+   "b": {
+    "artist": "Nadia Fern",
+    "title": "Velvet Noon Opus"
+   },
+   "same": false
+  },
+  {
+   "id": "9-web-word",
+   "a": {
+    "artist": "Nadia Fern",
+    "title": "Velvet Noon"
+   },
+   "b": {
+    "artist": "Nadia Fern",
+    "title": "Velvet Noon Web"
+   },
+   "same": false
+  },
+  {
+   "id": "9-bit-word",
+   "a": {
+    "artist": "Nadia Fern",
+    "title": "Velvet Noon"
+   },
+   "b": {
+    "artist": "Nadia Fern",
+    "title": "Velvet Noon 8bit"
+   },
+   "same": false
+  },
+  {
+   "id": "9-bare-rate",
+   "a": {
+    "artist": "Nadia Fern",
+    "title": "Velvet Noon"
+   },
+   "b": {
+    "artist": "Nadia Fern",
+    "title": "Velvet Noon 24-96"
+   },
+   "same": false
+  },
+  {
+   "id": "9-disco",
+   "a": {
+    "artist": "Nadia Fern",
+    "title": "Velvet Noon"
+   },
+   "b": {
+    "artist": "Nadia Fern",
+    "title": "Velvet Noon Disco"
+   },
+   "same": false
+  },
+  {
+   "id": "9-bare-cd",
+   "a": {
+    "artist": "Nadia Fern",
+    "title": "Velvet Noon"
+   },
+   "b": {
+    "artist": "Nadia Fern",
+    "title": "Velvet Noon CD"
    },
    "same": false
   },

@@ -105,20 +105,8 @@ pub fn plan(
         warnings.push("Some tracks have no title tag; their titles come from the file names.".into());
     }
 
-    // Disc numbers and per-disc track counts, for multi-disc naming. A disc the album's
-    // name says ("Glass Orchard CD2") counts over the tag: each disc of a rip is often
-    // tagged disc 1 of its own.
-    let discs: Vec<u32> = if tracklist.is_some() {
-        vec![1; tracks.len()]
-    } else {
-        tracks
-            .iter()
-            .map(|t| {
-                let named = t.info.tags.album.as_deref().unwrap_or(&context.album);
-                merge::album_disc(named).1.or(t.info.tags.disc).unwrap_or(1).max(1)
-            })
-            .collect()
-    };
+    // Disc numbers and per-disc track counts, for multi-disc naming.
+    let discs: Vec<u32> = if tracklist.is_some() { vec![1; tracks.len()] } else { discs_of(tracks, context) };
     let disc_count = discs
         .iter()
         .copied()
@@ -312,6 +300,39 @@ fn renumbered(
         .collect()
 }
 
+/// Each staged track's disc: its tag, or the disc its album's name says ("Glass Orchard
+/// CD2") where no track's tag says more than disc 1, as each disc of a rip is often tagged
+/// disc 1 of its own. Never two tracks at one place: then the tags stand.
+fn discs_of(tracks: &[StagedTrack], context: &ReleaseContext) -> Vec<u32> {
+    let tagged: Vec<u32> = tracks.iter().map(|t| t.info.tags.disc.unwrap_or(1).max(1)).collect();
+    if tracks.iter().any(|t| t.info.tags.disc.is_some_and(|d| d > 1)) {
+        return tagged;
+    }
+    let named: Vec<u32> = tracks
+        .iter()
+        .zip(&tagged)
+        .map(|(t, &d)| {
+            let album = t.info.tags.album.as_deref().unwrap_or(&context.album);
+            merge::album_disc(album).1.filter(|n| *n > 1).unwrap_or(d)
+        })
+        .collect();
+    if named == tagged {
+        return tagged;
+    }
+    // Who else is at each place: these tracks, and the album they join.
+    let mut places = std::collections::BTreeSet::new();
+    let existing = context.existing.iter().flat_map(|e| {
+        let named =
+            merge::album_disc(&e.album).1.filter(|n| *n > 1 && e.tracks.iter().all(|t| t.disc.unwrap_or(1) <= 1));
+        e.tracks.iter().filter_map(move |t| Some((named.or(t.disc).unwrap_or(1).max(1), t.track?)))
+    });
+    let staged = tracks.iter().zip(&named).filter_map(|(t, &d)| {
+        let number = t.info.tags.track.or_else(|| parse_file_name(&t.path).0)?;
+        Some((d, number))
+    });
+    if existing.chain(staged).all(|place| places.insert(place)) { named } else { tagged }
+}
+
 /// The album artist and album name the tracks are filed under, noting any guesswork.
 fn identity(tracks: &[StagedTrack], context: &ReleaseContext, warnings: &mut Vec<String>) -> (String, String) {
     let existing = context.existing.as_ref();
@@ -326,9 +347,7 @@ fn identity(tracks: &[StagedTrack], context: &ReleaseContext, warnings: &mut Vec
         });
     let raw_album =
         most_common(tracks.iter().filter_map(|t| t.info.tags.album.clone())).unwrap_or_else(|| context.album.clone());
-    // "Glass Orchard CD2" is disc 2 of Glass Orchard: the disc is the track's, not the album's name.
-    let album =
-        existing.map_or_else(|| clean_album(&merge::album_disc(&raw_album).0), |e| merge::album_disc(&e.album).0);
+    let album = existing.map_or_else(|| clean_album(&raw_album), |e| e.album.clone());
     if let Some(e) = existing {
         warnings.push(format!(
             "Your library already has {} of this album; these tracks join it in {}.",
@@ -363,7 +382,9 @@ fn clean_album(name: &str) -> String {
         let Some(end) = rest[start..].find(close).map(|e| start + e) else { break };
         let inner = rest[start + 1..end].to_ascii_lowercase();
         let is_year = inner.len() == 4 && inner.chars().all(|c| c.is_ascii_digit());
-        let is_rip = RIP_WORDS.iter().any(|w| inner.contains(w));
+        // "[CD2]" names the disc: that's the album's to keep.
+        let disc = merge::album_disc(&format!("x [{inner}]")).1.is_some();
+        let is_rip = !disc && RIP_WORDS.iter().any(|w| inner.contains(w));
         out.push_str(&rest[..start]);
         if !is_year && !is_rip {
             out.push_str(&rest[start..=end]);
@@ -523,24 +544,11 @@ fn settle_album(plan: &Plan, root: &Path, imported: &[PathBuf]) -> Result<(), St
         target.entry(Field::Album).or_insert_with(|| vec![fields.album.clone()]);
         target.entry(Field::AlbumArtist).or_insert_with(|| vec![fields.album_artist.clone()]);
     }
-    // Joining an album whose tracks name their disc ("Glass Orchard CD1"): the album
-    // without it, each track on the disc its name said.
-    let discs: Vec<Option<u32>> =
-        all.iter().map(|(p, r)| merge::named_disc(r).filter(|_| !imported.contains(p))).collect();
-    if discs.iter().any(Option::is_some) {
-        if let Some(album) = target.get(&Field::Album).and_then(|v| v.first()).cloned() {
-            target.insert(Field::Album, vec![merge::album_disc(&album).0]);
-        }
-        let most = all.iter().map(|(_, r)| merge::disc_of(r)).chain(plan.tracks.iter().map(|t| t.fields.disc)).max();
-        if let Some(most) = most.filter(|d| *d > 1) {
-            target.insert(Field::DiscTotal, vec![most.to_string()]);
-        }
-    }
     let files: Vec<PathBuf> = all.iter().map(|(p, _)| p.clone()).collect();
     let batch = crate::trash::batch_name();
     let album = fields.map_or_else(|| folder_name.clone(), |f| f.album.clone());
     crate::trash::describe(root, &batch, &format!("Album tags for {album} on import"));
-    album_tags::harmonise_discs(root, &files, &target, &discs, &batch).map_err(|e| e.to_string())?;
+    album_tags::harmonise(root, &files, &target, &batch).map_err(|e| e.to_string())?;
     for dir in &folders {
         if let Err(reason) = album_tags::check_one_album(root, dir) {
             album_tags::undo(root, &batch);
@@ -933,6 +941,67 @@ mod tests {
         assert_eq!(clean_album("OK Computer (Collector's Edition)"), "OK Computer (Collector's Edition)");
         assert_eq!(clean_album("Kid A (2000) [FLAC 24-96]"), "Kid A");
         assert_eq!(clean_album("[FLAC]"), "[FLAC]");
+        assert_eq!(clean_album("Kid A [CD2]"), "Kid A [CD2]");
+        assert_eq!(clean_album("Kid A (CD 1 of 2) [FLAC]"), "Kid A (CD 1 of 2)");
+    }
+
+    /// The album tag a download names is the album's name: a disc or a note at its end is
+    /// never cut off on import, and a title that only ends like one keeps it whole.
+    #[test]
+    fn import_keeps_the_album_name_it_was_given() {
+        let staging = tempfile::tempdir().unwrap();
+        let t = Template::parse("{album}/{track}").unwrap();
+        for album in [
+            "Magnum Opus",
+            "The Disc Two",
+            "CHARLOTTE'S WEB",
+            "Live at Studio 24-96",
+            "Chiptunes 8bit",
+            "Glass Hours CD2",
+            "Glass Hours FLAC",
+        ] {
+            let tracks = [track(staging.path(), &format!("{album}.flac"), tags("A", album, "One", 1, None))];
+            let plan = plan(&tracks, &[], &ReleaseContext::default(), &t, &NamingOptions::default());
+            assert_eq!(plan.tracks[0].fields.album, album);
+        }
+    }
+
+    /// The disc an album's name says counts only where no tag says more than disc 1, and
+    /// never puts two tracks at one place.
+    #[test]
+    fn a_disc_in_the_album_name_never_overrides_disc_tags() {
+        let staging = tempfile::tempdir().unwrap();
+        let t = Template::parse("{track}").unwrap();
+        let discs = |specs: &[(&str, u32, Option<u32>)]| {
+            let tracks: Vec<StagedTrack> = specs
+                .iter()
+                .enumerate()
+                .map(|(i, (album, n, disc))| {
+                    track(staging.path(), &format!("{i}.flac"), tags("A", album, &format!("Song {i}"), *n, *disc))
+                })
+                .collect();
+            plan(&tracks, &[], &ReleaseContext::default(), &t, &NamingOptions::default())
+                .tracks
+                .iter()
+                .map(|p| p.fields.disc)
+                .collect::<Vec<_>>()
+        };
+        // Tagged right, named for disc 1: the tags stand.
+        let tagged = [
+            ("Glass Hours CD1", 1, Some(1)),
+            ("Glass Hours CD1", 2, Some(1)),
+            ("Glass Hours CD1", 1, Some(2)),
+            ("Glass Hours CD1", 2, Some(2)),
+        ];
+        assert_eq!(discs(&tagged), [1, 1, 2, 2]);
+        let named_two = tagged.map(|(_, n, d)| ("Glass Hours CD2", n, d));
+        assert_eq!(discs(&named_two), [1, 1, 2, 2]);
+        // Each disc of a rip tagged disc 1, or not at all: the name says which.
+        assert_eq!(discs(&[("Glass Hours CD2", 1, Some(1)), ("Glass Hours CD2", 2, None)]), [2, 2]);
+        assert_eq!(discs(&[("Glass Hours CD1", 1, None), ("Glass Hours CD2", 1, None)]), [1, 2]);
+        // Two songs would take one place: the tags stand.
+        assert_eq!(discs(&[("Glass Hours CD2", 1, None), ("Glass Hours CD2", 1, None)]), [1, 1]);
+        assert_eq!(discs(&[("Glass Hours", 1, None), ("Glass Hours CD2", 1, None)]), [1, 2]);
     }
 
     #[test]
