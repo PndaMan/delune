@@ -7,7 +7,15 @@ import { AlbumLink, CheckFailed, CheckingLine, StaleCheck } from "@/components/l
 import { Button } from "@/components/ui/button"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
 import { ApiError, errorText, toApiError } from "@/lib/api"
-import type { AlbumTag, LibraryJob, LibrarySplits, SplitFileChange, SplitFinding, SplitPlan } from "@/lib/api.generated"
+import type {
+  AlbumTag,
+  LibraryJob,
+  LibrarySplits,
+  SplitFileChange,
+  SplitFinding,
+  SplitOrder,
+  SplitPlan,
+} from "@/lib/api.generated"
 import { runJob } from "@/lib/library-jobs"
 import { useArtwork } from "@/lib/artwork"
 import { plural } from "@/lib/format"
@@ -86,8 +94,8 @@ function useSplits() {
 const listTags = (tags: AlbumTag[]) => tags.map((t) => TAG_NAME[t]).join(", ")
 const values = (v: string[]) => (v.length ? v.join("; ") : "none")
 
-/** A Fix pressed: on an album spelt two ways, with the name picked. */
-type Pressed = { finding: SplitFinding; keep?: string }
+/** A Fix pressed: on an album spelt two ways, with the name picked; on a crowded one, the piece put after. */
+type Pressed = { finding: SplitFinding; keep?: string; after?: string }
 
 /** Albums Navidrome shows as several, and the tags that make one again. */
 export function SplitAlbumsPanel() {
@@ -106,9 +114,14 @@ export function SplitAlbumsPanel() {
     queryKey: [...KEY],
     // A job on the server. One that changed since the check is checked again by itself, and
     // leaves the list when it's one album already.
-    start: async ({ finding, keep }) => {
+    start: async ({ finding, keep, after }) => {
       try {
-        return await runJob("POST", "/library/splits/fix", { id: finding.id, confirm: true, keep: keep ?? null })
+        return await runJob("POST", "/library/splits/fix", {
+          id: finding.id,
+          confirm: true,
+          keep: keep ?? null,
+          after: after ?? null,
+        })
       } catch (e) {
         if (e instanceof ApiError && e.code === "changed") void recheckOne(finding.id)
         throw e
@@ -203,6 +216,7 @@ export function SplitAlbumsPanel() {
                 fixing={fixingAll || start?.state === "starting"}
                 failed={start?.state === "failed" ? (start.reason ?? "That didn't work.") : null}
                 onFix={(keep) => fix.mutate({ finding, keep })}
+                onOrder={(after) => fix.mutate({ finding, after })}
               />
             )
           })}
@@ -218,12 +232,14 @@ function SplitRow({
   fixing,
   failed,
   onFix,
+  onOrder,
 }: {
   finding: SplitFinding
   admin: boolean
   fixing: boolean
   failed: string | null
   onFix: (keep?: string) => void
+  onOrder: (after: string) => void
 }) {
   const [open, setOpen] = useState(false)
   // Spelt two ways: the name its title shows, the one hovered in Fix's menu or picked.
@@ -290,6 +306,25 @@ function SplitRow({
             </DropdownMenuContent>
           </DropdownMenu>
         )}
+        {admin && finding.blocked === "crowded" && finding.orders.length > 0 && (
+          // Nothing shows which piece comes first: the person says.
+          <DropdownMenu>
+            <DropdownMenuTrigger disabled={fixing} render={<Button variant="outline" size="sm" />}>
+              {fixing && <Spinner />}
+              {fixing ? "Fixing" : "Fix"}
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end">
+              {finding.orders.map((order) => (
+                <DropdownMenuItem key={order.after} onClick={() => onOrder(order.after)}>
+                  <span className="min-w-0">
+                    <span className="block truncate">{orderTitle(order)}</span>
+                    <span className="block truncate type-footnote text-muted-foreground">{planLine(order)}</span>
+                  </span>
+                </DropdownMenuItem>
+              ))}
+            </DropdownMenuContent>
+          </DropdownMenu>
+        )}
       </div>
       {failed && <p className="mt-2 type-footnote text-destructive">{failed}</p>}
       {finding.blocked && <p className="mt-2 type-footnote text-muted-foreground">{BLOCKED[finding.blocked]}</p>}
@@ -310,8 +345,18 @@ function SplitRow({
           ))}
         </ul>
       )}
-      {open && finding.kind === "tags" && finding.spellings.length === 0 && (
+      {open && finding.kind === "tags" && finding.spellings.length === 0 && finding.orders.length === 0 && (
         <Plan into={finding.into} extra={finding.extra} changes={finding.changes} />
+      )}
+      {open && finding.orders.length > 0 && (
+        <div className="mt-3 space-y-4">
+          {finding.orders.map((order) => (
+            <section key={order.after} className="min-w-0">
+              <p className="truncate type-footnote font-medium">{orderTitle(order)}</p>
+              <Plan into={order.into} extra={finding.extra} changes={order.changes} />
+            </section>
+          ))}
+        </div>
       )}
       {open && finding.kind === "tags" && finding.spellings.length > 0 && <SpeltPlans finding={finding} />}
     </li>
@@ -326,8 +371,11 @@ export const rowTitle = (finding: SplitFinding, named: string | null) =>
 export const askLine = (finding: SplitFinding) =>
   finding.spellings.length > 0 ? "Spelt two ways" : "Maybe two albums of one name"
 
-/** What one name's fix does, in a line: how many tracks it retags, and where they all go. */
-const planLine = (plan: SplitPlan) =>
+/** A crowded album's fix that puts one piece after the other. */
+export const orderTitle = (order: SplitOrder) => `Put ${order.after} after ${order.first}`
+
+/** What one fix does, in a line: how many tracks it retags, and where they all go. */
+const planLine = (plan: SplitPlan | SplitOrder) =>
   [plan.changes.length ? `Retags ${plural(plan.changes.length, "track")}` : null, plan.into?.split("/").at(-1)]
     .filter(Boolean)
     .join(", into ")

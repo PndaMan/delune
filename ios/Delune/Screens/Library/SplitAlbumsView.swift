@@ -103,6 +103,9 @@ struct SplitAlbumView: View {
     /// Spelt two ways: which name to keep is asked first, and only then is its fix shown.
     @State private var choosing = false
     @State private var picked: String?
+    /// Crowded: which piece goes after the other is asked first, and only then is its fix shown.
+    @State private var ordering = false
+    @State private var after: String?
     @State private var demoOpened = false
     private var model: SplitAlbumsModel { .shared }
     private var jobs: LibraryJobs { .shared }
@@ -110,11 +113,21 @@ struct SplitAlbumView: View {
     var body: some View {
         let finding = model.finding(id)
         let plan = finding?.plan(picked)
+        let order = finding?.order(after)
         SettingsPage(finding?.title(picked: picked) ?? "Split album") {
             if let finding {
                 header(finding).titleRow()
                 if let blocked = finding.blocked {
-                    Text(blocked.reason).font(.plex(.footnote)).foregroundStyle(.inkSecondary).titleRow()
+                    HStack {
+                        Text(order?.title ?? blocked.reason).font(.plex(.footnote)).foregroundStyle(.inkSecondary)
+                        Spacer(minLength: Spacing.xs)
+                        if order != nil {
+                            Button("Change") { ordering = true }
+                                .font(.plex(.footnote, weight: .semibold))
+                                .foregroundStyle(.brand)
+                        }
+                    }
+                    .titleRow()
                 } else if finding.asks {
                     HStack {
                         Text(finding.spellings.isEmpty ? "Maybe two albums of one name" : "Spelt two ways")
@@ -142,7 +155,7 @@ struct SplitAlbumView: View {
                 }
                 if finding.kind == .tags {
                     // Spelt two ways: nothing until a name is picked, then exactly that name's fix.
-                    ForEach(finding.spellings.isEmpty ? finding.changes : plan?.changes ?? []) { file in
+                    ForEach(changes(finding, plan, order)) { file in
                         Section {
                             ForEach(file.changes) { change in changeRow(change).flatListRow() }
                         } header: {
@@ -169,9 +182,14 @@ struct SplitAlbumView: View {
                 Button(name) { picked = name }
             }
         }
-        .confirmationDialog(confirmTitle(finding, plan), isPresented: $confirming, titleVisibility: .visible) {
+        .confirmationDialog("", isPresented: $ordering, titleVisibility: .hidden) {
+            ForEach(finding?.orders ?? [], id: \.after) { order in
+                Button(order.title) { after = order.after }
+            }
+        }
+        .confirmationDialog(confirmTitle(finding, plan, order), isPresented: $confirming, titleVisibility: .visible) {
             Button("Make it one album") {
-                if let finding { fix(finding, keep: plan?.spelling) }
+                if let finding { fix(finding, keep: plan?.spelling, after: order?.after) }
             }
         }
         .onChange(of: finding?.id, initial: true) {
@@ -182,19 +200,25 @@ struct SplitAlbumView: View {
         }
     }
 
-    private func confirmTitle(_ finding: SplitFinding?, _ plan: SplitPlan?) -> String {
+    /// The fix shown: spelt two ways or crowded, nothing until a name or an order is picked.
+    private func changes(_ finding: SplitFinding, _ plan: SplitPlan?, _ order: SplitOrder?) -> [SplitFileChange] {
+        if !finding.orders.isEmpty { return order?.changes ?? [] }
+        return finding.spellings.isEmpty ? finding.changes : plan?.changes ?? []
+    }
+
+    private func confirmTitle(_ finding: SplitFinding?, _ plan: SplitPlan?, _ order: SplitOrder?) -> String {
         guard let finding else { return "" }
-        let changes = finding.spellings.isEmpty ? finding.changes.count : plan?.changes.count ?? 0
+        let count = changes(finding, plan, order).count
         return finding.kind == .tags
-            ? "Retag \(Format.plural(changes, "track"))?"
+            ? "Retag \(Format.plural(count, "track"))?"
             : "Move \(Format.plural(finding.tracks, "track")) into one folder?"
     }
 
     /// Starts the fix, then shows the next split in this page's place, or goes back when it was
     /// the last one.
-    private func fix(_ finding: SplitFinding, keep: String? = nil) {
+    private func fix(_ finding: SplitFinding, keep: String? = nil, after: String? = nil) {
         let next = SplitAlbumsModel.next(after: finding.id, in: model.report?.findings ?? [], skipping: jobs.isFixing)
-        model.fix(finding, keep: keep, app)
+        model.fix(finding, keep: keep, after: after, app)
         let path = SettingsNavigation.shared
         if let next, !path.path.isEmpty {
             path.path.removeLast()
@@ -217,9 +241,15 @@ struct SplitAlbumView: View {
                 }
             }
             Spacer(minLength: Spacing.xs)
-            if app.me?.admin == true && finding.blocked == nil {
+            if app.me?.admin == true && (finding.blocked == nil || !finding.orders.isEmpty) {
                 Button(fixing ? "Fixing" : "Fix") {
-                    if finding.spellings.isEmpty || finding.plan(picked) != nil { confirming = true } else { choosing = true }
+                    if !finding.orders.isEmpty {
+                        if finding.order(after) != nil { confirming = true } else { ordering = true }
+                    } else if finding.spellings.isEmpty || finding.plan(picked) != nil {
+                        confirming = true
+                    } else {
+                        choosing = true
+                    }
                 }
                     .font(.plex(.bodyMedium))
                     .buttonStyle(.glassProminent)

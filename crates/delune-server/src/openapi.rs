@@ -156,6 +156,7 @@ use utoipa::OpenApi;
         crate::saved::get_missing,
         crate::review::accept_faults,
         crate::review::join,
+        crate::review::put_after_album,
         crate::automation::settings,
         crate::automation::update,
         crate::automation::follows,

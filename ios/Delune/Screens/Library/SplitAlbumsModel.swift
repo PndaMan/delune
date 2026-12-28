@@ -37,8 +37,8 @@ final class SplitAlbumsModel {
     /// Fix one album: the row shows Fixing at once and the toast offers Undo. If it changed since
     /// the check, that album alone is checked again and leaves the list when it's already fixed.
     /// One spelt two ways keeps the name picked, `keep`.
-    func fix(_ finding: SplitFinding, keep: String? = nil, _ app: AppModel) {
-        LibraryJobs.shared.run([finding.id]) { try await $0.fixSplit(finding.id, keep: keep) } done: { _ in
+    func fix(_ finding: SplitFinding, keep: String? = nil, after: String? = nil, _ app: AppModel) {
+        LibraryJobs.shared.run([finding.id]) { try await $0.fixSplit(finding.id, keep: keep, after: after) } done: { _ in
             self.report?.findings.removeAll { $0.id == finding.id }
         } failed: { error in
             if error.code == "changed" { Task { await self.recheck(finding.id, app) } }

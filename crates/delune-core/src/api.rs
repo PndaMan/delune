@@ -467,6 +467,21 @@ pub struct ReviewReport {
     /// of: joining them to it is someone's call (`POST /api/v1/downloads/{id}/join`).
     #[serde(default)]
     pub maybe_rest_of: Option<String>,
+    /// Joining the album in `folder` would put two songs at one track, and nothing shows
+    /// which come first: putting these after it numbers them `first` to `last`
+    /// (`POST /api/v1/downloads/{id}/put-after`).
+    #[serde(default)]
+    pub put_after: Option<PutAfter>,
+}
+
+/// Where these tracks go when put after an album the library has.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct PutAfter {
+    pub folder: String,
+    pub first: u32,
+    pub last: u32,
 }
 
 /// `POST /api/v1/downloads/{id}/import`
@@ -554,6 +569,10 @@ pub struct DownloadJob {
     /// Someone said these songs are the rest of the album in this library folder.
     #[serde(default)]
     pub join_to: Option<String>,
+    /// Someone said these songs go after the album in this library folder, numbered on
+    /// from its last track.
+    #[serde(default)]
+    pub put_after: Option<String>,
     /// Someone asked for another copy and delune is searching for one in the
     /// background. If none turns up, this clears and `error` says why.
     #[serde(default)]
@@ -3750,6 +3769,21 @@ pub struct SplitFinding {
     /// With `spellings`, what the fix does for each, in their order.
     #[serde(default)]
     pub plans: Vec<SplitPlan>,
+    /// Blocked as `crowded`: the fix that puts each piece after the other, renumbered.
+    #[serde(default)]
+    pub orders: Vec<SplitOrder>,
+}
+
+/// A fix of a crowded album putting the piece `after` after the piece `first`: exactly this.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct SplitOrder {
+    pub after: String,
+    pub first: String,
+    /// The folder every track ends up in.
+    pub into: Option<String>,
+    pub changes: Vec<SplitFileChange>,
 }
 
 /// What a fix of an album spelt two ways does when it keeps `spelling`: exactly this.
@@ -3812,6 +3846,9 @@ pub struct SplitFixRequest {
     /// One of the finding's `spellings`, when it has them: the name it keeps.
     #[serde(default)]
     pub keep: Option<String>,
+    /// One of the finding's `orders`, by its `after`: the piece put after the other.
+    #[serde(default)]
+    pub after: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -5143,6 +5180,7 @@ mod tests {
             hunt_id: None,
             faults_accepted: false,
             join_to: None,
+            put_after: None,
             finding_another: false,
             last_line: None,
             target_album: None,

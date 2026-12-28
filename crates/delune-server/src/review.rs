@@ -13,7 +13,7 @@ use axum::{
     http::StatusCode,
     response::{IntoResponse, Response},
 };
-use delune_core::api::{ApiError, ImportResult, JobStatus, ReviewReport, ReviewState, ReviewTrack};
+use delune_core::api::{ApiError, ImportResult, JobStatus, PutAfter, ReviewReport, ReviewState, ReviewTrack};
 use delune_library::import::{self, Plan, ReleaseContext, StagedTrack};
 use delune_library::{NamingOptions, Template, album_check, inspect, verify};
 
@@ -88,7 +88,10 @@ pub fn check(staging: &Path, context: &ReleaseContext, settings: &LibrarySetting
         }
     }
 
-    let plan = import::plan(&staged, &images, context, &settings.template, &settings.options);
+    let mut plan = import::plan(&staged, &images, context, &settings.template, &settings.options);
+    if let Some(root) = &settings.library_dir {
+        import::apart(&mut plan, root);
+    }
     let conflicts = match &settings.library_dir {
         Some(root) => import::conflicts(&plan, root)
             .unwrap_or_default()
@@ -142,8 +145,27 @@ pub fn check(staging: &Path, context: &ReleaseContext, settings: &LibrarySetting
         blocked_reason,
         faults: Vec::new(),
         maybe_rest_of: None,
+        put_after: None,
     };
     Ok(Checked { report, plan })
+}
+
+/// Where these tracks would go put after the album `context` joins, for tracks that
+/// joining it as they are would crowd: `None` when that would crowd it too.
+#[must_use]
+pub fn put_after(staging: &Path, context: &ReleaseContext, settings: &LibrarySettings) -> Option<PutAfter> {
+    let folder = context.existing.as_ref()?.folder.clone();
+    if context.after {
+        return None;
+    }
+    let after = ReleaseContext { after: true, ..context.clone() };
+    let plan = check(staging, &after, settings).ok()?.plan;
+    if plan.crowded {
+        return None;
+    }
+    let numbers = plan.tracks.iter().filter(|t| !t.skip).map(|t| t.fields.track);
+    let (first, last) = (numbers.clone().min()?, numbers.max()?);
+    Some(PutAfter { folder, first, last })
 }
 
 /// How a review's reason for blocking starts when the album's faults are the reason,
@@ -421,6 +443,63 @@ pub async fn join(State(app): State<AppState>, user: CurrentUser, UrlPath(id): U
         return error(StatusCode::CONFLICT, "nothing-to-join", "These songs aren't waiting to join an album.");
     };
     app.downloads.join_to(&id, &folder);
+    crate::downloads::check_again(&app, &id).await;
+    // Joined, two songs would share a track: refused, and it waits as it was, to import
+    // as its own album or be put after the album.
+    let crowded = matches!(app.downloads.review(&id),
+        Some((_, _, Some(checked))) if checked.report.maybe_rest_of.is_some() && checked.report.put_after.is_some());
+    if crowded {
+        app.downloads.unjoin(&id);
+    }
+    crate::events::changed(&app, crate::events::Topic::Downloads);
+    if crowded {
+        return error(StatusCode::CONFLICT, "crowded", import::CROWDED);
+    }
+    match app.downloads.review(&id) {
+        Some((_, ReviewState::Ready, Some(checked))) => Json(checked.report).into_response(),
+        _ => error(StatusCode::CONFLICT, "not-ready", "Still checking the files."),
+    }
+}
+
+/// `POST /api/v1/downloads/{id}/put-after`: these songs go after the album the review
+/// says joining would crowd, numbered on from its last track. Checks them again as part
+/// of it and returns the review; importing is a separate step.
+#[utoipa::path(
+    post,
+    operation_id = "review_put_after",
+    path = "/api/v1/downloads/{id}/put-after",
+    tag = "review",
+    params(
+        ("id" = String, Path),
+    ),
+    responses(
+        (status = 200, description = "OK", body = delune_core::api::ReviewReport),
+        (status = 403, description = "Not allowed", body = delune_core::api::ApiError),
+        (status = 404, description = "Not found", body = delune_core::api::ApiError),
+        (status = 409, description = "Nothing to put after, or can't right now", body = delune_core::api::ApiError),
+        (status = 401, description = "Signed out", body = delune_core::api::ApiError),
+    ),
+)]
+pub async fn put_after_album(State(app): State<AppState>, user: CurrentUser, UrlPath(id): UrlPath<String>) -> Response {
+    let Some(owner) = app.downloads.owner(&id).filter(|owner| user.can_see(owner.as_deref())) else {
+        return error(StatusCode::NOT_FOUND, "no-such-download", "That download doesn't exist.");
+    };
+    let own = owner.as_deref() == Some(user.username.as_str());
+    if !(user.permissions.approve || (own && user.can_import)) {
+        return error(
+            StatusCode::FORBIDDEN,
+            "needs-approval",
+            "An admin needs to approve this before it goes into the library.",
+        );
+    }
+    let offer = match app.downloads.review(&id) {
+        Some((JobStatus::Ready, ReviewState::Ready, Some(checked))) => checked.report.put_after,
+        _ => return error(StatusCode::CONFLICT, "not-ready", "Still checking the files."),
+    };
+    let Some(offer) = offer else {
+        return error(StatusCode::CONFLICT, "nothing-to-put-after", "These songs don't need putting after an album.");
+    };
+    app.downloads.put_after(&id, &offer.folder);
     crate::downloads::check_again(&app, &id).await;
     crate::events::changed(&app, crate::events::Topic::Downloads);
     match app.downloads.review(&id) {
@@ -958,13 +1037,17 @@ pub(crate) mod tests {
 
     /// Tag a WAV from [`wav`] as song `n` of the made-up album the join tests use.
     fn tag_wav(path: &std::path::Path, n: u32, title: &str, year: &str) {
+        tag_wav_as(path, n, title, year, "Glass Orchard");
+    }
+
+    fn tag_wav_as(path: &std::path::Path, n: u32, title: &str, year: &str, album: &str) {
         use lofty::file::TaggedFileExt as _;
         use lofty::prelude::{Accessor as _, ItemKey, TagExt as _};
         use lofty::tag::{Tag, TagType};
         let mut tag = Tag::new(TagType::Id3v2);
         tag.set_title(title.to_owned());
         tag.set_artist("Velvet Harbor".to_owned());
-        tag.set_album("Glass Orchard".to_owned());
+        tag.set_album(album.to_owned());
         tag.set_track(n);
         tag.insert_text(ItemKey::AlbumArtist, "Velvet Harbor".to_owned());
         tag.insert_text(ItemKey::RecordingDate, year.to_owned());
@@ -1011,6 +1094,7 @@ pub(crate) mod tests {
                 blocked_reason: None,
                 faults: Vec::new(),
                 maybe_rest_of: None,
+                put_after: None,
             },
             plan: delune_library::import::Plan {
                 tracks: Vec::new(),
@@ -1020,6 +1104,7 @@ pub(crate) mod tests {
                 retag: false,
                 joins_target: false,
                 crowded: false,
+                track_total: None,
             },
         }
     }
@@ -1317,6 +1402,120 @@ pub(crate) mod tests {
         assert_ne!(status, StatusCode::OK, "nothing left to join");
 
         std::fs::remove_dir_all(root).unwrap();
+    }
+
+    /// Half an album in the library numbered 1 to 6, the rest as "Glass Orchard [FLAC]"
+    /// numbered 1 to 6 too and no track totals: joined as they are, two songs would share each track. It
+    /// waits as maybe the rest; "Join" is refused and changes nothing, so "Import as its own
+    /// album" still works; "Put after" numbers the rest 7 to 12 "of 12" in the half's folder.
+    async fn crowded_rest(name: &str) -> (tempfile::TempDir, AppState, String, String) {
+        let root = tempfile::tempdir().unwrap();
+        let library = root.path().join("music");
+        let song = |dir: &Path, n: u32, title: &str, year: &str| {
+            let track = n.to_string();
+            let tags = [
+                ("ALBUM", "Glass Orchard"),
+                ("ALBUMARTIST", "Velvet Harbor"),
+                ("ARTIST", "Velvet Harbor"),
+                ("TITLE", title),
+                ("TRACKNUMBER", track.as_str()),
+                ("DATE", year),
+            ];
+            delune_library::testing::flac_at(&dir.join(format!("{n:02} - {title}.flac")), &tags, 16, 44_100);
+        };
+        let half = library.join("Velvet Harbor/1998 - Glass Orchard");
+        for (n, title) in
+            (1..).zip(["Paper Lanterns", "Salt Road", "Night Ferry", "Copper Sky", "Hollow Bells", "Quiet Engines"])
+        {
+            song(&half, n, title, "1998");
+        }
+        let accounts = Arc::new(crate::accounts::Accounts::in_memory(Some("http://navidrome.invalid".into())));
+        let (token, _) = accounts.signed_in("aidan", true);
+        let app = AppState {
+            accounts,
+            data_dir: root.path().join("data"),
+            library: Arc::new(LibrarySettings { library_dir: Some(library), ..LibrarySettings::default() }),
+            ..AppState::default()
+        };
+        let (job, _cancel) =
+            crate::downloads::begin_external(&app, name, "Glass Orchard", Some("Velvet Harbor"), "aidan");
+        let staging = crate::downloads::staging_dir(&app.data_dir, &job.id);
+        // The rest has to play to go in: tagged silence.
+        std::fs::create_dir_all(&staging).unwrap();
+        let rest = ["Ember & Ash", "Lake Song", "Northbound", "Glasshouse", "Little Wars", "Last Light"];
+        for (n, title) in (1..).zip(rest) {
+            let path = staging.join(format!("{n:02} - {title}.wav"));
+            wav(&path);
+            tag_wav_as(&path, n, title, "1998", "Glass Orchard [FLAC]");
+        }
+        crate::downloads::finish_external(&app, &job.id, Ok(())).await;
+        assert!(status_settles(&app, &job.id, JobStatus::Ready).await);
+        for _ in 0..200 {
+            if matches!(app.downloads.review(&job.id), Some((_, ReviewState::Ready, Some(_)))) {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(25)).await;
+        }
+        (root, app, job.id, token)
+    }
+
+    async fn post(app: &AppState, token: &str, path: String) -> (StatusCode, axum::body::Bytes) {
+        use http_body_util::BodyExt as _;
+        use tower::ServiceExt as _;
+        let request = axum::http::Request::post(path)
+            .header("authorization", format!("Bearer {token}"))
+            .body(axum::body::Body::empty())
+            .unwrap();
+        let response = crate::router(app.clone()).oneshot(request).await.unwrap();
+        let status = response.status();
+        (status, response.into_body().collect().await.unwrap().to_bytes())
+    }
+
+    #[tokio::test]
+    async fn a_refused_join_still_imports_as_its_own_album() {
+        let (root, app, id, token) = crowded_rest("refused join").await;
+        let held = app.downloads.review(&id).and_then(|(_, _, c)| c).unwrap().report;
+        let folder = "Velvet Harbor/1998 - Glass Orchard";
+        assert_eq!(held.maybe_rest_of.as_deref(), Some(folder));
+        let offer = held.put_after.clone().expect("put after the half");
+        assert_eq!((offer.folder.as_str(), offer.first, offer.last), (folder, 7, 12));
+        let (status, body) = post(&app, &token, format!("/api/v1/downloads/{id}/join")).await;
+        assert_eq!(status, StatusCode::CONFLICT, "{}", String::from_utf8_lossy(&body));
+        let after = app.downloads.review(&id).and_then(|(_, _, c)| c).unwrap().report;
+        assert_eq!(after.maybe_rest_of.as_deref(), Some(folder), "Import as its own album is still there");
+        assert_eq!(app.downloads.get(&id).unwrap().join_to, None);
+        let (status, body) = post(&app, &token, format!("/api/v1/downloads/{id}/accept-faults")).await;
+        assert_eq!(status, StatusCode::OK, "{}", String::from_utf8_lossy(&body));
+        let (status, body) = post(&app, &token, format!("/api/v1/downloads/{id}/import")).await;
+        assert!(status.is_success(), "{status}: {}", String::from_utf8_lossy(&body));
+        assert!(status_settles(&app, &id, JobStatus::Imported).await);
+        let half = root.path().join("music").join(folder);
+        assert_eq!(delune_library::album_tags::audio_in(&half).len(), 6, "the half is as it was");
+    }
+
+    #[tokio::test]
+    async fn a_rest_put_after_the_half_is_numbered_on() {
+        let (root, app, id, token) = crowded_rest("put after").await;
+        let (status, body) = post(&app, &token, format!("/api/v1/downloads/{id}/put-after")).await;
+        assert_eq!(status, StatusCode::OK, "{}", String::from_utf8_lossy(&body));
+        let put: ReviewReport = serde_json::from_slice(&body).unwrap();
+        let mut numbers: Vec<u32> = put.tracks.iter().map(|t| t.track).collect();
+        numbers.sort_unstable();
+        assert_eq!(numbers, (7..=12).collect::<Vec<_>>(), "{:?}", put.tracks);
+        assert_eq!(put.blocked_reason, None);
+        let (status, body) = post(&app, &token, format!("/api/v1/downloads/{id}/import")).await;
+        assert!(status.is_success(), "{status}: {}", String::from_utf8_lossy(&body));
+        assert!(status_settles(&app, &id, JobStatus::Imported).await);
+        let half = root.path().join("music/Velvet Harbor/1998 - Glass Orchard");
+        let mut places: Vec<(u32, Option<u32>)> = delune_library::album_tags::audio_in(&half)
+            .iter()
+            .map(|f| delune_library::album_tags::read(f).unwrap())
+            .map(|r| (r.track.unwrap(), r.track_total))
+            .collect();
+        places.sort_unstable();
+        let tail: Vec<(u32, Option<u32>)> = places.split_off(6);
+        assert_eq!(places.iter().map(|p| p.0).collect::<Vec<_>>(), (1..=6).collect::<Vec<_>>());
+        assert_eq!(tail, (7..=12).map(|n| (n, Some(12))).collect::<Vec<_>>());
     }
 
     /// The half-album join, end to end, with a library fix holding the library when

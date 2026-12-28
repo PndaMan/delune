@@ -308,6 +308,16 @@ struct SplitPlan: Decodable, Sendable, Equatable {
     @Lossy var changes: [SplitFileChange]
 }
 
+/// A fix of a crowded album putting the piece `after` after the piece `first`: exactly this.
+struct SplitOrder: Decodable, Sendable, Equatable {
+    var after: String
+    var first: String
+    var into: String?
+    @Lossy var changes: [SplitFileChange]
+
+    var title: String { "Put \(after) after \(first)" }
+}
+
 enum SplitKind: String, Decodable, Sendable {
     case tags, folders, mixed, unknown
     init(from decoder: any Decoder) throws {
@@ -333,9 +343,11 @@ struct SplitFinding: Decodable, Sendable, Equatable, Identifiable, Hashable {
     /// `changes` stays empty; `plans` holds what each name's fix does.
     var spellings: [String] = []
     @Lossy var plans: [SplitPlan]
+    /// Crowded: the fix that puts each piece after the other; one is picked.
+    @Lossy var orders: [SplitOrder]
 
     enum CodingKeys: String, CodingKey {
-        case id, artist, album, folders, tracks, pieces, differs, blocked, changes, kind, asks, spellings, plans
+        case id, artist, album, folders, tracks, pieces, differs, blocked, changes, kind, asks, spellings, plans, orders
     }
 
     init(from decoder: any Decoder) throws {
@@ -353,6 +365,7 @@ struct SplitFinding: Decodable, Sendable, Equatable, Identifiable, Hashable {
         asks = try c.decodeIfPresent(Bool.self, forKey: .asks) ?? false
         spellings = try c.decodeIfPresent([String].self, forKey: .spellings) ?? []
         _plans = try c.decodeIfPresent(Lossy<SplitPlan>.self, forKey: .plans) ?? Lossy(wrappedValue: [])
+        _orders = try c.decodeIfPresent(Lossy<SplitOrder>.self, forKey: .orders) ?? Lossy(wrappedValue: [])
     }
 
     init(id: String, artist: String, album: String, folders: [String], tracks: Int, pieces: Int,
@@ -368,7 +381,11 @@ struct SplitFinding: Decodable, Sendable, Equatable, Identifiable, Hashable {
         self._changes = Lossy(wrappedValue: changes)
         self.kind = kind
         self._plans = Lossy(wrappedValue: [])
+        self._orders = Lossy(wrappedValue: [])
     }
+
+    /// What putting `after` after the other piece does.
+    func order(_ after: String?) -> SplitOrder? { orders.first { $0.after == after } }
 
     /// What picking `spelling` does.
     func plan(_ spelling: String?) -> SplitPlan? { plans.first { $0.spelling == spelling } }
@@ -453,7 +470,7 @@ struct ListenBrainzAccount: Decodable, Sendable, Equatable {
 }
 
 private struct IdBody: Encodable, Sendable { var id: String }
-private struct SplitFixBody: Encodable, Sendable { var id: String; var confirm: Bool; var keep: String? }
+private struct SplitFixBody: Encodable, Sendable { var id: String; var confirm: Bool; var keep: String?; var after: String? }
 private struct FixAllBody: Encodable, Sendable { var ids: [String]; var confirm: Bool }
 private struct TokenBody: Encodable, Sendable { var token: String }
 
@@ -536,8 +553,8 @@ extension DeluneAPI {
     }
 
     /// Admins only: rewrites the tracks' album tags (or merges the folders) exactly as shown.
-    func fixSplit(_ id: String, keep: String? = nil) async throws -> LibraryJob {
-        try await send("POST", "/library/splits/fix", body: SplitFixBody(id: id, confirm: true, keep: keep))
+    func fixSplit(_ id: String, keep: String? = nil, after: String? = nil) async throws -> LibraryJob {
+        try await send("POST", "/library/splits/fix", body: SplitFixBody(id: id, confirm: true, keep: keep, after: after))
     }
 
     /// Admins only: every split album listed (or these), as one job with one Undo.

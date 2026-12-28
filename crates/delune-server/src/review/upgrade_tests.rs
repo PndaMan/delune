@@ -113,6 +113,7 @@ fn upgrade(n: usize, ratings: &[Option<u8>], naming: Naming) -> Upgrade {
             blocked_reason: None,
             faults: Vec::new(),
             maybe_rest_of: None,
+            put_after: None,
         },
         plan: Plan {
             tracks,
@@ -122,6 +123,7 @@ fn upgrade(n: usize, ratings: &[Option<u8>], naming: Naming) -> Upgrade {
             retag: false,
             joins_target: false,
             crowded: false,
+            track_total: None,
         },
     };
     let job: DownloadJob = serde_json::from_value(serde_json::json!({

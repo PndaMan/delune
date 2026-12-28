@@ -487,9 +487,11 @@ extension DeluneAPI {
         }
     }
 
-    /// These songs are the rest of the album the review says they may be the rest of.
-    func joinRest(_ id: String) async throws -> ReviewCheck {
-        let (_, data) = try await exchange("POST", "/downloads/\(id.pathEscaped)/join", query: [], body: nil, slow: false)
+    /// These songs are the rest of the album the review says they may be the rest of; `after`: they
+    /// go after it, numbered on from its last track.
+    func joinRest(_ id: String, after: Bool = false) async throws -> ReviewCheck {
+        let path = "/downloads/\(id.pathEscaped)/\(after ? "put-after" : "join")"
+        let (_, data) = try await exchange("POST", path, query: [], body: nil, slow: false)
         do {
             let report = try APIClient.decoder.decode(ReviewReport.self, from: data)
             let faults = (try? APIClient.decoder.decode(ReviewFaults.self, from: data))?.faults ?? []

@@ -86,6 +86,7 @@ export function placeholderJob(
     hunt_id: null,
     faults_accepted: false,
     join_to: null,
+    put_after: null,
     finding_another: false,
     last_line: null,
     target_album: request.target_album ?? null,

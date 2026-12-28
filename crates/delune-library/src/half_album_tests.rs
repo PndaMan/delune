@@ -530,6 +530,7 @@ fn context_for(
         target: fills_in && existing.is_some(),
         existing,
         tracklist,
+        after: false,
     };
     (context, unsure)
 }
@@ -588,10 +589,7 @@ fn left_blocked(root: &Path, first: &[usize], later: &[usize]) -> Result<(), Str
         return Err("nothing listed".into());
     }
     let blocked = splits.iter().all(|f| f.blocked == Some(splits::Blocked::Crowded))
-        && folders.iter().all(|f| {
-            f.kind == health::Kind::SplitAlbum
-                && health::crowded(&f.folders.iter().map(|d| root.join(d)).collect::<Vec<_>>())
-        });
+        && folders.iter().all(|f| health::is_crowded(root, f));
     if blocked { Ok(()) } else { Err(format!("still listed: {:?}", after.listed)) }
 }
 
@@ -2478,7 +2476,154 @@ fn halves_numbered_from_1_are_never_joined_crowded() {
             }
         }
     }
+    // Both halves in one folder, under their two album names.
+    for album in names.iter().skip(1) {
+        for (half_total, rest_total, clear) in totals {
+            count += 1;
+            let half = Copy { numbers: Numbers::FromOne, total: half_total, ..Copy::first() };
+            let rest = Copy { album: (*album).into(), numbers: Numbers::FromOne, total: rest_total, ..Copy::first() };
+            let name = format!("one folder / {album} / of {half_total:?} and {rest_total:?}");
+            match run_one_folder(&half, &rest, &(0..6).collect::<Vec<_>>(), &(6..12).collect::<Vec<_>>()) {
+                Ok(Ended::Blocked) if clear => failures.push(format!("{name}: left blocked")),
+                Ok(_) => {}
+                Err(why) => failures.push(format!("{name}: {why}")),
+            }
+        }
+    }
     report(&failures, count);
+}
+
+/// Both halves in one folder, as someone left them: Fix all, then Fix where Split albums
+/// asks. One album, or left listed as blocked; never one album with two songs at a track.
+fn run_one_folder(half: &Copy, rest: &Copy, first: &[usize], later: &[usize]) -> Result<Ended, String> {
+    let root = tempfile::tempdir().unwrap();
+    let root = root.path();
+    let dir = root.join(format!("{ARTIST}/{ALBUM}"));
+    half.stage(&dir, first);
+    rest.stage(&dir, later);
+    // Tagged as one album already, with two songs at a track: no fix made that.
+    let crowded_in = crowded_albums(root).is_err();
+    if library(root).len() != first.len() + later.len() {
+        return Err("two files of one name".into());
+    }
+    fix_all(root).map_err(|e| format!("the fix failed: {e}"))?;
+    let how = if outcome(root).albums.len() > 1 && press(root)? > 0 { Ended::Pressed } else { Ended::ByItself };
+    ended(root, first, later, crowded_in, how)
+}
+
+/// The first half and the rest, each tagged its own way, in one folder.
+#[test]
+fn half_and_the_rest_in_one_folder_by_every_tag_difference() {
+    let mut failures = Vec::new();
+    let mut count = 0;
+    let (_, first, later) = rests().remove(0);
+    for (variant, copy) in variants() {
+        for (side, half, rest) in [("rest", Copy::first(), copy.clone()), ("half", copy.clone(), Copy::first())] {
+            count += 1;
+            match run_one_folder(&half, &rest, &first, &later) {
+                Ok(Ended::Blocked)
+                    if ![half.numbers, rest.numbers]
+                        .iter()
+                        .any(|n| matches!(n, Numbers::FromOne | Numbers::AllOne)) =>
+                {
+                    failures.push(format!("{side} with {variant}: left blocked"));
+                }
+                Ok(_) => {}
+                Err(why) => failures.push(format!("{side} with {variant}: {why}")),
+            }
+        }
+    }
+    report(&failures, count);
+}
+
+/// Two halves both numbered 1 to 6 and no track totals: nothing shows the order, so it's
+/// blocked, and Split albums offers each half after the other. Pressing "Put the rest
+/// after the half" makes one album numbered 1 to 12 "of 12", in two folders or one;
+/// Undo puts it back. Fix all never takes it.
+#[test]
+fn put_one_half_after_the_other() {
+    let mut failures = Vec::new();
+    let mut count = 0;
+    for one_folder in [false, true] {
+        for album in ["Glass Orchard [FLAC]", "Glass Orchard (Hi-Res)"] {
+            count += 1;
+            let case = format!("{album}, one folder {one_folder}");
+            let result = (|| -> Result<(), String> {
+                let root = tempfile::tempdir().unwrap();
+                let root = root.path();
+                let half = Copy { numbers: Numbers::FromOne, total: None, ..Copy::first() };
+                let rest = Copy { album: album.into(), ..half.clone() };
+                let rest_dir = if one_folder { ALBUM.to_owned() } else { format!("{ALBUM} (rest)") };
+                half.stage(&root.join(format!("{ARTIST}/{ALBUM}")), &(0..6).collect::<Vec<_>>());
+                rest.stage(&root.join(format!("{ARTIST}/{rest_dir}")), &(6..12).collect::<Vec<_>>());
+                let before = snapshot(root);
+                fix_all(root)?;
+                if snapshot(root) != before {
+                    return Err("Fix all changed it".into());
+                }
+                let findings = splits::scan(root).findings;
+                let [finding] = findings.as_slice() else { return Err(format!("{findings:?}")) };
+                if finding.blocked != Some(splits::Blocked::Crowded) {
+                    return Err(format!("blocked {:?}", finding.blocked));
+                }
+                let rest_name = album.to_owned();
+                let Some(order) = finding.orders.iter().find(|o| o.after == rest_name) else {
+                    return Err(format!("no way to put {rest_name} after: {:?}", finding.orders));
+                };
+                if finding.orders.len() != 2 || order.changes.is_empty() {
+                    return Err(format!("orders {:?}", finding.orders));
+                }
+                if splits::apply(root, finding).is_ok() {
+                    return Err("its Fix ran without an order picked".into());
+                }
+                let picked = splits::Finding { after: Some(rest_name.clone()), ..finding.clone() };
+                splits::apply(root, &picked).map_err(|e| format!("put after: {e}"))?;
+                one_album(root, &(0..6).collect::<Vec<_>>(), &(6..12).collect::<Vec<_>>())?;
+                crowded_albums(root)?;
+                for file in library(root) {
+                    let read = album_tags::read(&file).unwrap();
+                    let song = SONGS.iter().position(|s| merge::title_key(s) == song_key(&file)).unwrap();
+                    let want = u32::try_from(song + 1).unwrap();
+                    if (read.track, read.track_total) != (Some(want), Some(12)) {
+                        return Err(format!("{} is {:?} of {:?}", song_key(&file), read.track, read.track_total));
+                    }
+                }
+                undo_everything(root);
+                if snapshot(root) != before {
+                    return Err("Undo didn't put it back".into());
+                }
+                Ok(())
+            })();
+            if let Err(e) = result {
+                failures.push(format!("{case}: {e}"));
+            }
+        }
+    }
+    report(&failures, count);
+}
+
+/// The rest joining the half by an import, numbered 1 to 6 with no totals: refused as it
+/// is; with someone saying they go after the half, numbered on 7 to 12 "of 12".
+#[test]
+fn an_import_put_after_the_album_is_numbered_on() {
+    let half = Copy { numbers: Numbers::FromOne, total: None, ..Copy::first() };
+    let path = PATHS.iter().find(|p| p.name == "missing songs, no tracklist").unwrap();
+    let (root, _staging, staged) =
+        set_up(Place::Imported, &half, &half, &(0..6).collect::<Vec<_>>(), &(6..12).collect::<Vec<_>>());
+    let root = root.path();
+    let (mut context, _) = context_for(root, path, &staged, &half, None);
+    assert_eq!(import(root, &staged, &context).unwrap_err(), import::CROWDED);
+    context.after = true;
+    import(root, &staged, &context).unwrap();
+    one_album(root, &(0..6).collect::<Vec<_>>(), &(6..12).collect::<Vec<_>>()).unwrap();
+    crowded_albums(root).unwrap();
+    for file in library(root) {
+        let read = album_tags::read(&file).unwrap();
+        let song = SONGS.iter().position(|s| merge::title_key(s) == song_key(&file)).unwrap();
+        if song >= 6 {
+            assert_eq!((read.track, read.track_total), (Some(u32::try_from(song + 1).unwrap()), Some(12)), "{file:?}");
+        }
+    }
 }
 
 /// A Fix shown as blocked, forced anyway: it changes nothing, not a file moved or a tag

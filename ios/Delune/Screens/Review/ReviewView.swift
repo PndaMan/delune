@@ -48,11 +48,11 @@ final class ReviewReports {
     /// Import (accepting faults first when that's what stands in the way). Returns an error to show.
     /// `refreshing: false` leaves the list as it is, for a detail screen to go back first. `join`: into
     /// the library's part of the album these may be the rest of.
-    func importRelease(_ job: DownloadJob, join: Bool = false, refreshing: Bool = true) async -> String? {
+    func importRelease(_ job: DownloadJob, join: Bool = false, after: Bool = false, refreshing: Bool = true) async -> String? {
         let id = job.id
         do {
-            if join {
-                let joined = try await app.api { try await $0.joinRest(id) }
+            if join || after {
+                let joined = try await app.api { try await $0.joinRest(id, after: after) }
                 checks[id] = joined
                 if let blocked = joined.report.blockedReason {
                     Haptics.error()
@@ -201,12 +201,12 @@ final class ReviewActions {
     @OnePerLaunch static var shared = ReviewActions()
     private(set) var importing: Set<String> = []
 
-    func importNow(_ job: DownloadJob, join: Bool = false) {
+    func importNow(_ job: DownloadJob, join: Bool = false, after: Bool = false) {
         let reports = ReviewReports.shared
         importing.insert(job.id)
         Task {
             if reports.check(for: job) == nil { await reports.load(job) }
-            let error = await reports.importRelease(job, join: join)
+            let error = await reports.importRelease(job, join: join, after: after)
             importing.remove(job.id)
             Self.say(error)
         }
@@ -635,6 +635,12 @@ private struct ReviewDetail: View {
         return own ? "Import" : "Approve"
     }
 
+    /// Joined as they are, two songs would share a track: they can go after the album instead.
+    private var putAfter: PutAfter? {
+        guard allowed else { return nil }
+        return check?.report.putAfter
+    }
+
     private var importEnabled: Bool {
         guard allowed, let check, !waiting else { return false }
         return check.report.blockedReason == nil || check.faulty
@@ -642,7 +648,22 @@ private struct ReviewDetail: View {
 
     private var actionBar: some View {
         VStack(spacing: Spacing.xs) {
-            if let restOf {
+            if let putAfter {
+                Button { importRelease(after: true) } label: {
+                    HStack(spacing: Spacing.xs) {
+                        Image(systemName: "rectangle.stack.badge.plus")
+                        Text("Put after \(putAfter.folder.split(separator: "/").last.map(String.init) ?? putAfter.folder) as \(putAfter.first)–\(putAfter.last)")
+                            .lineLimit(1)
+                    }
+                    .font(.plex(.headline))
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, Spacing.xs)
+                }
+                .buttonStyle(.glassProminent)
+                .tint(.brand)
+                .controlSize(.large)
+                .disabled(waiting)
+            } else if let restOf {
                 Button { importRelease(join: true) } label: {
                     HStack(spacing: Spacing.xs) {
                         Image(systemName: "rectangle.stack.badge.plus")
@@ -686,10 +707,10 @@ private struct ReviewDetail: View {
 
     /// Back to the list at once; the import carries on there. Its row says Importing, and if it
     /// doesn't go, a toast says why.
-    private func importRelease(join: Bool = false) {
+    private func importRelease(join: Bool = false, after: Bool = false) {
         importing = true
         problem = nil
-        ReviewActions.shared.importNow(job, join: join)
+        ReviewActions.shared.importNow(job, join: join, after: after)
         dismiss()
     }
 }

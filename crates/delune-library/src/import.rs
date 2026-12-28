@@ -41,6 +41,9 @@ pub struct ReleaseContext {
     /// `existing` is the album the download was started to fill in: the tracks join it
     /// and take its album tags whatever edition their own tags name.
     pub target: bool,
+    /// Joining `existing` would put two songs at one track, and someone said these go
+    /// after it: they're numbered on from its last track.
+    pub after: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -87,6 +90,10 @@ pub struct Plan {
     /// which come first: joined, two songs would share a track. Not imported.
     #[serde(default)]
     pub crowded: bool,
+    /// Numbered on from the album's last track: the album's new track count, which
+    /// every track it numbers says.
+    #[serde(default)]
+    pub track_total: Option<u32>,
 }
 
 /// Decide where every file goes.
@@ -123,7 +130,7 @@ pub fn plan(
     }
 
     let matches = already_there(tracks, existing);
-    let (numbers, crowded) = numbers_of(tracks, &discs, existing, tracklist, &matches);
+    let (numbers, crowded, track_total) = numbers_of(tracks, &discs, existing, tracklist, &matches, context.after);
 
     let mut used = HashSet::new();
     let planned: Vec<PlannedFile> = tracks
@@ -227,7 +234,39 @@ pub fn plan(
     }
 
     let joins_target = context.target && existing.is_some();
-    Plan { tracks: planned, cover, warnings, renumber, retag: existing.is_some(), joins_target, crowded }
+    Plan { tracks: planned, cover, warnings, renumber, retag: existing.is_some(), joins_target, crowded, track_total }
+}
+
+/// A new album planned into a folder that already holds another album (none of its file
+/// names) gets a folder of its own beside it ("1998 - Glass Orchard (2)"), so importing it
+/// as its own album isn't refused for that.
+pub fn apart(plan: &mut Plan, root: &Path) {
+    if plan.retag {
+        return;
+    }
+    let folders: std::collections::BTreeSet<String> =
+        plan.tracks.iter().filter_map(|t| t.destination.rsplit_once('/').map(|(dir, _)| dir.to_owned())).collect();
+    for folder in folders {
+        // Files of the same name there are conflicts, for Review to say, not another album.
+        let clash = plan
+            .tracks
+            .iter()
+            .any(|t| t.destination.strip_prefix(&format!("{folder}/")).is_some() && root.join(&t.destination).exists());
+        if clash || crate::album_tags::audio_in(&root.join(&folder)).is_empty() {
+            continue;
+        }
+        let Some(free) = (2..100).map(|n| format!("{folder} ({n})")).find(|f| !root.join(f).exists()) else { continue };
+        let inside = format!("{folder}/");
+        let moved = |destination: &mut String| {
+            if let Some(name) = destination.strip_prefix(&inside) {
+                *destination = format!("{free}/{name}");
+            }
+        };
+        plan.tracks.iter_mut().for_each(|t| moved(&mut t.destination));
+        if let Some((_, cover)) = &mut plan.cover {
+            moved(cover);
+        }
+    }
 }
 
 /// Why a plan that would crowd its album isn't imported.
@@ -240,14 +279,15 @@ pub const CROWDED: &str = "These number different songs the same as the album th
 /// the number of the copy it replaces or the next past the album's last. Tracks that keep
 /// their own numbers carry on from the album's where those clash and the track totals show
 /// the order: the album 1 to n "of n + m", and these, none already there, 1 to m "of m" or
-/// of nothing said.
+/// of nothing said, or when someone said they go after it (`after`).
 fn numbers_of(
     tracks: &[StagedTrack],
     discs: &[u32],
     existing: Option<&ExistingAlbum>,
     tracklist: Option<&[ListedTrack]>,
     matches: &[Option<usize>],
-) -> (Vec<u32>, bool) {
+    after: bool,
+) -> (Vec<u32>, bool, Option<u32>) {
     let title = |t: &StagedTrack| t.info.tags.title.clone().unwrap_or_else(|| parse_file_name(&t.path).1);
     let listed: Vec<Option<u32>> =
         tracks.iter().map(|t| tracklist.and_then(|list| merge::position(list, &title(t)))).collect();
@@ -257,7 +297,7 @@ fn numbers_of(
         let numbers = (0..tracks.len())
             .map(|i| listed[i].or(own[i]).unwrap_or_else(|| u32::try_from(i + 1).unwrap_or(0)))
             .collect();
-        return (numbers, false);
+        return (numbers, false, None);
     };
     // Where the album's tracks are once these join: the tracklist renumbers them.
     let place = |t: &merge::ExistingTrack| {
@@ -289,14 +329,22 @@ fn numbers_of(
         && discs.iter().all(|d| *d == 1)
         && runs(keeping.iter().filter_map(|&i| own[i]).collect())
         && tracks.iter().all(|t| t.info.tags.track_total.is_none_or(|total| Some(total) == u32::try_from(m).ok()));
-    let (offset, crowded) = match (crowds(0), carries_on) {
-        (false, _) => (0, false),
-        (true, true) => (u32::try_from(n).unwrap_or(0), false),
-        (true, false) => (0, true),
+    // Put after the album by someone's say: on from its last track.
+    let put_after = || {
+        let last = held.keys().filter(|(disc, _)| *disc == 1).map(|(_, n)| *n).max()?;
+        let lowest = keeping.iter().filter_map(|&i| own[i]).min()?;
+        let offset = (last + 1).checked_sub(lowest)?;
+        (discs.iter().all(|d| *d == 1) && !crowds(offset)).then_some(offset)
+    };
+    let (offset, crowded) = match (crowds(0), carries_on, after.then(put_after).flatten()) {
+        (false, _, _) => (0, false),
+        (true, true, _) => (u32::try_from(n).unwrap_or(0), false),
+        (true, false, Some(offset)) => (offset, false),
+        (true, false, None) => (0, true),
     };
     let mut next =
         held.keys().map(|(_, n)| *n).chain(keeping.iter().map(|&i| own[i].unwrap_or(0) + offset)).max().unwrap_or(0);
-    let numbers = (0..tracks.len())
+    let numbers: Vec<u32> = (0..tracks.len())
         .map(|i| {
             if let Some(n) = listed[i] {
                 return n;
@@ -311,7 +359,9 @@ fn numbers_of(
             next
         })
         .collect();
-    (numbers, crowded)
+    // Numbered on: every track it numbers "of" the album's new count.
+    let total = (offset > 0).then(|| held.keys().map(|(_, n)| *n).chain(numbers.iter().copied()).max()).flatten();
+    (numbers, crowded, total)
 }
 
 /// For each staged track, the existing track it duplicates, if any. Each existing
@@ -574,7 +624,7 @@ fn track_numbers(plan: &Plan, fields: &TrackFields) -> crate::extras::AlbumTags 
         track: Some(fields.track),
         disc: Some(fields.disc),
         // A track joining an album keeps the album's own count.
-        track_total: (!plan.retag).then(|| u32::try_from(on_disc).unwrap_or(u32::MAX)),
+        track_total: plan.track_total.or_else(|| (!plan.retag).then(|| u32::try_from(on_disc).unwrap_or(u32::MAX))),
     }
 }
 
@@ -958,6 +1008,7 @@ mod tests {
             existing: Some(existing),
             tracklist,
             target: false,
+            after: false,
         };
         let t = Template::parse("{album_artist}/{album}/{track} - {title}").unwrap();
         let plan = plan(&tracks, &[], &context, &t, &NamingOptions::default());
@@ -1003,6 +1054,7 @@ mod tests {
             retag: true,
             joins_target: false,
             crowded: false,
+            track_total: None,
         };
         assert!(conflicts(&plan, root.path()).unwrap().is_empty(), "swaps don't conflict with themselves");
         execute(&plan, root.path()).unwrap();
@@ -1178,6 +1230,7 @@ mod tests {
             retag: false,
             joins_target: false,
             crowded: false,
+            track_total: None,
         };
         assert!(matches!(execute(&plan, library.path()), Err(ImportError::Io { .. })));
         assert_eq!(fs::read_to_string(&first).unwrap(), "one", "the first track is back in staging");
@@ -1201,6 +1254,7 @@ mod tests {
             retag: false,
             joins_target: false,
             crowded: false,
+            track_total: None,
         };
         assert!(matches!(execute(&evil, library.path()), Err(ImportError::UnsafeDestination(_))));
         let absolute =
@@ -1354,6 +1408,7 @@ mod tests {
             existing: Some(existing),
             tracklist: Vec::new(),
             target: false,
+            after: false,
         };
         let plan = plan(&tracks, &[], &context, &template, &NamingOptions::default());
         assert_eq!(plan.tracks[0].replaces.as_ref().map(|r| r.file.as_str()), Some("Fred again../USB/01 - Kyle.mp3"));
@@ -1525,6 +1580,7 @@ mod tests {
                 existing: Some(existing),
                 tracklist: dizzy_tracklist(),
                 target: true,
+                after: false,
             };
             let plan = plan(&tracks, &[], &context, &template, &NamingOptions::default());
             assert!(plan.joins_target, "{case}");

@@ -581,6 +581,7 @@ pub fn router(state: AppState) -> Router {
         .route("/api/v1/downloads/{id}/import", post(review::import))
         .route("/api/v1/downloads/{id}/accept-faults", post(review::accept_faults))
         .route("/api/v1/downloads/{id}/join", post(review::join))
+        .route("/api/v1/downloads/{id}/put-after", post(review::put_after_album))
         .route("/api/v1/downloads/{id}/files/{name}", get(review::play))
         .route("/api/v1/downloads/{id}/files/{name}/spectrogram", get(review::spectrogram))
         .route("/api/v1/library/album", get(library::album))
@@ -1203,6 +1204,7 @@ mod tests {
             hunt_id: Some(hunt.id.clone()),
             faults_accepted: false,
             join_to: None,
+            put_after: None,
             finding_another: false,
             last_line: None,
             target_album: None,

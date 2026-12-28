@@ -456,7 +456,10 @@ impl Item {
             Self::Health(f) if f.kind == health::Kind::MixedQuality => {
                 Some(error(StatusCode::CONFLICT, "flag-only", &health::FixError::FlagOnly.to_string()))
             }
-            Self::Split(f) if f.blocked.is_some() => {
+            // Crowded, only an order someone picked fixes it.
+            Self::Split(f)
+                if f.blocked.is_some() && !(f.blocked == Some(splits::Blocked::Crowded) && f.after.is_some()) =>
+            {
                 Some(error(StatusCode::CONFLICT, "blocked", &splits::ApplyError::Blocked.to_string()))
             }
             _ => None,
@@ -530,6 +533,8 @@ fn one_album_in(root: &Path, folder: &str) -> bool {
         spellings: Vec::new(),
         keep: None,
         plans: Vec::new(),
+        orders: Vec::new(),
+        after: None,
     };
     splits::recheck(root, &finding).is_none()
 }

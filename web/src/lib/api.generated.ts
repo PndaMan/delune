@@ -561,6 +561,11 @@ export type DownloadJob = {
    */
   join_to: string | null
   /**
+   * Someone said these songs go after the album in this library folder, numbered on
+   * from its last track.
+   */
+  put_after: string | null
+  /**
    * Someone asked for another copy and delune is searching for one in the
    * background. If none turns up, this clears and `error` says why.
    */
@@ -2106,6 +2111,8 @@ export type PushDevice = {
   label: string
 }
 
+export type PutAfter = { folder: string; first: number; last: number }
+
 export type Quality = {
   codec: Codec
   /**
@@ -2382,6 +2389,12 @@ export type ReviewReport = {
    * of: joining them to it is someone's call (`POST /api/v1/downloads/{id}/join`).
    */
   maybe_rest_of: string | null
+  /**
+   * Joining the album in `folder` would put two songs at one track, and nothing shows
+   * which come first: putting these after it numbers them `first` to `last`
+   * (`POST /api/v1/downloads/{id}/put-after`).
+   */
+  put_after: PutAfter | null
 }
 
 export type ReviewState = "waiting" | "checking" | "ready" | "failed"
@@ -3043,6 +3056,10 @@ export type SplitFinding = {
    * With `spellings`, what the fix does for each, in their order.
    */
   plans: Array<SplitPlan>
+  /**
+   * Blocked as `crowded`: the fix that puts each piece after the other, renumbered.
+   */
+  orders: Array<SplitOrder>
 }
 
 export type SplitFixRequest = {
@@ -3055,6 +3072,10 @@ export type SplitFixRequest = {
    * One of the finding's `spellings`, when it has them: the name it keeps.
    */
   keep: string | null
+  /**
+   * One of the finding's `orders`, by its `after`: the piece put after the other.
+   */
+  after: string | null
 }
 
 export type SplitFixed = {
@@ -3070,6 +3091,16 @@ export type SplitFixed = {
 }
 
 export type SplitKind = "tags" | "folders" | "mixed"
+
+export type SplitOrder = {
+  after: string
+  first: string
+  /**
+   * The folder every track ends up in.
+   */
+  into: string | null
+  changes: Array<SplitFileChange>
+}
 
 export type SplitPlan = {
   spelling: string

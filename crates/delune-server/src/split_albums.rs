@@ -16,7 +16,7 @@ use axum::{
 };
 use delune_core::api::{
     AlbumTag, ApiError, FixAllRequest, LibraryJob, LibraryJobKind, LibrarySplits, SplitBlocked, SplitFileChange,
-    SplitFinding, SplitFixRequest, SplitKind, SplitPlan, SplitTagChange,
+    SplitFinding, SplitFixRequest, SplitKind, SplitOrder, SplitPlan, SplitTagChange,
 };
 use delune_library::album_tags::Field;
 use delune_library::{health, splits};
@@ -82,6 +82,16 @@ fn shown(f: &splits::Finding) -> SplitFinding {
             .iter()
             .map(|p| SplitPlan { spelling: p.spelling.clone(), into: p.into.clone(), changes: changes(&p.changes) })
             .collect(),
+        orders: f
+            .orders
+            .iter()
+            .map(|o| SplitOrder {
+                after: o.after.clone(),
+                first: o.first.clone(),
+                into: o.into.clone(),
+                changes: changes(&o.changes),
+            })
+            .collect(),
     }
 }
 
@@ -118,6 +128,8 @@ fn from_health(root: &std::path::Path, f: &health::Finding) -> SplitFinding {
             Some(SplitBlocked::TooBig)
         } else if stuck(root, f) {
             Some(SplitBlocked::OtherAlbum)
+        } else if health::is_crowded(root, f) {
+            Some(SplitBlocked::Crowded)
         } else {
             None
         },
@@ -128,6 +140,7 @@ fn from_health(root: &std::path::Path, f: &health::Finding) -> SplitFinding {
         asks: false,
         spellings: Vec::new(),
         plans: Vec::new(),
+        orders: Vec::new(),
     }
 }
 
@@ -339,6 +352,13 @@ pub async fn fix(State(app): State<AppState>, user: CurrentUser, Json(request): 
         match request.keep.filter(|k| finding.spellings.contains(k)) {
             Some(keep) => finding.keep = Some(keep),
             None => return error(StatusCode::BAD_REQUEST, "choose", "Pick which name it keeps."),
+        }
+    }
+    if let Some(after) = request.after {
+        // Crowded: the person says which piece goes after the other.
+        match tags.as_mut().filter(|f| f.orders.iter().any(|o| o.after == after)) {
+            Some(finding) => finding.after = Some(after),
+            None => return error(StatusCode::CONFLICT, "changed", "That's not in the latest check."),
         }
     }
     let item = tags.map(Item::Split).or_else(|| {

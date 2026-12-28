@@ -167,22 +167,46 @@ fn disc_of(path: &Path) -> u32 {
     crate::album_tags::read(path).ok().and_then(|r| r.disc).unwrap_or(1).max(1)
 }
 
-/// Whether two different songs in two of `folders` share a disc and track number: merged,
-/// they'd crowd one place. The same song in two is a copy, which the merge sorts.
-pub(crate) fn crowded(folders: &[PathBuf]) -> bool {
-    let mut places: HashMap<(u32, u32), (&Path, String)> = HashMap::new();
-    folders.iter().any(|dir| {
-        audio_files(dir).iter().any(|file| {
-            let Ok(read) = crate::album_tags::read(file) else { return false };
-            let Some(track) = read.track else { return false };
-            let song = read.title.as_deref().map_or_else(|| track_key(file), title_key);
-            let place = (read.disc.unwrap_or(1).max(1), track);
-            match places.insert(place, (dir.as_path(), song.clone())) {
-                Some((other_dir, other)) => other_dir != dir.as_path() && other != song,
-                None => false,
-            }
-        })
+/// Whether two different songs of two pieces of `files` (a piece: one folder's tracks of
+/// one Navidrome album) share a disc and track number: made one album, they'd crowd one
+/// place. The same song twice is a copy, which the merge sorts.
+pub(crate) fn crowded_files(files: &[PathBuf]) -> bool {
+    let mut places: HashMap<(u32, u32), ((PathBuf, String), String)> = HashMap::new();
+    files.iter().any(|file| {
+        let Ok(read) = crate::album_tags::read(file) else { return false };
+        let Some(track) = read.track else { return false };
+        let song = read.title.as_deref().map_or_else(|| track_key(file), title_key);
+        let piece = (file.parent().map(Path::to_path_buf).unwrap_or_default(), crate::album_tags::navidrome_key(&read));
+        let place = (read.disc.unwrap_or(1).max(1), track);
+        match places.insert(place, (piece.clone(), song.clone())) {
+            Some((other_piece, other)) => other_piece != piece && other != song,
+            None => false,
+        }
     })
+}
+
+/// Whether `finding`'s fix would put two songs at one disc and track, so it's refused.
+#[must_use]
+pub fn is_crowded(root: &Path, finding: &Finding) -> bool {
+    let folders: Vec<PathBuf> = finding.folders.iter().map(|f| root.join(f)).collect();
+    match finding.kind {
+        Kind::SplitAlbum => crowded(&folders),
+        Kind::MixedAlbum => folders.first().is_some_and(|dir| crowded_mixed(root, dir)),
+        _ => false,
+    }
+}
+
+/// [`crowded_files`] for every track in `folders`.
+fn crowded(folders: &[PathBuf]) -> bool {
+    crowded_files(&folders.iter().flat_map(|dir| audio_files(dir)).collect::<Vec<_>>())
+}
+
+/// Whether making one folder's tracks agree on one album (its strays, another album's,
+/// aside) would crowd it.
+pub(crate) fn crowded_mixed(root: &Path, dir: &Path) -> bool {
+    let strays: std::collections::HashSet<PathBuf> =
+        crate::tidy::look(root, dir).map(|l| l.strays.iter().map(|s| root.join(s)).collect()).unwrap_or_default();
+    crowded_files(&audio_files(dir).into_iter().filter(|f| !strays.contains(f)).collect::<Vec<_>>())
 }
 
 /// A track's place in an album for telling copies apart: its disc and its title. The
@@ -811,6 +835,9 @@ pub fn fix_in(root: &Path, finding: &Finding, batch: &str, describe: bool) -> Re
     // be done is, and what's stuck is said, never called fixed.
     match finding.kind {
         Kind::MixedAlbum => {
+            if crowded_mixed(root, &folders[0]) {
+                return Err(FixError::Crowded);
+            }
             let stuck = crate::tidy::homeless(root, &folders[0]);
             let look = crate::tidy::look(root, &folders[0]);
             if !stuck.is_empty() && look.is_some_and(|l| l.retag.is_empty() && l.strays.len() == stuck.len()) {
