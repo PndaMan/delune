@@ -286,11 +286,45 @@ fn spelt_apart(tracks: &[(PathBuf, Read)], known: &Known, into: Option<&Path>) -
 /// folder's spelling they take (see [`spelt_apart`]).
 fn target_of(tracks: &[(PathBuf, Read)], known: &Known, into: Option<&Path>) -> (Values, Option<Spelt>) {
     let spelt = spelt_apart(tracks, known, into);
-    let reads: Vec<Read> = tracks
+    let mut reads: Vec<Read> = tracks
         .iter()
         .filter(|(p, _)| spelt.as_ref().is_none_or(|s| p.parent() == Some(s.into.as_path())))
         .map(|(_, r)| r.clone())
         .collect();
+    // Names that differ only by a format or disc note ("Glass Orchard [FLAC]"): the
+    // album takes the one without, and that piece's tags, however many more the other has.
+    let bare = |r: &Read| {
+        first(&r.values, Field::Album).is_some_and(|a| {
+            let a = a.trim();
+            crate::merge::album_name(a) == a && crate::merge::album_disc(a).1.is_none()
+        })
+    };
+    if reads.iter().any(bare) && !reads.iter().all(bare) {
+        reads.retain(bare);
+    }
+    // Pieces of one size: the one delune imported first gives the tags, never one
+    // imported over it, however many more tags that has.
+    let mut sizes: BTreeMap<&Path, usize> = BTreeMap::new();
+    for (path, read) in tracks {
+        if let Some(folder) = path.parent()
+            && reads.contains(read)
+        {
+            *sizes.entry(folder).or_default() += 1;
+        }
+    }
+    let most = sizes.values().copied().max().unwrap_or(0);
+    let tied: Vec<&Path> = sizes.iter().filter(|(_, n)| **n == most).map(|(f, _)| *f).collect();
+    if tied.len() > 1
+        && tied.iter().all(|f| known.contains_key(*f))
+        && let Some(earliest) = tied.iter().min_by_key(|f| known[**f])
+    {
+        let keep: Vec<Read> = tracks
+            .iter()
+            .filter(|(p, r)| p.parent() == Some(*earliest) && reads.contains(r))
+            .map(|(_, r)| r.clone())
+            .collect();
+        reads = keep;
+    }
     let mut target = album_tags::reference(&reads);
     // A release id is never dropped: a target without one takes the one the others name.
     // Tracks from other folders joining: a release id one of them names isn't lost.

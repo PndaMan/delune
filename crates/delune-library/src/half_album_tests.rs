@@ -3039,3 +3039,94 @@ fn a_rest_imported_as_its_own_album_is_never_the_half_crowded() {
     }
     report(&failures, 2);
 }
+
+/// The real flow: the half imported, the rest numbered 1 to 6 imported after it as its
+/// own album ("Glass Orchard [FLAC]"), then Split albums' Put after, in either order.
+/// One album, under the half's name, album artist and year, never the rest's note.
+#[test]
+fn put_after_an_own_album_keeps_the_halfs_name() {
+    let half = Copy { numbers: Numbers::FromOne, total: None, ..Copy::first() };
+    let rest = Copy { album: format!("{ALBUM} [FLAC]"), ..half.clone() };
+    let (first, later) = ((0..6).collect::<Vec<_>>(), (6..12).collect::<Vec<_>>());
+    let mut failures = Vec::new();
+    for after in [ALBUM.to_owned(), rest.album.clone()] {
+        let root = tempfile::tempdir().unwrap();
+        let staging = tempfile::tempdir().unwrap();
+        let root = root.path();
+        IMPORTS.with(|i| i.borrow_mut().clear());
+        first_half(root, staging.path(), &half, &first);
+        record_imports(root, 1_000);
+        // As a download comes, with more tags than delune writes.
+        let staged = stage_edited(&rest, &staging.path().join("rest"), &later, |_, c| {
+            c.push(("LABEL".into(), "Harbor Tapes".into()));
+            c.push(("GENRE".into(), "Dream Pop".into()));
+        });
+        let own = ReleaseContext { source: "Soulseek".into(), ..ReleaseContext::default() };
+        if let Err(e) = import(root, &staged, &own) {
+            failures.push(format!("after {after}: its own album: {e}"));
+            continue;
+        }
+        record_imports(root, 2_000);
+        let findings = split_scan(root).findings;
+        let Some(finding) = findings.iter().find(|f| f.orders.iter().any(|o| o.after == after)) else {
+            failures.push(format!("after {after}: no such order: {findings:?}"));
+            continue;
+        };
+        if !finding.spellings.is_empty() {
+            failures.push(format!("after {after}: asks which name: {:?}", finding.spellings));
+        }
+        let picked = splits::Finding { after: Some(after.clone()), ..finding.clone() };
+        if let Err(e) = splits::apply(root, &picked) {
+            failures.push(format!("after {after}: {e}"));
+            continue;
+        }
+        if let Err(e) = one_album(root, &first, &later).and_then(|()| crowded_albums(root)) {
+            failures.push(format!("after {after}: {e}"));
+        }
+        for file in library(root) {
+            let read = album_tags::read(&file).unwrap();
+            let get = |f| read.values.get(&f).and_then(|v| v.first()).cloned();
+            let got =
+                (get(album_tags::Field::Album), get(album_tags::Field::AlbumArtist), get(album_tags::Field::Year));
+            let want = (Some(ALBUM.to_owned()), Some(ARTIST.to_owned()), Some("1998".to_owned()));
+            if got != want {
+                failures.push(format!("after {after}: {} is {got:?}", song_key(&file)));
+                break;
+            }
+        }
+    }
+    report(&failures, 2);
+}
+
+/// An import put after the half that fails at the end (the rest names another release)
+/// is put back as it came: the library unchanged, and the download's own numbers, 1 to 6
+/// with no totals, not the 7 to 12 "of 12" it was given, so Review checks it as it was.
+#[test]
+fn an_undone_import_puts_back_the_downloads_own_numbers() {
+    let half = Copy {
+        numbers: Numbers::FromOne,
+        total: None,
+        release: Some("77777777-aaaa-4aaa-8aaa-777777777777".into()),
+        ..Copy::first()
+    };
+    let rest = Copy { release: Some("88888888-bbbb-4bbb-8bbb-888888888888".into()), ..half.clone() };
+    let path = PATHS.iter().find(|p| p.name == "missing songs, no tracklist").unwrap();
+    let (root, _staging, staged) =
+        set_up(Place::Imported, &half, &rest, &(0..6).collect::<Vec<_>>(), &(6..12).collect::<Vec<_>>());
+    let root = root.path();
+    let (mut context, _) = context_for(root, path, &staged, &half, None);
+    context.after = true;
+    context.target = false;
+    let before = snapshot(root);
+    let own = |t: &StagedTrack| {
+        let read = album_tags::read(&t.path).unwrap();
+        (read.disc, read.track, read.track_total)
+    };
+    let numbers: Vec<_> = staged.iter().map(own).collect();
+    let plan = import::plan(&staged, &[], &context, &template(), &NamingOptions::default());
+    assert!(plan.tracks.iter().all(|t| t.fields.track > 6), "put after: {:?}", plan.tracks);
+    let error = import::execute(&plan, root).unwrap_err();
+    assert!(matches!(error, import::ImportError::Album(_)), "{error}");
+    assert_eq!(snapshot(root), before, "the library is as it was");
+    assert_eq!(staged.iter().map(own).collect::<Vec<_>>(), numbers, "the download's own numbers");
+}

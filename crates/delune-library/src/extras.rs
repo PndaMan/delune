@@ -74,6 +74,30 @@ pub fn write_album_tags(audio: &Path, tags: &AlbumTags) -> Result<(), String> {
     file.save_to_path(audio, WriteOptions::default()).map_err(|e| e.to_string())
 }
 
+/// Set a track's numbers to exactly `tags`: `None` takes one away. For putting a file's
+/// own numbers back.
+///
+/// # Errors
+///
+/// When the file can't be read or its tags can't be written.
+pub fn restore_numbers(audio: &Path, tags: &AlbumTags) -> Result<(), String> {
+    let mut file = lofty::read_from_path(audio).map_err(|e| e.to_string())?;
+    let tag = tag_of(&mut file);
+    match tags.track {
+        Some(track) => tag.set_track(track),
+        None => tag.remove_track(),
+    }
+    match tags.disc {
+        Some(disc) => tag.set_disk(disc),
+        None => tag.remove_disk(),
+    }
+    match tags.track_total {
+        Some(total) => tag.set_track_total(total),
+        None => tag.remove_track_total(),
+    }
+    file.save_to_path(audio, WriteOptions::default()).map_err(|e| e.to_string())
+}
+
 /// Embed `image` as the front cover, unless the file already has one.
 ///
 /// # Errors

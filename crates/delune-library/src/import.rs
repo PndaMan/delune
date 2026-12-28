@@ -754,6 +754,40 @@ pub enum ImportError {
     UnsafeDestination(String),
     #[error("couldn't move {path}: {source}")]
     Io { path: PathBuf, source: io::Error },
+    /// The import failed, and putting it back failed too: these files, library-relative,
+    /// are still in the library, listed in Recent changes to undo by hand.
+    #[error("{reason}. These couldn't be put back and are in Recent changes to undo: {}", .left.join(", "))]
+    HalfDone { reason: String, left: Vec<String> },
+}
+
+/// `error`, naming the files `left` in the library when putting the import back failed.
+fn failed(error: ImportError, left: Vec<String>) -> ImportError {
+    if left.is_empty() { error } else { ImportError::HalfDone { reason: error.to_string(), left } }
+}
+
+/// Move the tracks that arrived back where they came from, with their own numbers again,
+/// so the download in Review is checked as it came. The ones that couldn't move, by
+/// library path, noted in Recent changes so someone can undo them by hand.
+fn put_back(root: &Path, arrived: &[(&PlannedFile, PathBuf, crate::extras::AlbumTags)]) -> Vec<String> {
+    let mut left = Vec::new();
+    for (track, destination, own) in arrived {
+        if let Err(undo) = move_file(destination, &track.source) {
+            tracing::warn!(%undo, path = %destination.display(), "couldn't undo part of an import");
+            left.push(destination.strip_prefix(root).unwrap_or(destination).to_string_lossy().replace('\\', "/"));
+        } else if let Err(error) = crate::extras::restore_numbers(&track.source, own) {
+            tracing::warn!(%error, path = %track.source.display(), "couldn't put a track's own numbers back");
+        }
+    }
+    if !left.is_empty() {
+        let batch = crate::trash::batch_name();
+        crate::trash::describe(root, &batch, "Part of an import that couldn't be put back");
+        for file in &left {
+            if let Err(error) = crate::trash::record_added(root, &batch, file) {
+                tracing::warn!(%error, %file, "couldn't list a file left by an import");
+            }
+        }
+    }
+    left
 }
 
 fn resolve(root: &Path, relative: &str) -> Result<PathBuf, ImportError> {
@@ -966,7 +1000,7 @@ pub fn execute(plan: &Plan, root: &Path) -> Result<Vec<PathBuf>, ImportError> {
     };
 
     let mut imported = Vec::with_capacity(plan.tracks.len());
-    let mut arrived: Vec<(&PlannedFile, PathBuf)> = Vec::new();
+    let mut arrived: Vec<(&PlannedFile, PathBuf, crate::extras::AlbumTags)> = Vec::new();
     for track in plan.tracks.iter().filter(|t| !t.skip) {
         let moved = resolve(root, &track.destination).and_then(|destination| {
             move_file(&track.source, &destination)?;
@@ -974,36 +1008,32 @@ pub fn execute(plan: &Plan, root: &Path) -> Result<Vec<PathBuf>, ImportError> {
         });
         match moved {
             Ok(destination) => {
+                let own = crate::album_tags::read(&destination).map_or_else(
+                    |_| crate::extras::AlbumTags::default(),
+                    |r| crate::extras::AlbumTags { track: r.track, disc: r.disc, track_total: r.track_total },
+                );
                 if let Err(error) = crate::extras::write_album_tags(&destination, &track_numbers(plan, &track.fields)) {
                     tracing::warn!(%error, path = %destination.display(), "couldn't number an added track");
                 }
                 imported.push(destination.clone());
-                arrived.push((track, destination));
+                arrived.push((track, destination, own));
             }
             Err(error) => {
                 // Half an album in the library would block importing it again; put back
                 // what already moved so the next try starts clean.
-                for (track, destination) in &arrived {
-                    if let Err(undo) = move_file(destination, &track.source) {
-                        tracing::warn!(%undo, path = %destination.display(), "couldn't undo part of an import");
-                    }
-                }
+                let left = put_back(root, &arrived);
                 undo_trash(trashed);
                 undo_renames(&[], &renamed);
-                return Err(error);
+                return Err(failed(error, left));
             }
         }
     }
     // One album, one set of album tags: or nothing stays.
     if let Err(reason) = settle_album(plan, root, &imported) {
-        for (track, destination) in &arrived {
-            if let Err(undo) = move_file(destination, &track.source) {
-                tracing::warn!(%undo, path = %destination.display(), "couldn't undo part of an import");
-            }
-        }
+        let left = put_back(root, &arrived);
         undo_trash(trashed);
         undo_renames(&[], &renamed);
-        return Err(ImportError::Album(reason));
+        return Err(failed(ImportError::Album(reason), left));
     }
     if let Some((image, relative)) = &plan.cover {
         let destination = resolve(root, relative)?;
@@ -1385,6 +1415,38 @@ mod tests {
         fs::write(&tracks[0].path, "again").unwrap();
         assert!(matches!(execute(&plan, library.path()), Err(ImportError::Conflicts(c)) if c.len() == 1));
         assert!(tracks[0].path.exists());
+    }
+
+    #[test]
+    fn files_an_undo_cant_put_back_are_named_and_listed_to_undo() {
+        let staging = tempfile::tempdir().unwrap();
+        let library = tempfile::tempdir().unwrap();
+        // Its staging folder is gone, a file in its place: it can't go back.
+        fs::write(staging.path().join("rest"), "not a folder").unwrap();
+        let destination = library.path().join("A/B/01.flac");
+        fs::create_dir_all(destination.parent().unwrap()).unwrap();
+        fs::write(&destination, "one").unwrap();
+        let planned = PlannedFile {
+            source: staging.path().join("rest/01.flac"),
+            destination: "A/B/01.flac".into(),
+            fields: TrackFields::default(),
+            replaces: None,
+            skip: false,
+        };
+        let left = put_back(library.path(), &[(&planned, destination.clone(), crate::extras::AlbumTags::default())]);
+        assert_eq!(left, ["A/B/01.flac"]);
+        assert!(destination.exists());
+        let error = failed(ImportError::Album("These tracks are another edition".into()), left);
+        assert!(matches!(&error, ImportError::HalfDone { left, .. } if left == &["A/B/01.flac"]));
+        assert!(error.to_string().contains("A/B/01.flac"), "{error}");
+        let batches = crate::trash::batches(library.path());
+        assert!(
+            batches
+                .iter()
+                .any(|b| b.label.as_deref() == Some("Part of an import that couldn't be put back")
+                    && !b.changes.is_empty()),
+            "{batches:?}"
+        );
     }
 
     #[test]
