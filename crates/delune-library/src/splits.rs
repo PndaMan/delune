@@ -308,6 +308,10 @@ fn target_of(
         && reads.iter().any(|r| first(&r.values, Field::Album) == Some(keep))
     {
         reads.retain(|r| first(&r.values, Field::Album) == Some(keep));
+    } else if spelt.is_none()
+        && let Some(bare) = bare_name(tracks)
+    {
+        reads.retain(|r| first(&r.values, Field::Album).map(str::trim) == Some(bare.as_str()));
     }
     let mut target = album_tags::reference(&reads);
     // A release id is never dropped: a target without one takes the one the others name.
@@ -526,19 +530,27 @@ fn orders(
         .collect()
 }
 
-/// The album names `tracks` are tagged with, when two pieces in folders of their own
-/// name the album differently (not only by a disc; misspelt is [`spelt_apart`]'s), the one to offer
-/// first first: the name of the piece delune imported first, else one with no
+/// When `tracks` name the album two ways, one exactly the other with a format or disc
+/// note ("Glass Orchard" and "Glass Orchard [FLAC]"): the name without, which the album
+/// takes with no one asked.
+fn bare_name(tracks: &[(PathBuf, Read)]) -> Option<String> {
+    let names: BTreeSet<&str> =
+        tracks.iter().filter_map(|(_, r)| first(&r.values, Field::Album)).map(str::trim).collect();
+    let bare: BTreeSet<String> =
+        names.iter().map(|n| crate::merge::album_name(&crate::merge::album_disc(n).0).to_owned()).collect();
+    match bare.into_iter().collect::<Vec<_>>().as_slice() {
+        [one] if names.len() > 1 && names.contains(one.as_str()) => Some(one.clone()),
+        _ => None,
+    }
+}
+
+/// The album names `tracks` are tagged with, when its pieces, in one folder or several,
+/// name the album differently by more than a format or disc note (see [`bare_name`];
+/// misspelt is [`spelt_apart`]'s), the one to offer first first: the name of the piece delune imported first, else one with no
 /// note after it ("[24-96]", "(2011 Remaster)", "(Deluxe Edition)"), else the shorter.
 /// Never the bigger piece's for being bigger.
 fn names_in_order(tracks: &[(PathBuf, Read)], known: &Known) -> Vec<String> {
     let names: BTreeSet<&str> = tracks.iter().filter_map(|(_, r)| first(&r.values, Field::Album)).collect();
-    let mut by_folder: BTreeMap<&Path, BTreeSet<&str>> = BTreeMap::new();
-    for (path, read) in tracks {
-        if let (Some(folder), Some(album)) = (path.parent(), first(&read.values, Field::Album)) {
-            by_folder.entry(folder).or_default().insert(album);
-        }
-    }
     // Discs of one album, named for them, are one name: the fix drops the disc.
     let discless: BTreeSet<String> = names
         .iter()
@@ -549,12 +561,7 @@ fn names_in_order(tracks: &[(PathBuf, Read)], known: &Known) -> Vec<String> {
         .collect();
     // One album's names, not two albums': the same once notes are dropped.
     let bases: BTreeSet<String> = names.iter().map(|n| crate::merge::base_album_key(n)).collect();
-    if names.len() < 2
-        || bases.len() > 1
-        || discless.len() < 2
-        || by_folder.len() < 2
-        || by_folder.values().any(|n| n.len() > 1)
-    {
+    if names.len() < 2 || bases.len() > 1 || discless.len() < 2 || bare_name(tracks).is_some() {
         return Vec::new();
     }
     let all_known = tracks.iter().filter_map(|(p, _)| p.parent()).all(|f| known.contains_key(f));

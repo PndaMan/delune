@@ -52,9 +52,9 @@ struct Case {
     /// Members carry this release id.
     member_release: Option<String>,
     typo: bool,
-    /// Not a misspelling, but Split albums makes the folder one album by its own rule
-    /// (an edition note on half an album, #230): today's fix, untouched here.
-    split_merges: bool,
+    /// Not a misspelling but an edition note ("(Deluxe)", #230): Split albums asks which
+    /// name the folder keeps, and nothing renames it before someone picks.
+    split_asks: bool,
 }
 
 fn odd(album: &str, slot: u32) -> Odd {
@@ -77,7 +77,7 @@ fn case(name: impl Into<String>, album: &str, slot: u32, odd: Odd, typo: bool) -
         member_disc: None,
         member_release: None,
         typo,
-        split_merges: false,
+        split_asks: false,
     }
 }
 
@@ -187,9 +187,14 @@ fn check(case: &Case) -> Result<(), String> {
     if !case.typo && !look.strays.contains(&odd_relative) {
         return Err("the check takes it for the folder's album".into());
     }
-    let merges = splits::scan(root).findings.iter().any(|f| f.blocked.is_none() && !f.asks);
-    if !case.typo && merges != case.split_merges {
-        return Err(format!("Split albums merges it: {merges}"));
+    let findings = splits::scan(root).findings;
+    let merges = findings.iter().any(|f| f.blocked.is_none() && !f.asks);
+    if !case.typo && merges {
+        return Err("Split albums merges it with no one asked".into());
+    }
+    let asks = findings.iter().any(|f| f.asks && f.spellings.len() == 2);
+    if !case.typo && asks != case.split_asks {
+        return Err(format!("Split albums asks which name: {asks}"));
     }
     let batch = fix(root)?;
     let after = audio(root);
@@ -233,7 +238,7 @@ fn check(case: &Case) -> Result<(), String> {
         if audio(root) != before {
             return Err("Undo moved files".into());
         }
-    } else if !case.split_merges {
+    } else if !case.split_asks {
         if after.contains(&odd_path) && odd_album.as_deref() == Some(case.album.as_str()) {
             return Err("retagged to the folder's album".into());
         }
@@ -413,7 +418,7 @@ fn other_cases() -> Vec<Case> {
     for (album, other) in editions {
         for slot in [1, 5] {
             let mut c = case(format!("{album} beside {other} at {slot}"), album, slot, odd(other, slot), false);
-            c.split_merges = other.contains("(Deluxe") || album.contains("(Deluxe");
+            c.split_asks = other.contains("(Deluxe") || album.contains("(Deluxe");
             out.push(c);
         }
     }

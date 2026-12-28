@@ -306,8 +306,9 @@ fn press(root: &Path) -> Result<usize, String> {
         let mut finding = finding.clone();
         if !finding.spellings.is_empty() {
             // Its Fix asks which name to keep: the one this case picks.
-            // The name this case picks, else the one offered first.
-            let keep = KEEP.with(|k| k.borrow().clone()).unwrap_or_else(|| finding.spellings[0].clone());
+            let Some(keep) = KEEP.with(|k| k.borrow().clone()) else {
+                return Err(format!("asks which name, {:?}, and this case picks none", finding.spellings));
+            };
             if !finding.spellings.contains(&keep) {
                 return Err(format!("offers {:?}, not {keep:?}", finding.spellings));
             }
@@ -649,7 +650,22 @@ fn one_album(root: &Path, first: &[usize], later: &[usize]) -> Result<(), String
 /// the end: by itself, or once someone said so where delune asks. A rest held in Review
 /// must join the half when "Join" is pressed; imported as its own album instead, Fix all
 /// leaves it unless sure, and Split albums lists it with a Fix that makes it one album.
+/// Where Split albums asks which name to keep, the half's is picked.
 fn run(path: &Way, place: Place, half: &Copy, rest: &Copy, first: &[usize], later: &[usize]) -> Result<Ended, String> {
+    KEEP.with(|k| *k.borrow_mut() = Some(half.album.clone()));
+    let ended = run_keeping(path, place, half, rest, first, later);
+    KEEP.with(|k| *k.borrow_mut() = None);
+    ended
+}
+
+fn run_keeping(
+    path: &Way,
+    place: Place,
+    half: &Copy,
+    rest: &Copy,
+    first: &[usize],
+    later: &[usize],
+) -> Result<Ended, String> {
     let crowded_in = [half, rest].iter().any(|c| c.numbers == Numbers::AllOne);
     let (root, _staging, staged) = set_up(place, half, rest, first, later);
     let root = root.path();
@@ -2548,7 +2564,11 @@ fn run_one_folder(half: &Copy, rest: &Copy, first: &[usize], later: &[usize]) ->
         return Err("two files of one name".into());
     }
     fix_all(root).map_err(|e| format!("the fix failed: {e}"))?;
-    let how = if outcome(root).albums.len() > 1 && press(root)? > 0 { Ended::Pressed } else { Ended::ByItself };
+    // Where it asks which name to keep, the plain one is picked.
+    KEEP.with(|k| *k.borrow_mut() = Some(ALBUM.into()));
+    let pressed = if outcome(root).albums.len() > 1 { press(root) } else { Ok(0) };
+    KEEP.with(|k| *k.borrow_mut() = None);
+    let how = if pressed? > 0 { Ended::Pressed } else { Ended::ByItself };
     ended(root, first, later, crowded_in, how)
 }
 
@@ -2608,22 +2628,16 @@ fn put_one_half_after_the_other() {
                     return Err(format!("blocked {:?}", finding.blocked));
                 }
                 let rest_name = album.to_owned();
-                // In two folders, each order under each name, the half's name first; in
-                // one, as a folder's tracks are, by the most of them.
-                let keep = (!one_folder).then(|| ALBUM.to_owned());
+                // A format note: the name without it, no name asked, in one folder or two.
+                let keep = None;
                 let Some(order) = finding.orders.iter().find(|o| o.after == rest_name && o.keep == keep) else {
                     return Err(format!("no way to put {rest_name} after: {:?}", finding.orders));
                 };
-                let offered = if one_folder { 2 } else { 4 };
-                if finding.orders.len() != offered || order.changes.is_empty() || finding.orders[0].keep != keep {
+                if finding.orders.len() != 2 || order.changes.is_empty() || finding.orders[0].keep != keep {
                     return Err(format!("orders {:?}", finding.orders));
                 }
                 if splits::apply(root, finding).is_ok() {
                     return Err("its Fix ran without an order picked".into());
-                }
-                let unnamed = splits::Finding { after: Some(rest_name.clone()), ..finding.clone() };
-                if !one_folder && splits::apply(root, &unnamed).is_ok() {
-                    return Err("its Fix ran without a name picked".into());
                 }
                 let picked = splits::Finding { after: Some(rest_name.clone()), keep, ..finding.clone() };
                 splits::apply(root, &picked).map_err(|e| format!("put after: {e}"))?;
@@ -2807,7 +2821,7 @@ fn halves_are_numbered_on_only_when_every_total_agrees() {
         } else if !splits::scan(root)
             .findings
             .iter()
-            .any(|f| f.blocked == Some(splits::Blocked::Crowded) && f.orders.len() == 4)
+            .any(|f| f.blocked == Some(splits::Blocked::Crowded) && f.orders.len() == 2)
         {
             failures.push(format!("Fix all, {case}: no orders offered: {:?}", splits::scan(root).findings));
         }
@@ -2869,8 +2883,7 @@ fn put_after_numbers_on_with_no_gap() {
     let findings = splits::scan(root).findings;
     match findings.as_slice() {
         [finding] if finding.blocked == Some(splits::Blocked::Crowded) => {
-            let picked =
-                splits::Finding { after: Some(rest.album.clone()), keep: Some(ALBUM.to_owned()), ..finding.clone() };
+            let picked = splits::Finding { after: Some(rest.album.clone()), ..finding.clone() };
             match splits::apply(root, &picked) {
                 Ok(_) => {
                     if let Err(e) = numbered_on(root) {
@@ -3031,7 +3044,7 @@ fn a_rest_imported_as_its_own_album_is_never_the_half_crowded() {
                     failures.push(format!("{album}: named {names:?}"));
                 }
                 let findings = splits::scan(root).findings;
-                if !findings.iter().any(|f| f.blocked == Some(splits::Blocked::Crowded) && f.orders.len() == 4) {
+                if !findings.iter().any(|f| f.blocked == Some(splits::Blocked::Crowded) && f.orders.len() == 2) {
                     failures.push(format!("{album}: not listed: {findings:?}"));
                 }
             }
@@ -3051,8 +3064,8 @@ fn a_rest_imported_as_its_own_album_is_never_the_half_crowded() {
 
 /// The real flow: the half imported, the rest numbered 1 to 6 imported after it as its
 /// own album ("Glass Orchard [FLAC]"), then Split albums' Put after, in either order.
-/// It asks which name to keep, the half's first; kept, it's one album under the half's
-/// name, album artist and year.
+/// "[FLAC]" is a rip's note, so no name is asked: it's one album under the half's name,
+/// album artist and year.
 #[test]
 fn put_after_an_own_album_keeps_the_halfs_name() {
     let half = Copy { numbers: Numbers::FromOne, total: None, ..Copy::first() };
@@ -3082,11 +3095,10 @@ fn put_after_an_own_album_keeps_the_halfs_name() {
             failures.push(format!("after {after}: no such order: {findings:?}"));
             continue;
         };
-        // Asks which name, the half's first: delune imported it first.
-        if finding.orders.first().and_then(|o| o.keep.as_deref()) != Some(ALBUM) {
-            failures.push(format!("after {after}: offers {:?} first", finding.orders.first().map(|o| &o.keep)));
+        if finding.orders.iter().any(|o| o.keep.is_some()) {
+            failures.push(format!("after {after}: asks which name: {:?}", finding.orders));
         }
-        let picked = splits::Finding { after: Some(after.clone()), keep: Some(ALBUM.to_owned()), ..finding.clone() };
+        let picked = splits::Finding { after: Some(after.clone()), ..finding.clone() };
         if let Err(e) = splits::apply(root, &picked) {
             failures.push(format!("after {after}: {e}"));
             continue;
@@ -3187,11 +3199,93 @@ fn kept_name(action: &splits::Finding) -> String {
     action.keep.clone().unwrap_or_else(|| action.album.clone())
 }
 
-/// Every action Split albums offers, for the half and a rest imported beside it under
-/// every kind of other name, numbered on or from 1, half and half or a third and the
-/// rest, with delune's records or none: pressed as previewed on the library as it was
-/// scanned, it works, and ends one album under the name it said, no two songs at a
-/// track. Nothing is refused while the library is as it was.
+/// The half and a rest with `rest` of its songs in the one folder, as a hand-made
+/// library has them.
+fn one_folder(half: &Copy, first: &[usize], rest: &Copy, later: &[usize]) -> TempDir {
+    let root = tempfile::tempdir().unwrap();
+    IMPORTS.with(|i| i.borrow_mut().clear());
+    let dir = root.path().join(format!("{ARTIST}/1998 - {ALBUM}"));
+    stage_edited(half, &dir, first, |_, _| {});
+    stage_edited(rest, &dir, later, |_, c| c.push(("LABEL".into(), "Harbor Tapes".into())));
+    root
+}
+
+/// Each song's album name.
+fn album_names(root: &Path) -> BTreeMap<String, Option<String>> {
+    library(root)
+        .iter()
+        .map(|f| {
+            let read = album_tags::read(f).unwrap();
+            (song_key(f), read.values.get(&album_tags::Field::Album).and_then(|v| v.first()).cloned())
+        })
+        .collect()
+}
+
+/// Every action Split albums offers for the library `build` makes, pressed as previewed
+/// on the library as it was scanned: it works, and ends one album under the name it
+/// said, no two songs at a track. Then Fix all on it: it renames a song only to the name
+/// a finding it fixes showed, and only when the names differ by no more than a format or
+/// disc note (`bare`); else it leaves every name, for someone to pick. How many actions.
+fn every_action_works(
+    case: &str,
+    build: &dyn Fn() -> TempDir,
+    first: &[usize],
+    later: &[usize],
+    bare: bool,
+    failures: &mut Vec<String>,
+) -> usize {
+    let mut count = 0;
+    let scanned = build();
+    let findings = split_scan(scanned.path()).findings;
+    for finding in &findings {
+        for action in offered(finding) {
+            count += 1;
+            let what = format!("{case}: keep {:?} after {:?}", action.keep, action.after);
+            // The library as it was scanned, every time.
+            let root = build();
+            let root = root.path();
+            let action =
+                split_scan(root).findings.into_iter().find(|f| f.key == finding.key).map_or(action.clone(), |f| {
+                    splits::Finding { keep: action.keep.clone(), after: action.after.clone(), ..f }
+                });
+            if let Err(e) = splits::apply(root, &action) {
+                failures.push(format!("{what}: {e}"));
+                continue;
+            }
+            if let Err(e) = one_album(root, first, later).and_then(|()| crowded_albums(root)) {
+                failures.push(format!("{what}: {e}"));
+            }
+            let names: BTreeSet<Option<String>> = snapshot(root).into_iter().map(|(_, a, ..)| a).collect();
+            if names != BTreeSet::from([Some(kept_name(&action))]) {
+                failures.push(format!("{what}: named {names:?}"));
+            }
+        }
+    }
+    let root = build();
+    let root = root.path();
+    let before = album_names(root);
+    let shown: BTreeSet<String> = split_scan(root)
+        .findings
+        .into_iter()
+        .filter(|f| f.blocked.is_none() && !f.asks && f.spellings.is_empty())
+        .map(|f| f.album)
+        .collect();
+    if let Err(e) = fix_all(root) {
+        failures.push(format!("{case}: Fix all: {e}"));
+    }
+    for (song, name) in album_names(root) {
+        let was = before.get(&song).cloned().flatten();
+        if name != was && (!bare || !name.as_ref().is_some_and(|n| shown.contains(n))) {
+            failures.push(format!("{case}: Fix all renamed {song} from {was:?} to {name:?}, shown {shown:?}"));
+        }
+    }
+    count
+}
+
+/// Every action Split albums offers, for the half and a rest beside it under every kind
+/// of other name, numbered on or from 1: imported as its own album, half and half or a
+/// third and the rest, with delune's records or none; or in the half's own folder. See
+/// [`every_action_works`]. Nothing is refused while the library is as it was.
 #[test]
 fn every_action_split_albums_offers_works_as_previewed() {
     let halves = [ALBUM, "Glass Orchard (Deluxe Edition)"];
@@ -3202,52 +3296,31 @@ fn every_action_split_albums_offers_works_as_previewed() {
         "Glass Orchard",
         "Glass Orchard (Deluxe Edition)",
     ];
+    // Exactly the other with a format note: the one without, with no one asked.
+    let bare_of = |n: &str| merge::album_name(&merge::album_disc(n).0).to_owned();
+    let bare = |a: &str, b: &str| bare_of(a) == b || bare_of(b) == a;
     let mut failures = Vec::new();
     let mut count = 0;
     for half_name in halves {
         for rest_name in rests.iter().filter(|r| **r != half_name) {
             for numbers in [Numbers::FromOne, Numbers::Tagged] {
+                let half = Copy { album: half_name.into(), numbers: Numbers::FromOne, total: None, ..Copy::first() };
+                let rest = Copy { album: (*rest_name).into(), numbers, total: None, ..Copy::first() };
+                let plain = bare(half_name, rest_name);
                 for split in [4, 6] {
+                    let (first, later) = ((0..split).collect::<Vec<_>>(), (split..12).collect::<Vec<_>>());
                     for records in [true, false] {
                         let case = format!("{half_name} + {rest_name}, {numbers:?}, {split} first, records {records}");
-                        let half =
-                            Copy { album: half_name.into(), numbers: Numbers::FromOne, total: None, ..Copy::first() };
-                        let rest = Copy { album: (*rest_name).into(), numbers, total: None, ..Copy::first() };
-                        let (first, later) = ((0..split).collect::<Vec<_>>(), (split..12).collect::<Vec<_>>());
-                        let scanned = half_then_own_album(&half, &first, &rest, &later, records);
-                        let findings = split_scan(scanned.path()).findings;
-                        for finding in &findings {
-                            for action in offered(finding) {
-                                count += 1;
-                                let what = format!("{case}: keep {:?} after {:?}", action.keep, action.after);
-                                // The library as it was scanned, every time.
-                                let root = half_then_own_album(&half, &first, &rest, &later, records);
-                                let root = root.path();
-                                let action = splits::Finding {
-                                    ..split_scan(root).findings.into_iter().find(|f| f.key == finding.key).map_or(
-                                        action.clone(),
-                                        |f| splits::Finding {
-                                            keep: action.keep.clone(),
-                                            after: action.after.clone(),
-                                            ..f
-                                        },
-                                    )
-                                };
-                                if let Err(e) = splits::apply(root, &action) {
-                                    failures.push(format!("{what}: {e}"));
-                                    continue;
-                                }
-                                if let Err(e) = one_album(root, &first, &later).and_then(|()| crowded_albums(root)) {
-                                    failures.push(format!("{what}: {e}"));
-                                }
-                                let names: BTreeSet<Option<String>> =
-                                    snapshot(root).into_iter().map(|(_, a, ..)| a).collect();
-                                if names != BTreeSet::from([Some(kept_name(&action))]) {
-                                    failures.push(format!("{what}: named {names:?}"));
-                                }
-                            }
-                        }
+                        let build = || half_then_own_album(&half, &first, &rest, &later, records);
+                        count += every_action_works(&case, &build, &first, &later, plain, &mut failures);
                     }
+                }
+                // One folder: four plain songs, then eight under the other name.
+                if half_name == ALBUM && rest_name != &ALBUM {
+                    let (first, later) = ((0..4).collect::<Vec<_>>(), (4..12).collect::<Vec<_>>());
+                    let case = format!("one folder, {half_name} + {rest_name}, {numbers:?}");
+                    let build = || one_folder(&half, &first, &rest, &later);
+                    count += every_action_works(&case, &build, &first, &later, plain, &mut failures);
                 }
             }
         }
@@ -3256,21 +3329,23 @@ fn every_action_split_albums_offers_works_as_previewed() {
     report(&failures, count);
 }
 
-/// The half and a rest under another name, joined by Split albums: it asks which name to
-/// keep, the half's first (delune imported it first; with no record, the name with no
-/// note), and whichever is picked, both orders end one album under it, with the half's
-/// album artist and year. Four plain songs and eight "[24-96]"; a "(2011 Remaster)";
-/// a "(Deluxe Edition)" half and a plain rest.
+/// The half and a rest under another name, joined by Split albums: four plain songs and
+/// eight "[24-96]", a rip's note, keep the plain name with no one asked; a "(2011
+/// Remaster)", and a "(Deluxe Edition)" half and a plain rest, ask which name to keep,
+/// the half's first (delune imported it first; with no record, the name with no note).
+/// Whatever is kept, both orders end one album under it, with the half's album artist
+/// and year.
 #[test]
 fn a_join_of_two_names_asks_which_and_keeps_the_one_picked() {
+    // Each case, and the name offered first with records and without; none for no picker.
     let cases = [
-        (ALBUM, "Glass Orchard [24-96]", 4, ALBUM, ALBUM),
-        (ALBUM, "Glass Orchard (2011 Remaster)", 6, ALBUM, ALBUM),
-        ("Glass Orchard (Deluxe Edition)", ALBUM, 6, "Glass Orchard (Deluxe Edition)", ALBUM),
+        (ALBUM, "Glass Orchard [24-96]", 4, None),
+        (ALBUM, "Glass Orchard (2011 Remaster)", 6, Some((ALBUM, ALBUM))),
+        ("Glass Orchard (Deluxe Edition)", ALBUM, 6, Some(("Glass Orchard (Deluxe Edition)", ALBUM))),
     ];
     let mut failures = Vec::new();
     let mut count = 0;
-    for (half_name, rest_name, split, first_with_records, first_without) in cases {
+    for (half_name, rest_name, split, firsts) in cases {
         for records in [true, false] {
             let half = Copy { album: half_name.into(), numbers: Numbers::FromOne, total: None, ..Copy::first() };
             let rest = Copy { album: rest_name.into(), numbers: Numbers::FromOne, total: None, ..Copy::first() };
@@ -3293,8 +3368,8 @@ fn a_join_of_two_names_asks_which_and_keeps_the_one_picked() {
                 }
                 names
             };
-            let want_first = if records { first_with_records } else { first_without };
-            if names.len() != 2 || names[0] != want_first {
+            let want_first = firsts.map(|(with, without)| if records { with } else { without });
+            if want_first.map_or(!names.is_empty(), |want| names.len() != 2 || names[0] != want) {
                 failures.push(format!("{case}: offers {names:?}"));
                 continue;
             }
@@ -3312,7 +3387,7 @@ fn a_join_of_two_names_asks_which_and_keeps_the_one_picked() {
                 if let Err(e) = one_album(root, &first, &later).and_then(|()| crowded_albums(root)) {
                     failures.push(format!("{what}: {e}"));
                 }
-                let want = (action.keep.clone(), Some(ARTIST.to_owned()), Some("1998".to_owned()));
+                let want = (Some(kept_name(&action)), Some(ARTIST.to_owned()), Some("1998".to_owned()));
                 for file in library(root) {
                     let read = album_tags::read(&file).unwrap();
                     let get = |f| read.values.get(&f).and_then(|v| v.first()).cloned();
