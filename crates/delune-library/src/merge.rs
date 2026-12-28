@@ -953,7 +953,17 @@ pub fn joining(
             seen.push(dir.clone());
             found.other_edition = true;
             let have = songs_in(&dir);
-            match Songs::of(&have).fills_in(&arriving) {
+            let songs = Songs::of(&have);
+            // Some of its songs and others it lacks: maybe the rest with a few over,
+            // maybe another album sharing a few. Left for someone to say.
+            let partly = !songs.titles.is_disjoint(&arriving.titles)
+                && !arriving.titles.is_subset(&songs.titles)
+                && !songs.titles.is_subset(&arriving.titles);
+            let fill = match songs.fills_in(&arriving) {
+                Fill::No if partly => Fill::Unsure,
+                fill => fill,
+            };
+            match fill {
                 Fill::Yes => {}
                 Fill::Unsure => {
                     let folder = folder_of(&dir);

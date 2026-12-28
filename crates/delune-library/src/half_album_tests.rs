@@ -231,7 +231,7 @@ impl Copy {
 
 /// Import `tracks` with `context`, as Review's import does.
 fn import(root: &Path, tracks: &[StagedTrack], context: &ReleaseContext) -> Result<Vec<PathBuf>, String> {
-    let plan = import::plan(tracks, &[], context, &template(), &NamingOptions::default());
+    let plan = import::plan_in(root, tracks, &[], context, &template(), &NamingOptions::default());
     import::execute(&plan, root).map_err(|e| e.to_string())
 }
 
@@ -1052,7 +1052,44 @@ impl Review {
 fn other_albums() -> Vec<Other> {
     let mut all = other_editions();
     all.extend(albums_of_one_name());
+    all.extend(reissues());
     all
+}
+
+/// A 2004 reissue of the 1998 album, each its own release, with the same songs.
+fn reissues() -> Vec<Other> {
+    let first = Copy::first();
+    let whole: Vec<usize> = (0..12).collect();
+    vec![
+        (
+            "a 2004 reissue of the 1998 album, its own release, the same songs",
+            Copy { release: Some("77777777-aaaa-4aaa-8aaa-777777777777".into()), ..first.clone() },
+            whole.clone(),
+            Copy {
+                year: Some("2004".into()),
+                date: Some("2004".into()),
+                release: Some("88888888-bbbb-4bbb-8bbb-888888888888".into()),
+                ..first.clone()
+            },
+            whole.clone(),
+            Review::No,
+        ),
+        (
+            "a 24-bit 2004 reissue of the 1998 album, its own release, the same songs",
+            Copy { release: Some("77777777-aaaa-4aaa-8aaa-777777777777".into()), ..first.clone() },
+            whole.clone(),
+            Copy {
+                year: Some("2004".into()),
+                date: Some("2004".into()),
+                release: Some("88888888-bbbb-4bbb-8bbb-888888888888".into()),
+                bits: 24,
+                rate: 96_000,
+                ..first.clone()
+            },
+            whole.clone(),
+            Review::No,
+        ),
+    ]
 }
 
 /// Whole other editions of the album.
@@ -1370,14 +1407,18 @@ fn undo_everything(root: &Path) {
     }
 }
 
-/// Each track's place and album name, for telling Undo put everything back.
-fn snapshot(root: &Path) -> Vec<(PathBuf, Option<String>)> {
+/// Each track's file, album name, disc, track and track total, for telling Undo put
+/// everything back, or that a fix changed nothing.
+type Snapshot = Vec<(PathBuf, Option<String>, Option<u32>, Option<u32>, Option<u32>)>;
+
+fn snapshot(root: &Path) -> Snapshot {
     library(root)
         .into_iter()
         .map(|p| {
-            let album =
-                album_tags::read(&p).ok().and_then(|r| r.values.get(&album_tags::Field::Album)?.first().cloned());
-            (p.strip_prefix(root).unwrap().to_path_buf(), album)
+            let read = album_tags::read(&p).ok();
+            let album = read.as_ref().and_then(|r| r.values.get(&album_tags::Field::Album)?.first().cloned());
+            let (disc, track, total) = read.map_or((None, None, None), |r| (r.disc, r.track, r.track_total));
+            (p.strip_prefix(root).unwrap().to_path_buf(), album, disc, track, total)
         })
         .collect()
 }
@@ -1427,7 +1468,7 @@ fn half_and_the_rest_spelt_another_way() {
                     }
                     one_album(root, &first, &later)?;
                     crowded_albums(root)?;
-                    let names: BTreeSet<Option<String>> = snapshot(root).into_iter().map(|(_, a)| a).collect();
+                    let names: BTreeSet<Option<String>> = snapshot(root).into_iter().map(|(_, a, ..)| a).collect();
                     // Neither names a release: the half delune imported first, however many
                     // tracks the rest has.
                     let want = ALBUM;
@@ -1530,7 +1571,7 @@ fn spelt_case(half: &Copy, rest: &Copy, first: &[usize], later: &[usize], want: 
         return Err(format!("two albums, and nothing to press: {:?}", outcome(root)));
     }
     one_album(root, first, later)?;
-    let names: BTreeSet<Option<String>> = snapshot(root).into_iter().map(|(_, a)| a).collect();
+    let names: BTreeSet<Option<String>> = snapshot(root).into_iter().map(|(_, a, ..)| a).collect();
     if names != BTreeSet::from([Some(want.to_owned())]) {
         return Err(format!("ends as {names:?}"));
     }
@@ -1764,7 +1805,7 @@ fn modified_times_never_pick_the_spelling() {
                 }
                 one_album(root, first, later)?;
                 let want = keep.unwrap_or(ALBUM);
-                let names: BTreeSet<Option<String>> = snapshot(root).into_iter().map(|(_, a)| a).collect();
+                let names: BTreeSet<Option<String>> = snapshot(root).into_iter().map(|(_, a, ..)| a).collect();
                 if names != BTreeSet::from([Some(want.to_owned())]) {
                     return Err(format!("ends as {names:?}"));
                 }
@@ -1924,7 +1965,7 @@ fn each_names_fix_is_the_one_it_showed() {
                         now.iter().filter(|(t, v)| want.get(*t) != Some(v)).map(|(t, _)| t).collect();
                     return Err(format!("not as shown: {off:?}"));
                 }
-                let names: BTreeSet<Option<String>> = snapshot(root).into_iter().map(|(_, a)| a).collect();
+                let names: BTreeSet<Option<String>> = snapshot(root).into_iter().map(|(_, a, ..)| a).collect();
                 if names != BTreeSet::from([Some(keep.to_owned())]) {
                     return Err(format!("ends as {names:?}"));
                 }
@@ -1988,7 +2029,7 @@ fn fix_all_alone_joins_a_rip_with_no_track_totals_by_the_record() {
                     };
                 }
                 one_album(root, first, later)?;
-                let names: BTreeSet<Option<String>> = snapshot(root).into_iter().map(|(_, a)| a).collect();
+                let names: BTreeSet<Option<String>> = snapshot(root).into_iter().map(|(_, a, ..)| a).collect();
                 if names != BTreeSet::from([Some(ALBUM.to_owned())]) {
                     return Err(format!("ends as {names:?}"));
                 }
@@ -2852,57 +2893,149 @@ fn put_after_numbers_on_with_no_gap() {
     report(&failures, 2);
 }
 
-/// The rest, kept apart from the half in "Glass Orchard (2)", downloaded again: the same
-/// copy is skipped and a better one replaces the old one in place. Never a "(3)".
+/// Half the album, then a copy of some of its songs and the next few, as "Glass Orchard
+/// [FLAC]", by every way in: 1, 3 or 5 songs the library has, in better, the same or
+/// worse quality, with track totals or none. Imported, joined where Review asks, it ends
+/// one album, every song once, no two at a track, the better copy of each kept and every
+/// track saying the same total. It never fails to import.
 #[test]
-fn a_repeat_download_finds_the_album_kept_apart() {
-    let half = Copy { numbers: Numbers::FromOne, total: None, ..Copy::first() };
-    let rest = Copy { album: format!("{ALBUM} [FLAC]"), ..half.clone() };
-    let better = Copy { bits: 24, rate: 96_000, ..rest.clone() };
-    let (first, later) = ((0..6).collect::<Vec<_>>(), (6..12).collect::<Vec<_>>());
-    let root = tempfile::tempdir().unwrap();
-    let staging = tempfile::tempdir().unwrap();
-    let root = root.path();
-    first_half(root, staging.path(), &half, &first);
-    let context = ReleaseContext { source: "Soulseek".into(), ..ReleaseContext::default() };
-    let folders = |root: &Path| -> BTreeSet<String> {
-        library(root).iter().map(|f| f.parent().unwrap().strip_prefix(root).unwrap().display().to_string()).collect()
-    };
+fn half_and_an_overlapping_copy_end_one_album() {
     let mut failures = Vec::new();
-    for (round, copy) in [("first", &rest), ("again", &rest), ("better", &better)] {
-        let staged = copy.stage(&staging.path().join(round), &later);
-        let mut plan = import::plan(&staged, &[], &context, &template(), &NamingOptions::default());
-        import::apart(&mut plan, &staged, root);
-        let planned: BTreeSet<&str> =
-            plan.tracks.iter().filter_map(|t| t.destination.rsplit_once('/').map(|(d, _)| d)).collect();
-        if planned.iter().any(|d| d.ends_with("(3)")) {
-            failures.push(format!("{round}: planned {planned:?}"));
-        }
-        let want = match round {
-            "first" => plan.tracks.iter().all(|t| !t.skip && t.replaces.is_none()),
-            "again" => plan.tracks.iter().all(|t| t.skip),
-            _ => plan.tracks.iter().all(|t| t.replaces.is_some()),
-        };
-        if !want {
-            failures.push(format!("{round}: {:?}", plan.tracks));
-        }
-        if round != "again"
-            && let Err(e) = import::execute(&plan, root)
-        {
-            failures.push(format!("{round}: {e}"));
-        }
-        let have = folders(root);
-        if have.len() != 2 || library(root).len() != 12 {
-            failures.push(format!("{round}: {have:?}, {} files", library(root).len()));
+    let mut count = 0;
+    let first: Vec<usize> = (0..6).collect();
+    for path in &PATHS {
+        for overlap in [1, 3, 5] {
+            for (quality, half_bits, rest_bits) in [("better", 16, 24), ("same", 16, 16), ("worse", 24, 16)] {
+                for total in [Some(12), None] {
+                    count += 1;
+                    let case = format!("{} / {overlap} held / {quality} / of {total:?}", path.name);
+                    let later: Vec<usize> = (6 - overlap..12 - overlap).collect();
+                    let half = Copy { total, bits: half_bits, rate: 44_100, ..Copy::first() };
+                    let rest = Copy { album: format!("{ALBUM} [FLAC]"), bits: rest_bits, ..half.clone() };
+                    let result = (|| -> Result<(), String> {
+                        let (root, _staging, staged) = set_up(Place::Imported, &half, &rest, &first, &later);
+                        let root = root.path();
+                        let (mut context, unsure) = context_for(root, path, &staged, &half, None);
+                        if let Some(folder) = unsure {
+                            context = context_for(root, path, &staged, &half, Some(&folder)).0;
+                        }
+                        import(root, &staged, &context).map_err(|e| format!("the import failed: {e}"))?;
+                        fix_all(root)?;
+                        one_album(root, &first, &later)?;
+                        crowded_albums(root)?;
+                        let files = library(root);
+                        let totals: BTreeSet<Option<u32>> =
+                            files.iter().map(|f| album_tags::read(f).unwrap().track_total).collect();
+                        if totals.len() != 1 || (total.is_some() && totals != BTreeSet::from([total])) {
+                            return Err(format!("totals {totals:?}"));
+                        }
+                        let best = half_bits.max(rest_bits);
+                        for file in &files {
+                            let song = SONGS.iter().position(|s| merge::title_key(s) == song_key(file)).unwrap();
+                            let bits = crate::inspect::inspect(file).unwrap().quality.bit_depth;
+                            let want = if first.contains(&song) && later.contains(&song) {
+                                best
+                            } else if first.contains(&song) {
+                                half_bits
+                            } else {
+                                rest_bits
+                            };
+                            if bits.map(u64::from) != Some(want) {
+                                return Err(format!("{} is {bits:?}-bit", song_key(file)));
+                            }
+                        }
+                        Ok(())
+                    })();
+                    if let Err(e) = result {
+                        failures.push(format!("{case}: {e}"));
+                    }
+                }
+            }
         }
     }
-    let kept = library(root)
-        .into_iter()
-        .filter(|f| f.parent().unwrap().to_string_lossy().ends_with("(2)"))
-        .filter(|f| crate::inspect::inspect(f).unwrap().quality.bit_depth == Some(24))
-        .count();
-    if kept != 6 {
-        failures.push(format!("{kept} better copies in (2)"));
+    report(&failures, count);
+}
+
+/// Better copies replace the library's by themselves only of the very same edition:
+/// the year and release id agree, or neither says one.
+#[test]
+fn better_copies_replace_by_themselves_only_of_the_same_edition() {
+    let release = |r: &str| Some(r.to_owned());
+    let cases = [
+        ("the same edition", Copy::first(), Copy { bits: 24, rate: 96_000, ..Copy::first() }, true),
+        (
+            "the same release",
+            Copy { release: release("77777777-aaaa-4aaa-8aaa-777777777777"), ..Copy::first() },
+            Copy { release: release("77777777-aaaa-4aaa-8aaa-777777777777"), bits: 24, rate: 96_000, ..Copy::first() },
+            true,
+        ),
+        (
+            "a copy that names no release",
+            Copy { release: release("77777777-aaaa-4aaa-8aaa-777777777777"), ..Copy::first() },
+            Copy { bits: 24, rate: 96_000, ..Copy::first() },
+            false,
+        ),
+        (
+            "a 2004 copy",
+            Copy::first(),
+            Copy { year: Some("2004".into()), date: Some("2004".into()), bits: 24, rate: 96_000, ..Copy::first() },
+            false,
+        ),
+    ];
+    let path = PATHS.iter().find(|p| p.name == "missing songs").unwrap();
+    let mut failures = Vec::new();
+    for (case, half, copy, certain) in &cases {
+        let (root, _staging, staged) =
+            set_up(Place::Imported, half, copy, &(0..6).collect::<Vec<_>>(), &(0..6).collect::<Vec<_>>());
+        let root = root.path();
+        let (context, _) = context_for(root, path, &staged, half, None);
+        let plan = import::plan_in(root, &staged, &[], &context, &template(), &NamingOptions::default());
+        if !plan.tracks.iter().all(|t| t.replaces.is_some()) {
+            failures
+                .push(format!("{case}: replaces {:?}", plan.tracks.iter().map(|t| &t.replaces).collect::<Vec<_>>()));
+        } else if import::replaces_same_edition(&plan, root) != *certain {
+            failures.push(format!("{case}: not {certain}"));
+        }
     }
-    report(&failures, 3);
+    report(&failures, cases.len());
+}
+
+/// The rest numbered 1 to 6 with no totals, imported as its own album beside the half.
+/// Its own name ("Glass Orchard [FLAC]") keeps it an album of its own, which Split albums
+/// lists as blocked, with both orders; with no name of its own it would be the half's
+/// album, two songs at each track, so it's refused and nothing changes.
+#[test]
+fn a_rest_imported_as_its_own_album_is_never_the_half_crowded() {
+    let half = Copy { numbers: Numbers::FromOne, total: None, ..Copy::first() };
+    let (first, later) = ((0..6).collect::<Vec<_>>(), (6..12).collect::<Vec<_>>());
+    let own = ReleaseContext { source: "Soulseek".into(), ..ReleaseContext::default() };
+    let mut failures = Vec::new();
+    for (album, kept) in [(format!("{ALBUM} [FLAC]"), true), (ALBUM.to_owned(), false)] {
+        let rest = Copy { album: album.clone(), ..half.clone() };
+        let (root, _staging, staged) = set_up(Place::Imported, &half, &rest, &first, &later);
+        let root = root.path();
+        let before = snapshot(root);
+        match (import(root, &staged, &own), kept) {
+            (Ok(_), true) => {
+                let names: BTreeSet<Option<String>> = snapshot(root).into_iter().map(|(_, a, ..)| a).collect();
+                if names != BTreeSet::from([Some(ALBUM.to_owned()), Some(album.clone())]) {
+                    failures.push(format!("{album}: named {names:?}"));
+                }
+                let findings = splits::scan(root).findings;
+                if !findings.iter().any(|f| f.blocked == Some(splits::Blocked::Crowded) && f.orders.len() == 2) {
+                    failures.push(format!("{album}: not listed: {findings:?}"));
+                }
+            }
+            (Err(e), false) if e == import::CROWDED => {
+                if snapshot(root) != before {
+                    failures.push(format!("{album}: refused, but the library changed"));
+                }
+            }
+            (got, _) => failures.push(format!("{album}: {got:?}")),
+        }
+        if let Err(e) = crowded_albums(root) {
+            failures.push(format!("{album}: {e}"));
+        }
+    }
+    report(&failures, 2);
 }

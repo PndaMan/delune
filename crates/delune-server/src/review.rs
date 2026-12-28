@@ -88,10 +88,10 @@ pub fn check(staging: &Path, context: &ReleaseContext, settings: &LibrarySetting
         }
     }
 
-    let mut plan = import::plan(&staged, &images, context, &settings.template, &settings.options);
-    if let Some(root) = &settings.library_dir {
-        import::apart(&mut plan, &staged, root);
-    }
+    let plan = match &settings.library_dir {
+        Some(root) => import::plan_in(root, &staged, &images, context, &settings.template, &settings.options),
+        None => import::plan(&staged, &images, context, &settings.template, &settings.options),
+    };
     let conflicts = match &settings.library_dir {
         Some(root) => import::conflicts(&plan, root)
             .unwrap_or_default()
@@ -870,6 +870,15 @@ pub async fn auto_import(app: &AppState, id: &str) {
         tracing::info!(%id, "left for review: something about it needs a look");
         return;
     }
+    // Better copies replace library files by themselves only of the very same edition,
+    // or of the album the download was for.
+    let replaces = checked.plan.tracks.iter().any(|t| !t.skip && t.replaces.is_some());
+    let certain = checked.plan.joins_target
+        || app.library.library_dir.as_deref().is_some_and(|root| import::replaces_same_edition(&checked.plan, root));
+    if replaces && !certain {
+        tracing::info!(%id, "left for review: it replaces tracks of what may be another edition");
+        return;
+    }
     // Nobody did this by hand, so it notifies nobody about itself: the owner already
     // heard it finished downloading.
     if let Ok(result) = import_job(app, id, &owner, Some(&owner)).await {
@@ -1407,7 +1416,7 @@ pub(crate) mod tests {
     /// Half an album in the library numbered 1 to 6, the rest as "Glass Orchard [FLAC]"
     /// numbered 1 to 6 too and no track totals: joined as they are, two songs would share each track. It
     /// waits as maybe the rest; "Join" is refused and changes nothing, so "Import as its own
-    /// album" still works; "Put after" numbers the rest 7 to 12 "of 12" in the half's folder.
+    /// album" still works, under its own name; "Put after" numbers the rest 7 to 12 "of 12" in the half's folder.
     async fn crowded_rest(name: &str) -> (tempfile::TempDir, AppState, String, String) {
         let root = tempfile::tempdir().unwrap();
         let library = root.path().join("music");
@@ -1491,6 +1500,17 @@ pub(crate) mod tests {
         assert!(status_settles(&app, &id, JobStatus::Imported).await);
         let half = root.path().join("music").join(folder);
         assert_eq!(delune_library::album_tags::audio_in(&half).len(), 6, "the half is as it was");
+        // An album of its own under its own name, not a second half of the same album.
+        let rest = root.path().join("music/Velvet Harbor/1998 - Glass Orchard [FLAC]");
+        let reads: Vec<delune_library::album_tags::Read> = delune_library::album_tags::audio_in(&rest)
+            .iter()
+            .map(|f| delune_library::album_tags::read(f).unwrap())
+            .collect();
+        assert_eq!(reads.len(), 6);
+        let half_key = delune_library::album_tags::navidrome_key(
+            &delune_library::album_tags::read(&delune_library::album_tags::audio_in(&half)[0]).unwrap(),
+        );
+        assert!(reads.iter().all(|r| delune_library::album_tags::navidrome_key(r) != half_key));
     }
 
     #[tokio::test]

@@ -255,7 +255,7 @@ function ReviewCard({ job, lead }: { job: DownloadJob; lead: boolean }) {
       title={putAfter.folder}
     >
       {importRelease.isPending && importRelease.variables === "after" ? <Spinner /> : <FolderInput />}
-      Put after as {putAfter.first}–{putAfter.last}
+      Put after {putAfter.folder.split("/").pop()} as {putAfter.first}–{putAfter.last}
     </Button>
   ) : restOf && canImport && (
     <Button
