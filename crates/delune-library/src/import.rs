@@ -9,7 +9,7 @@
 //! folder the files came from), then from file names, so an untagged rip still
 //! lands somewhere sensible.
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs;
 use std::io;
 use std::path::{Component, Path, PathBuf};
@@ -83,6 +83,10 @@ pub struct Plan {
     /// album tags (release ids included) even when theirs name another edition.
     #[serde(default)]
     pub joins_target: bool,
+    /// These number different songs the same as the album they join, and nothing shows
+    /// which come first: joined, two songs would share a track. Not imported.
+    #[serde(default)]
+    pub crowded: bool,
 }
 
 /// Decide where every file goes.
@@ -119,6 +123,7 @@ pub fn plan(
     }
 
     let matches = already_there(tracks, existing);
+    let (numbers, crowded) = numbers_of(tracks, &discs, existing, tracklist, &matches);
 
     let mut used = HashSet::new();
     let planned: Vec<PlannedFile> = tracks
@@ -127,10 +132,9 @@ pub fn plan(
         .enumerate()
         .map(|(index, (track, &disc))| {
             let tags = &track.info.tags;
-            let (name_number, name_title) = parse_file_name(&track.path);
+            let (_, name_title) = parse_file_name(&track.path);
             let quality = track.info.quality;
             let title = tags.title.clone().unwrap_or(name_title);
-            let listed = tracklist.and_then(|list| merge::position(list, &title));
             let fields = TrackFields {
                 title,
                 artist: tags.artist.clone().unwrap_or_else(|| album_artist.clone()),
@@ -138,7 +142,7 @@ pub fn plan(
                 album: album.clone(),
                 edition: None,
                 year: existing.map_or(tags.year, |e| e.year.or(tags.year)),
-                track: listed.or(tags.track).or(name_number).unwrap_or_else(|| u32::try_from(index + 1).unwrap_or(0)),
+                track: numbers[index],
                 disc,
                 disc_count: if tracklist.is_some() { 1 } else { disc_count },
                 tracks_before_disc: per_disc.range(..disc).map(|(_, count)| count).sum(),
@@ -223,7 +227,91 @@ pub fn plan(
     }
 
     let joins_target = context.target && existing.is_some();
-    Plan { tracks: planned, cover, warnings, renumber, retag: existing.is_some(), joins_target }
+    Plan { tracks: planned, cover, warnings, renumber, retag: existing.is_some(), joins_target, crowded }
+}
+
+/// Why a plan that would crowd its album isn't imported.
+pub const CROWDED: &str = "These number different songs the same as the album they join.";
+
+/// Each track's number, and whether, joining `existing`, they'd crowd it: a different song
+/// at a disc and track the album has, with nothing to show which come first.
+///
+/// A track takes its place in the tracklist, else its own number, else (joining an album)
+/// the number of the copy it replaces or the next past the album's last. Tracks that keep
+/// their own numbers carry on from the album's where those clash and the track totals show
+/// the order: the album 1 to n "of n + m", and these, none already there, 1 to m "of m" or
+/// of nothing said.
+fn numbers_of(
+    tracks: &[StagedTrack],
+    discs: &[u32],
+    existing: Option<&ExistingAlbum>,
+    tracklist: Option<&[ListedTrack]>,
+    matches: &[Option<usize>],
+) -> (Vec<u32>, bool) {
+    let title = |t: &StagedTrack| t.info.tags.title.clone().unwrap_or_else(|| parse_file_name(&t.path).1);
+    let listed: Vec<Option<u32>> =
+        tracks.iter().map(|t| tracklist.and_then(|list| merge::position(list, &title(t)))).collect();
+    let own: Vec<Option<u32>> =
+        tracks.iter().map(|t| t.info.tags.track.or_else(|| parse_file_name(&t.path).0)).collect();
+    let Some(existing) = existing else {
+        let numbers = (0..tracks.len())
+            .map(|i| listed[i].or(own[i]).unwrap_or_else(|| u32::try_from(i + 1).unwrap_or(0)))
+            .collect();
+        return (numbers, false);
+    };
+    // Where the album's tracks are once these join: the tracklist renumbers them.
+    let place = |t: &merge::ExistingTrack| {
+        let listed = tracklist.and_then(|list| merge::position(list, &t.title));
+        listed.map(|n| (1, n)).or_else(|| Some((t.disc.unwrap_or(1).max(1), t.track?)))
+    };
+    let held: HashMap<(u32, u32), String> =
+        existing.tracks.iter().filter_map(|t| Some((place(t)?, merge::title_key(&t.title)))).collect();
+    // The new songs that keep their own numbers.
+    let keeping: Vec<usize> =
+        (0..tracks.len()).filter(|&i| matches[i].is_none() && listed[i].is_none() && own[i].is_some()).collect();
+    let crowds = |offset: u32| {
+        keeping.iter().any(|&i| {
+            let n = own[i].unwrap_or(0) + offset;
+            held.get(&(discs[i], n)).is_some_and(|other| *other != merge::title_key(&title(&tracks[i])))
+        })
+    };
+    let runs = |mut numbers: Vec<u32>| {
+        numbers.sort_unstable();
+        numbers.iter().copied().eq(1..=u32::try_from(numbers.len()).unwrap_or(0))
+    };
+    let (n, m) = (existing.tracks.len(), keeping.len());
+    let whole = u32::try_from(n + m).ok();
+    let carries_on = tracklist.is_none()
+        && matches.iter().all(Option::is_none)
+        && keeping.len() == tracks.len()
+        && existing.tracks.iter().all(|t| t.disc.unwrap_or(1) <= 1 && t.track.is_some() && t.track_total == whole)
+        && runs(existing.tracks.iter().filter_map(|t| t.track).collect())
+        && discs.iter().all(|d| *d == 1)
+        && runs(keeping.iter().filter_map(|&i| own[i]).collect())
+        && tracks.iter().all(|t| t.info.tags.track_total.is_none_or(|total| Some(total) == u32::try_from(m).ok()));
+    let (offset, crowded) = match (crowds(0), carries_on) {
+        (false, _) => (0, false),
+        (true, true) => (u32::try_from(n).unwrap_or(0), false),
+        (true, false) => (0, true),
+    };
+    let mut next =
+        held.keys().map(|(_, n)| *n).chain(keeping.iter().map(|&i| own[i].unwrap_or(0) + offset)).max().unwrap_or(0);
+    let numbers = (0..tracks.len())
+        .map(|i| {
+            if let Some(n) = listed[i] {
+                return n;
+            }
+            if let Some(n) = own[i] {
+                return n + if matches[i].is_none() { offset } else { 0 };
+            }
+            if let Some(n) = matches[i].and_then(|m| existing.tracks[m].track) {
+                return n;
+            }
+            next += 1;
+            next
+        })
+        .collect();
+    (numbers, crowded)
 }
 
 /// For each staged track, the existing track it duplicates, if any. Each existing
@@ -563,6 +651,9 @@ fn settle_album(plan: &Plan, root: &Path, imported: &[PathBuf]) -> Result<(), St
 /// puts everything back. Returns the final paths of the new tracks.
 #[allow(clippy::too_many_lines, reason = "each step pairs with its own undo")]
 pub fn execute(plan: &Plan, root: &Path) -> Result<Vec<PathBuf>, ImportError> {
+    if plan.crowded {
+        return Err(ImportError::Album(CROWDED.into()));
+    }
     let existing = conflicts(plan, root)?;
     if !existing.is_empty() {
         return Err(ImportError::Conflicts(existing));
@@ -911,6 +1002,7 @@ mod tests {
             renumber: vec![swap("01 - One.flac", "02 - One.flac", 2), swap("02 - Two.flac", "01 - Two.flac", 1)],
             retag: true,
             joins_target: false,
+            crowded: false,
         };
         assert!(conflicts(&plan, root.path()).unwrap().is_empty(), "swaps don't conflict with themselves");
         execute(&plan, root.path()).unwrap();
@@ -1085,6 +1177,7 @@ mod tests {
             renumber: vec![],
             retag: false,
             joins_target: false,
+            crowded: false,
         };
         assert!(matches!(execute(&plan, library.path()), Err(ImportError::Io { .. })));
         assert_eq!(fs::read_to_string(&first).unwrap(), "one", "the first track is back in staging");
@@ -1107,6 +1200,7 @@ mod tests {
             renumber: vec![],
             retag: false,
             joins_target: false,
+            crowded: false,
         };
         assert!(matches!(execute(&evil, library.path()), Err(ImportError::UnsafeDestination(_))));
         let absolute =

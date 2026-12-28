@@ -50,6 +50,8 @@ const fn tag(field: Field) -> AlbumTag {
         Field::DiscTotal => AlbumTag::DiscTotal,
         Field::Advisory => AlbumTag::Advisory,
         Field::Disc => AlbumTag::Disc,
+        Field::Track => AlbumTag::Track,
+        Field::TrackTotal => AlbumTag::TrackTotal,
     }
 }
 
@@ -67,7 +69,7 @@ fn shown(f: &splits::Finding) -> SplitFinding {
             splits::Blocked::Copies => SplitBlocked::Copies,
             splits::Blocked::TooBig => SplitBlocked::TooBig,
             splits::Blocked::NoAlbumArtist => SplitBlocked::NoAlbumArtist,
-            splits::Blocked::Discs => SplitBlocked::Discs,
+            splits::Blocked::Crowded => SplitBlocked::Crowded,
         }),
         changes: changes(&f.changes),
         kind: SplitKind::Tags,

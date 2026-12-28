@@ -121,6 +121,7 @@ fn upgrade(n: usize, ratings: &[Option<u8>], naming: Naming) -> Upgrade {
             renumber: Vec::new(),
             retag: false,
             joins_target: false,
+            crowded: false,
         },
     };
     let job: DownloadJob = serde_json::from_value(serde_json::json!({

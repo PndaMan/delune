@@ -546,7 +546,9 @@ fn fix_one(root: &Path, item: &Item, batch: &str) -> Result<ItemDone, ItemError>
             .map_err(|e| match e {
                 health::FixError::Io(e) => ItemError::Fail(e.to_string()),
                 e @ health::FixError::FlagOnly => ItemError::Skip("flag-only", e.to_string()),
-                e @ health::FixError::TooBig(_) => ItemError::Skip("blocked", e.to_string()),
+                e @ (health::FixError::TooBig(_) | health::FixError::Crowded) => {
+                    ItemError::Skip("blocked", e.to_string())
+                }
                 e @ health::FixError::Changed => ItemError::Skip("changed", e.to_string()),
                 e @ health::FixError::Stuck(_) => ItemError::Skip("stuck", e.to_string()),
             }),

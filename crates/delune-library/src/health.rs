@@ -120,6 +120,9 @@ pub enum FixError {
     /// folder showing as several albums, so it isn't made.
     #[error("{} is tagged for another album and has no folder to go to.", stuck_name(.0))]
     Stuck(Vec<String>),
+    /// The folders number different songs the same: merged, two would share a track.
+    #[error("Its folders number different songs the same.")]
+    Crowded,
     #[error("{0}")]
     Io(#[from] io::Error),
 }
@@ -162,6 +165,24 @@ fn track_key(path: &Path) -> String {
 /// The disc a track is on, from its tags (1 when it doesn't say).
 fn disc_of(path: &Path) -> u32 {
     crate::album_tags::read(path).ok().and_then(|r| r.disc).unwrap_or(1).max(1)
+}
+
+/// Whether two different songs in two of `folders` share a disc and track number: merged,
+/// they'd crowd one place. The same song in two is a copy, which the merge sorts.
+pub(crate) fn crowded(folders: &[PathBuf]) -> bool {
+    let mut places: HashMap<(u32, u32), (&Path, String)> = HashMap::new();
+    folders.iter().any(|dir| {
+        audio_files(dir).iter().any(|file| {
+            let Ok(read) = crate::album_tags::read(file) else { return false };
+            let Some(track) = read.track else { return false };
+            let song = read.title.as_deref().map_or_else(|| track_key(file), title_key);
+            let place = (read.disc.unwrap_or(1).max(1), track);
+            match places.insert(place, (dir.as_path(), song.clone())) {
+                Some((other_dir, other)) => other_dir != dir.as_path() && other != song,
+                None => false,
+            }
+        })
+    })
 }
 
 /// A track's place in an album for telling copies apart: its disc and its title. The
@@ -797,6 +818,9 @@ pub fn fix_in(root: &Path, finding: &Finding, batch: &str, describe: bool) -> Re
             }
         }
         Kind::SplitAlbum => {
+            if crowded(&folders) {
+                return Err(FixError::Crowded);
+            }
             let stuck: Vec<String> = folders[1..].iter().flat_map(|dir| crate::tidy::homeless(root, dir)).collect();
             let moving: usize = folders[1..].iter().map(|dir| audio_files(dir).len()).sum();
             if !stuck.is_empty() && stuck.len() >= moving {

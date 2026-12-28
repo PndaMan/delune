@@ -38,6 +38,8 @@ export const TAG_NAME: Record<AlbumTag, string> = {
   "disc-total": "Discs",
   advisory: "Explicit",
   disc: "Disc",
+  track: "Track",
+  "track-total": "Tracks",
 }
 
 const BLOCKED: Record<NonNullable<SplitFinding["blocked"]>, string> = {
@@ -45,7 +47,7 @@ const BLOCKED: Record<NonNullable<SplitFinding["blocked"]>, string> = {
   copies: "Some tracks are here twice. Duplicates sorts it.",
   "too-big": "Too many tracks to fix at once.",
   "no-album-artist": "No album artist. Tags and covers looks it up.",
-  discs: "Two songs would share a disc and track. Set the discs first.",
+  crowded: "Its parts number different songs the same.",
 }
 
 async function post<T>(path: string, body?: unknown): Promise<T> {

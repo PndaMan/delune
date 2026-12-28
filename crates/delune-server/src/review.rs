@@ -127,7 +127,7 @@ pub fn check(staging: &Path, context: &ReleaseContext, settings: &LibrarySetting
     let mut warnings = plan.warnings.clone();
     warnings.extend(unreadable);
 
-    let blocked_reason = blocked_reason(settings, &tracks, &conflicts);
+    let blocked_reason = blocked_reason(settings, &tracks, &conflicts, plan.crowded);
 
     let first = plan.tracks.first().map(|t| &t.fields);
     let report = ReviewReport {
@@ -278,7 +278,12 @@ fn examine(path: &Path) -> Result<(StagedTrack, Option<verify::Verification>, Op
     Ok((StagedTrack { path: path.to_owned(), info }, verification.ok(), problem))
 }
 
-fn blocked_reason(settings: &LibrarySettings, tracks: &[ReviewTrack], conflicts: &[String]) -> Option<String> {
+fn blocked_reason(
+    settings: &LibrarySettings,
+    tracks: &[ReviewTrack],
+    conflicts: &[String],
+    crowded: bool,
+) -> Option<String> {
     let unplayable = tracks
         .iter()
         .filter(|t| !t.skipped && t.problem.as_deref().is_some_and(|p| p.starts_with("Won't play")))
@@ -296,6 +301,8 @@ fn blocked_reason(settings: &LibrarySettings, tracks: &[ReviewTrack], conflicts:
         Some(format!("{} of these files already exist in your library.", conflicts.len()))
     } else if unplayable > 0 {
         Some(format!("{unplayable} file(s) won't play. Download a different copy instead."))
+    } else if crowded {
+        Some(delune_library::import::CROWDED.into())
     } else {
         None
     }
@@ -1012,6 +1019,7 @@ pub(crate) mod tests {
                 renumber: Vec::new(),
                 retag: false,
                 joins_target: false,
+                crowded: false,
             },
         }
     }

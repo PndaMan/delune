@@ -278,16 +278,27 @@ fn fix_all(root: &Path) -> Result<(), String> {
     for finding in folders {
         // A tag fix above may already have settled it.
         if health::still(root, finding) {
-            health::fix_in(root, finding, &batch, false).map_err(|e| e.to_string())?;
+            match health::fix_in(root, finding, &batch, false) {
+                // Left listed: merged, two songs would share a track.
+                Err(health::FixError::Crowded) => {}
+                done => {
+                    done.map_err(|e| e.to_string())?;
+                }
+            }
         }
     }
     Ok(())
 }
 
 /// Someone presses Fix on each album Split albums lists as maybe one album, maybe two
-/// (which Fix all leaves alone). How many there were.
+/// (which Fix all leaves alone), but those blocked because their parts number different
+/// songs the same. How many were pressed.
 fn press(root: &Path) -> Result<usize, String> {
-    let asking: Vec<splits::Finding> = split_scan(root).findings.into_iter().filter(|f| f.asks).collect();
+    let asking: Vec<splits::Finding> = split_scan(root)
+        .findings
+        .into_iter()
+        .filter(|f| f.asks && f.blocked != Some(splits::Blocked::Crowded))
+        .collect();
     for finding in &asking {
         if let Some(why) = finding.blocked {
             return Err(format!("listed as maybe one album, but no Fix: {why:?}"));
@@ -539,6 +550,65 @@ enum Ended {
     ByItself,
     /// After someone said so: "Join" in Review, or Fix in Split albums.
     Pressed,
+    /// Left as it was, listed as blocked: its parts number different songs the same and
+    /// nothing shows which comes first. Every song is still there.
+    Blocked,
+}
+
+/// Two different songs of one album at one disc and track.
+fn crowded_albums(root: &Path) -> Result<(), String> {
+    let mut places: BTreeMap<(String, u32, u32), String> = BTreeMap::new();
+    for file in library(root) {
+        let read = album_tags::read(&file).unwrap();
+        let Some(track) = read.track else { continue };
+        let place = (album_tags::navidrome_key(&read), read.disc.unwrap_or(1).max(1), track);
+        let song = song_key(&file);
+        if let Some(other) = places.insert(place.clone(), song.clone())
+            && other != song
+        {
+            return Err(format!("{other:?} and {song:?} share disc {} track {}", place.1, place.2));
+        }
+    }
+    Ok(())
+}
+
+/// Whether the library is left as two albums only because a join would crowd them:
+/// every song there, and all that's listed blocked for that reason.
+fn left_blocked(root: &Path, first: &[usize], later: &[usize]) -> Result<(), String> {
+    let after = outcome(root);
+    let all: BTreeSet<usize> = first.iter().chain(later).copied().collect();
+    let want = keys(&all.into_iter().collect::<Vec<_>>());
+    if after.songs.keys().ne(want.keys()) {
+        return Err(format!("songs {:?}", after.songs));
+    }
+    let splits = splits::scan(root).findings;
+    let folders: Vec<health::Finding> =
+        health::scan(root).findings.into_iter().filter(|f| f.kind != health::Kind::MixedQuality).collect();
+    if splits.is_empty() && folders.is_empty() {
+        return Err("nothing listed".into());
+    }
+    let blocked = splits.iter().all(|f| f.blocked == Some(splits::Blocked::Crowded))
+        && folders.iter().all(|f| {
+            f.kind == health::Kind::SplitAlbum
+                && health::crowded(&f.folders.iter().map(|d| root.join(d)).collect::<Vec<_>>())
+        });
+    if blocked { Ok(()) } else { Err(format!("still listed: {:?}", after.listed)) }
+}
+
+/// One album, or left blocked; never one album with two songs at one place unless a copy
+/// already numbered them so (`crowded_in`).
+fn ended(root: &Path, first: &[usize], later: &[usize], crowded_in: bool, how: Ended) -> Result<Ended, String> {
+    let how = match one_album(root, first, later) {
+        Ok(()) => how,
+        Err(why) => {
+            left_blocked(root, first, later).map_err(|_| why)?;
+            Ended::Blocked
+        }
+    };
+    if !crowded_in {
+        crowded_albums(root)?;
+    }
+    Ok(how)
 }
 
 /// The first half in a library, and the rest staged.
@@ -582,13 +652,27 @@ fn one_album(root: &Path, first: &[usize], later: &[usize]) -> Result<(), String
 /// must join the half when "Join" is pressed; imported as its own album instead, Fix all
 /// leaves it unless sure, and Split albums lists it with a Fix that makes it one album.
 fn run(path: &Way, place: Place, half: &Copy, rest: &Copy, first: &[usize], later: &[usize]) -> Result<Ended, String> {
+    let crowded_in = [half, rest].iter().any(|c| c.numbers == Numbers::AllOne);
     let (root, _staging, staged) = set_up(place, half, rest, first, later);
     let root = root.path();
     let (context, unsure) = context_for(root, path, &staged, half, None);
     let Some(folder) = unsure else {
-        import(root, &staged, &context).map_err(|e| format!("the import failed: {e}"))?;
+        let before = library(root);
+        match import(root, &staged, &context) {
+            // Held in Review, blocked: joined, two songs would share a track.
+            Err(e) if e == import::CROWDED => {
+                return if library(root) == before {
+                    Ok(Ended::Blocked)
+                } else {
+                    Err("refused, but the library changed".into())
+                };
+            }
+            Err(e) => return Err(format!("the import failed: {e}")),
+            Ok(_) => {}
+        }
         fix_all(root).map_err(|e| format!("the fix failed: {e}"))?;
-        return one_album(root, first, later).map(|()| Ended::ByItself);
+        let how = if outcome(root).albums.len() > 1 && press(root)? > 0 { Ended::Pressed } else { Ended::ByItself };
+        return ended(root, first, later, crowded_in, how);
     };
     if let Some(existing) = &context.existing {
         return Err(format!("held in Review for {folder}, but joins {}", existing.folder));
@@ -601,9 +685,23 @@ fn run(path: &Way, place: Place, half: &Copy, rest: &Copy, first: &[usize], late
     if still.is_some() || joined.existing.as_ref().map(|e| e.folder.as_str()) != Some(folder.as_str()) {
         return Err(format!("\"Join it to {folder}\" joined {:?}", joined.existing.map(|e| e.folder)));
     }
-    import(root, &staged, &joined).map_err(|e| format!("the joined import failed: {e}"))?;
-    fix_all(root).map_err(|e| format!("the fix failed: {e}"))?;
-    one_album(root, first, later).map_err(|e| format!("joined in Review: {e}"))?;
+    let before = library(root);
+    match import(root, &staged, &joined) {
+        // "Join" is blocked: joined, two songs would share a track.
+        Err(e) if e == import::CROWDED => {
+            if library(root) != before {
+                return Err("\"Join\" refused, but the library changed".into());
+            }
+        }
+        Err(e) => return Err(format!("the joined import failed: {e}")),
+        Ok(_) => {
+            fix_all(root).map_err(|e| format!("the fix failed: {e}"))?;
+            one_album(root, first, later).map_err(|e| format!("joined in Review: {e}"))?;
+            if !crowded_in {
+                crowded_albums(root).map_err(|e| format!("joined in Review: {e}"))?;
+            }
+        }
+    }
     // Or "Import as its own album", and later Split albums.
     let (root, _staging, staged) = set_up(place, half, rest, first, later);
     let root = root.path();
@@ -622,11 +720,10 @@ fn run(path: &Way, place: Place, half: &Copy, rest: &Copy, first: &[usize], late
         Ok(_) => {}
     }
     fix_all(root).map_err(|e| format!("the fix failed: {e}"))?;
-    if outcome(root).albums.len() > 1 && press(root)? == 0 {
-        return Err(format!("its own album, and Split albums offers no Fix: {:?}", outcome(root)));
+    if outcome(root).albums.len() > 1 {
+        press(root)?;
     }
-    one_album(root, first, later).map_err(|e| format!("its own album, then Fix: {e}"))?;
-    Ok(Ended::Pressed)
+    ended(root, first, later, crowded_in, Ended::Pressed).map_err(|e| format!("its own album, then Fix: {e}"))
 }
 
 /// Each way the copy the rest comes from may differ from the first half's.
@@ -697,6 +794,8 @@ fn variants() -> Vec<(&'static str, Copy)> {
         ("no track numbers", with(&|c| c.numbers = Numbers::Missing)),
         ("numbered from 1", with(&|c| c.numbers = Numbers::FromOne)),
         ("every track number 1", with(&|c| c.numbers = Numbers::AllOne)),
+        ("numbered from 1, no track total", with(&|c| (c.numbers, c.total) = (Numbers::FromOne, None))),
+        ("numbered from 1 of 6", with(&|c| (c.numbers, c.total) = (Numbers::FromOne, Some(6)))),
         ("a disc number", with(&|c| c.disc = Some(1))),
         ("no titles", with(&|c| c.titles = Titles::Missing)),
         ("titles in capitals", with(&|c| c.titles = Titles::Upper)),
@@ -765,6 +864,13 @@ fn run_all(cases: &[Case]) -> Vec<String> {
                     match run(&c.path, c.place, &c.half, &c.rest, &c.first, &c.later) {
                         Ok(Ended::ByItself) => {}
                         Ok(Ended::Pressed) => pressed.lock().unwrap().push(c.name.clone()),
+                        // Only a copy numbered as if it were the whole album, or all 1,
+                        // may leave the order unknown.
+                        Ok(Ended::Blocked)
+                            if [c.half.numbers, c.rest.numbers]
+                                .iter()
+                                .any(|n| matches!(n, Numbers::FromOne | Numbers::AllOne)) => {}
+                        Ok(Ended::Blocked) => failures.lock().unwrap().push(format!("{}: left blocked", c.name)),
                         Err(why) => failures.lock().unwrap().push(format!("{}: {why}", c.name)),
                     }
                 }
@@ -1293,7 +1399,11 @@ fn half_and_the_rest_spelt_another_way() {
             for &rest_numbers in &numbers {
                 cases += 1;
                 let half = Copy::first();
-                let rest = Copy { album: spelt.into(), numbers: rest_numbers, ..Copy::first() };
+                // Numbered from 1 of nothing said: the half "of 12" shows the rest comes after.
+                let total = if rest_numbers == Numbers::FromOne { None } else { Some(12) };
+                let rest = Copy { album: spelt.into(), numbers: rest_numbers, total, ..Copy::first() };
+                // Only the six other songs, numbered 1 to 6, plainly carry on from the half.
+                let clear = rest_numbers == Numbers::Tagged || rest_name == "the rest";
                 let root = tempfile::tempdir().unwrap();
                 let staging = tempfile::tempdir().unwrap();
                 let result = (|| -> Result<(), String> {
@@ -1312,9 +1422,13 @@ fn half_and_the_rest_spelt_another_way() {
                     let before = snapshot(root);
                     fix_all(root)?;
                     if outcome(root).albums.len() > 1 && press(root)? == 0 {
+                        if !clear {
+                            return left_blocked(root, &first, &later);
+                        }
                         return Err(format!("two albums, and nothing to press: {:?}", outcome(root)));
                     }
                     one_album(root, &first, &later)?;
+                    crowded_albums(root)?;
                     let names: BTreeSet<Option<String>> = snapshot(root).into_iter().map(|(_, a)| a).collect();
                     // Neither names a release: the half delune imported first, however many
                     // tracks the rest has.
@@ -2293,7 +2407,7 @@ fn discs_only_some_names_say_are_never_crowded_into_one_album() {
         };
         let before = crowded(root.path());
         let scan = splits::scan(root.path());
-        if !scan.findings.iter().any(|f| f.blocked == Some(splits::Blocked::Discs)) {
+        if !scan.findings.iter().any(|f| f.blocked == Some(splits::Blocked::Crowded)) {
             failures.push(format!("{case}: no finding says why: {:?}", outcome(root.path()).listed));
         }
         fix_all(root.path()).unwrap_or_else(|e| failures.push(format!("{case}: Fix all: {e}")));
@@ -2321,4 +2435,92 @@ fn discs_only_some_names_say_are_never_crowded_into_one_album() {
         }
     }
     report(&failures, variants.len());
+}
+
+/// The rest of the songs numbered from 1, as if each half were the whole album, under a
+/// plain or a format-marked name, by every way in. As one album, songs 1 to 6 and 7 to 12
+/// would share tracks 1 to 6. Where the track totals show the order (the first half "of
+/// 12", the rest "of 6" or none), the Fix numbers the rest on, 7 to 12, and it ends one
+/// album; where they don't (both "of 12", or none), it's left listed as blocked. Never
+/// one album with two songs at one track.
+#[test]
+fn halves_numbered_from_1_are_never_joined_crowded() {
+    let names = [
+        "Glass Orchard",
+        "Glass Orchard [FLAC]",
+        "Glass Orchard FLAC",
+        "Glass Orchard (Hi-Res)",
+        "Glass Orchard - WEB",
+    ];
+    // The half's track total, the rest's, and whether that shows the order.
+    let totals = [(Some(12), None, true), (Some(12), Some(6), true), (Some(12), Some(12), false), (None, None, false)];
+    let mut failures = Vec::new();
+    let mut count = 0;
+    for path in &PATHS {
+        for album in names {
+            for (half_total, rest_total, clear) in totals {
+                count += 1;
+                let half = Copy { numbers: Numbers::FromOne, total: half_total, ..Copy::first() };
+                let rest = Copy { album: album.into(), numbers: Numbers::FromOne, total: rest_total, ..Copy::first() };
+                let name = format!("{} / {album} / of {half_total:?} and {rest_total:?}", path.name);
+                match run(
+                    path,
+                    Place::Imported,
+                    &half,
+                    &rest,
+                    &(0..6).collect::<Vec<_>>(),
+                    &(6..12).collect::<Vec<_>>(),
+                ) {
+                    Ok(Ended::Blocked) if clear => failures.push(format!("{name}: left blocked")),
+                    Ok(_) => {}
+                    Err(why) => failures.push(format!("{name}: {why}")),
+                }
+            }
+        }
+    }
+    report(&failures, count);
+}
+
+/// A Fix shown as blocked, forced anyway: it changes nothing, not a file moved or a tag
+/// written. The three-disc rip only one name tells apart, and two halves both "of 12".
+#[test]
+fn a_blocked_fix_forced_changes_nothing() {
+    let snapshot = |root: &Path| -> BTreeMap<PathBuf, Vec<u8>> {
+        library(root)
+            .into_iter()
+            .map(|f| (f.strip_prefix(root).unwrap().to_path_buf(), std::fs::read(&f).unwrap()))
+            .collect()
+    };
+    let mut failures = Vec::new();
+    let three = tempfile::tempdir().unwrap();
+    for (disc, name) in [None, Some("CD2"), None].iter().enumerate() {
+        let album = name.map_or_else(|| ALBUM.to_owned(), |n| format!("{ALBUM} {n}"));
+        let copy = Copy { album, numbers: Numbers::FromOne, total: Some(4), ..Copy::first() };
+        copy.stage(
+            &three.path().join(format!("{ARTIST}/{ALBUM} (part {})", disc + 1)),
+            &(disc * 4..disc * 4 + 4).collect::<Vec<_>>(),
+        );
+    }
+    let halves = tempfile::tempdir().unwrap();
+    let half = Copy { numbers: Numbers::FromOne, ..Copy::first() };
+    half.stage(&halves.path().join(format!("{ARTIST}/{ALBUM}")), &(0..6).collect::<Vec<_>>());
+    let rest = Copy { album: format!("{ALBUM} [FLAC]"), ..half.clone() };
+    rest.stage(&halves.path().join(format!("{ARTIST}/{ALBUM} [FLAC]")), &(6..12).collect::<Vec<_>>());
+    for (case, root) in [("three discs", three.path()), ("two halves of 12", halves.path())] {
+        let findings = splits::scan(root).findings;
+        if !findings.iter().any(|f| f.blocked.is_some()) {
+            failures.push(format!("{case}: not blocked: {:?}", outcome(root).listed));
+        }
+        let before = snapshot(root);
+        for finding in findings {
+            let forced = splits::Finding { blocked: None, ..finding };
+            if let Ok(done) = splits::apply(root, &forced) {
+                failures.push(format!("{case}: forced Fix ran: {done:?}"));
+            }
+        }
+        if snapshot(root) != before {
+            failures.push(format!("{case}: the library changed: {:?}", library(root)));
+        }
+    }
+    report(&failures, 2);
 }

@@ -31,6 +31,9 @@ pub struct ExistingTrack {
     pub title: String,
     pub track: Option<u32>,
     pub disc: Option<u32>,
+    /// How many tracks its tags say the album has.
+    #[serde(default)]
+    pub track_total: Option<u32>,
     pub quality: Option<Quality>,
 }
 
@@ -806,6 +809,7 @@ pub fn existing_at(
             title: tags.title.unwrap_or(name_title),
             track: tags.track.or(number),
             disc: tags.disc,
+            track_total: tags.track_total,
             quality: info.map(|i| i.quality),
             file,
         });

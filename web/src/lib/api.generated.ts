@@ -93,6 +93,8 @@ export type AlbumTag =
   | "disc-total"
   | "advisory"
   | "disc"
+  | "track"
+  | "track-total"
 
 export type AlertDevice = {
   id: string
@@ -2981,7 +2983,7 @@ export type SpeedSchedule = {
   time_zone: string
 }
 
-export type SplitBlocked = "other-album" | "copies" | "too-big" | "no-album-artist" | "discs"
+export type SplitBlocked = "other-album" | "copies" | "too-big" | "no-album-artist" | "crowded"
 
 export type SplitFileChange = {
   /**

@@ -3667,6 +3667,10 @@ pub enum AlbumTag {
     Advisory,
     /// A track's disc number, set from the disc its album's name says ("… CD2").
     Disc,
+    /// A track's number, set where a fix numbers one part on from another.
+    Track,
+    /// How many tracks a track's disc has, set with its number.
+    TrackTotal,
 }
 
 /// One tag on one track: what it says now and what the fix makes it. Empty means no tag.
@@ -3703,8 +3707,9 @@ pub enum SplitBlocked {
     TooBig,
     /// No album artist, and guests in the artist: Tags and covers looks it up.
     NoAlbumArtist,
-    /// A name says a disc, but not every piece's: two songs would take one disc and track.
-    Discs,
+    /// Its parts number different songs the same, and nothing shows which comes first:
+    /// as one album, two songs would share a track.
+    Crowded,
 }
 
 /// An album Navidrome shows as several, because its tracks disagree on album tags.
