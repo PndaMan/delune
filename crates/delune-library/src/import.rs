@@ -239,7 +239,7 @@ pub fn plan(
 
 /// [`plan`], for the library at `root`, as Review plans: a new album the naming template
 /// would put with an album already there, none of its songs that album's, keeps the
-/// download's own name ("Glass Orchard [FLAC]") and so is an album of its own. One that
+/// download's own name (`Glass Orchard [FLAC]`) and so is an album of its own. One that
 /// would still be the same album as the one there, two songs at one track, is refused
 /// as crowded.
 #[must_use]
