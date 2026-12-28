@@ -80,6 +80,8 @@ enum Numbers {
     FromOne,
     /// Every track says 1.
     AllOne,
+    /// From 1 on each disc of six songs: song 7 is disc 2, track 1.
+    PerDisc,
 }
 
 /// How a copy names its songs.
@@ -111,6 +113,8 @@ struct Copy {
     /// The track total its tracks name.
     total: Option<u32>,
     disc: Option<u32>,
+    /// From this song on, one disc further than `disc` says.
+    next_disc_from: Option<usize>,
     titles: Titles,
     bits: u64,
     rate: u64,
@@ -131,6 +135,7 @@ impl Copy {
             numbers: Numbers::Tagged,
             total: Some(12),
             disc: None,
+            next_disc_from: None,
             titles: Titles::Tagged,
             bits: 16,
             rate: 44_100,
@@ -171,6 +176,7 @@ impl Copy {
             Numbers::Missing => None,
             Numbers::FromOne => Some(nth + 1),
             Numbers::AllOne => Some(1),
+            Numbers::PerDisc => Some(song % 6 + 1),
         };
         if let Some(n) = number {
             out.push(("TRACKNUMBER", n.to_string()));
@@ -178,7 +184,7 @@ impl Copy {
         if let Some(t) = self.total {
             out.push(("TRACKTOTAL", t.to_string()));
         }
-        if let Some(d) = self.disc {
+        if let Some(d) = self.disc.map(|d| d + u32::from(self.next_disc_from.is_some_and(|n| song >= n))) {
             out.push(("DISCNUMBER", d.to_string()));
         }
         if let Some(y) = &self.year {
@@ -202,6 +208,7 @@ impl Copy {
             Numbers::Missing => format!("{title}.flac"),
             Numbers::FromOne => format!("{:02} - {title}.flac", nth + 1),
             Numbers::AllOne => format!("01 - {title}.flac"),
+            Numbers::PerDisc => format!("{}-{:02} - {title}.flac", song / 6 + 1, song % 6 + 1),
             Numbers::Tagged => format!("{:02} - {title}.flac", song + 1),
         }
     }
@@ -656,6 +663,23 @@ fn variants() -> Vec<(&'static str, Copy)> {
                 c.date = Some("2018".into());
             }),
         ),
+        ("[24-96]", with(&|c| (c.album, c.bits, c.rate) = ("Glass Orchard [24-96]".into(), 24, 96_000))),
+        ("[24bit]", with(&|c| c.album = "Glass Orchard [24bit]".into())),
+        ("- 24-192", with(&|c| c.album = "Glass Orchard - 24-192".into())),
+        ("FLAC", with(&|c| c.album = "Glass Orchard FLAC".into())),
+        ("[FLAC]", with(&|c| c.album = "Glass Orchard [FLAC]".into())),
+        ("(Hi-Res)", with(&|c| c.album = "Glass Orchard (Hi-Res)".into())),
+        ("MP3 320", with(&|c| c.album = "Glass Orchard MP3 320".into())),
+        ("[MP3 V0]", with(&|c| c.album = "Glass Orchard [MP3 V0]".into())),
+        ("- WEB", with(&|c| c.album = "Glass Orchard - WEB".into())),
+        ("- Vinyl rip", with(&|c| c.album = "Glass Orchard - Vinyl rip".into())),
+        (
+            "[FLAC], another year",
+            with(&|c| {
+                c.album = "Glass Orchard [FLAC]".into();
+                (c.year, c.date) = (Some("2008".into()), Some("2008".into()));
+            }),
+        ),
         ("album in capitals", with(&|c| c.album = "GLASS ORCHARD".into())),
         ("album with punctuation", with(&|c| c.album = "Glass Orchard!".into())),
         ("album with accents", with(&|c| c.album = "Glåss Orchard".into())),
@@ -779,7 +803,7 @@ fn half_and_the_rest_by_every_path_and_tag_difference() {
             }
         }
     }
-    assert!(cases.len() > 950);
+    assert!(cases.len() > 1300);
     let pressed = run_all(&cases);
     // Copies that agree never ask; some that can't be told from another album do.
     assert!(pressed.iter().all(|c| !c.contains("/ the same tags /")), "{pressed:#?}");
@@ -898,7 +922,27 @@ fn half_a_compilation_and_the_rest() {
 /// One album in the library and another download of its name: the case, the library's
 /// copy and its songs, the download and its songs, and whether nothing shows it's another
 /// album, so it waits in Review.
-type Other = (&'static str, Copy, Vec<usize>, Copy, Vec<usize>, bool);
+type Other = (&'static str, Copy, Vec<usize>, Copy, Vec<usize>, Review);
+
+/// Whether a download waits in Review.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Review {
+    No,
+    Yes,
+    /// Where the way in names the library's album (Navidrome knows it): another album of
+    /// a name that close may be it.
+    Named,
+}
+
+impl Review {
+    fn expected(self, path: &Way) -> bool {
+        match self {
+            Self::No => false,
+            Self::Yes => true,
+            Self::Named => path.known,
+        }
+    }
+}
 
 /// Whole other editions, and other albums of the same name.
 fn other_albums() -> Vec<Other> {
@@ -914,12 +958,27 @@ fn other_editions() -> Vec<Other> {
     let year = |y: &str| (Some(y.to_owned()), Some(y.to_owned()));
     vec![
         (
+            "a 2008 hi-res reissue",
+            first.clone(),
+            whole.clone(),
+            Copy {
+                album: "Glass Orchard [24-96]".into(),
+                year: year("2008").0,
+                date: year("2008").1,
+                bits: 24,
+                rate: 96_000,
+                ..first.clone()
+            },
+            whole.clone(),
+            Review::No,
+        ),
+        (
             "a 2008 reissue",
             first.clone(),
             whole.clone(),
             Copy { year: year("2008").0, date: year("2008").1, ..first.clone() },
             whole.clone(),
-            false,
+            Review::No,
         ),
         (
             "a deluxe edition with bonus songs",
@@ -932,7 +991,7 @@ fn other_editions() -> Vec<Other> {
                 ..first.clone()
             },
             (0..14).collect(),
-            false,
+            Review::No,
         ),
         (
             "a remaster with its own release id",
@@ -946,7 +1005,7 @@ fn other_editions() -> Vec<Other> {
                 ..first.clone()
             },
             whole.clone(),
-            false,
+            Review::No,
         ),
         (
             "an edition tagged as one",
@@ -959,7 +1018,7 @@ fn other_editions() -> Vec<Other> {
                 ..first.clone()
             },
             whole.clone(),
-            false,
+            Review::No,
         ),
     ]
 }
@@ -1001,7 +1060,7 @@ fn albums_of_one_name() -> Vec<Other> {
             whole.clone(),
             Copy { numbers: Numbers::FromOne, ..self_titled("2008", 11) },
             other.clone(),
-            false,
+            Review::No,
         ),
         (
             "half the 1994 self-titled album, the whole 2008 one",
@@ -1009,7 +1068,7 @@ fn albums_of_one_name() -> Vec<Other> {
             (0..6).collect(),
             Copy { numbers: Numbers::FromOne, ..self_titled("2008", 11) },
             other.clone(),
-            false,
+            Review::No,
         ),
         (
             "the same name used again in 2015",
@@ -1017,7 +1076,7 @@ fn albums_of_one_name() -> Vec<Other> {
             (100..111).collect(),
             Copy { total: Some(12), numbers: Numbers::Tagged, ..named("2015", None) },
             whole.clone(),
-            false,
+            Review::No,
         ),
         (
             "two albums of one name, each its own release",
@@ -1029,7 +1088,15 @@ fn albums_of_one_name() -> Vec<Other> {
             whole.clone(),
             named("2001", Some("66666666-ffff-4fff-8fff-666666666666")),
             other.clone(),
-            false,
+            Review::No,
+        ),
+        (
+            "an album called Glass Orchard 2",
+            first.clone(),
+            whole.clone(),
+            Copy { album: "Glass Orchard 2".into(), ..named("2001", None) },
+            other.clone(),
+            Review::No,
         ),
         (
             "the 1994 self-titled album, another of its name with no year or release id",
@@ -1037,7 +1104,7 @@ fn albums_of_one_name() -> Vec<Other> {
             whole.clone(),
             self_titled_other(None, Numbers::FromOne),
             other.clone(),
-            false,
+            Review::No,
         ),
         (
             "the 1994 self-titled album, another with no year, release id or numbers",
@@ -1045,7 +1112,7 @@ fn albums_of_one_name() -> Vec<Other> {
             whole.clone(),
             self_titled_other(None, Numbers::Missing),
             other.clone(),
-            true,
+            Review::Yes,
         ),
         (
             "half the 1994 self-titled album, another with no year, release id or numbers",
@@ -1053,9 +1120,81 @@ fn albums_of_one_name() -> Vec<Other> {
             (0..6).collect(),
             self_titled_other(None, Numbers::Missing),
             other.clone(),
-            true,
+            Review::Yes,
         ),
     ]
+}
+
+/// Albums whose names differ by a number, a volume, a part or a title's own disc word:
+/// never one album. Where the way in names the library's album, Review asks.
+fn other_titles() -> Vec<Other> {
+    let first = Copy::first();
+    let whole: Vec<usize> = (0..12).collect();
+    let other: Vec<usize> = (100..111).collect();
+    let named = |y: &str, release: Option<&str>| Copy {
+        year: Some(y.to_owned()),
+        date: Some(y.to_owned()),
+        release: release.map(str::to_owned),
+        total: Some(11),
+        numbers: Numbers::FromOne,
+        ..first.clone()
+    };
+    vec![
+        (
+            "Vol. 1 and Vol. 2",
+            Copy { album: "Glass Orchard Vol. 1".into(), ..first.clone() },
+            whole.clone(),
+            Copy { album: "Glass Orchard Vol. 2".into(), ..named("1998", None) },
+            other.clone(),
+            Review::Named,
+        ),
+        (
+            "Part I and Part II",
+            Copy { album: "Glass Orchard Part I".into(), ..first.clone() },
+            whole.clone(),
+            Copy { album: "Glass Orchard Part II".into(), ..named("1998", None) },
+            other.clone(),
+            Review::Named,
+        ),
+        (
+            "Vol. 1 CD1 and Vol. 2 CD1",
+            Copy { album: "Glass Orchard Vol. 1 CD1".into(), ..first.clone() },
+            whole.clone(),
+            Copy { album: "Glass Orchard Vol. 2 CD1".into(), ..named("1998", None) },
+            other.clone(),
+            Review::Named,
+        ),
+        (
+            "Inferno and Disco Inferno",
+            Copy { album: "Inferno".into(), ..first.clone() },
+            whole.clone(),
+            Copy { album: "Disco Inferno".into(), ..named("1998", None) },
+            other.clone(),
+            Review::Named,
+        ),
+        (
+            "Glass Orchard and Glass Orchard Disco",
+            first.clone(),
+            whole.clone(),
+            Copy { album: "Glass Orchard Disco".into(), ..named("1998", None) },
+            other.clone(),
+            Review::Named,
+        ),
+        (
+            "Baby Sessions and CD Baby Sessions",
+            Copy { album: "Baby Sessions".into(), ..first.clone() },
+            whole.clone(),
+            Copy { album: "CD Baby Sessions".into(), ..named("1998", None) },
+            other.clone(),
+            Review::Named,
+        ),
+    ]
+}
+
+/// Other albums whose names only look like discs or notes of the library's stay two.
+#[test]
+fn other_titles_stay_two() {
+    stay_two(&other_titles());
 }
 
 /// Two whole, different editions of one album stay two albums, by every way in that
@@ -1064,11 +1203,15 @@ fn albums_of_one_name() -> Vec<Other> {
 /// nothing is listed but, where nothing shows which it is, a Fix for someone to press.
 #[test]
 fn two_whole_editions_stay_two() {
-    let cases = other_albums();
+    stay_two(&other_albums());
+}
+
+/// Each of `cases` stays two albums, held in Review exactly where it says.
+fn stay_two(cases: &[Other]) {
     let mut failures = Vec::new();
     let mut count = 0;
     for path in PATHS.iter().filter(|p| !p.target) {
-        for (name, library_copy, held, download, songs, review) in &cases {
+        for (name, library_copy, held, download, songs, review) in cases {
             count += 1;
             let root = tempfile::tempdir().unwrap();
             let staging = tempfile::tempdir().unwrap();
@@ -1079,8 +1222,8 @@ fn two_whole_editions_stay_two() {
                 failures.push(format!("{} / {name}: joined the library's album", path.name));
                 continue;
             }
-            if unsure.is_some() != *review {
-                failures.push(format!("{} / {name}: held in Review {unsure:?}, expected {review}", path.name));
+            if unsure.is_some() != review.expected(path) {
+                failures.push(format!("{} / {name}: held in Review {unsure:?}, expected {review:?}", path.name));
             }
             // "Import as its own album".
             match import(root.path(), &staged, &context) {
@@ -1750,4 +1893,432 @@ fn fix_all_alone_joins_a_rip_with_no_track_totals_by_the_record() {
         }
     }
     report(&failures, cases);
+}
+
+/// The two names a rip gives its discs.
+const DISC_MARKERS: [(&str, &str); 12] = [
+    ("CD1", "CD2"),
+    ("CD 1", "CD 2"),
+    ("CD-1", "CD-2"),
+    ("Disc 1", "Disc 2"),
+    ("Disc1", "Disc2"),
+    ("Disk 1", "Disk 2"),
+    ("(Disc 1)", "(Disc 2)"),
+    ("[CD1]", "[CD2]"),
+    ("- CD1", "- CD2"),
+    ("(Disc 1 of 2)", "(Disc 2 of 2)"),
+    ("CD1 [FLAC]", "CD2 [FLAC]"),
+    ("(Disc One)", "(Disc Two)"),
+];
+
+/// How the discs' own disc tags read: none, right, each disc tagged as disc 1 of its own,
+/// only the second.
+const DISC_TAGS: [(Option<u32>, Option<u32>); 4] =
+    [(None, None), (Some(1), Some(2)), (Some(1), Some(1)), (None, Some(2))];
+
+/// Whether every song is on its disc at its place: each disc as the rip had it, or, where
+/// the album's tracklist renumbered what joined it, one disc in its order. No place twice.
+fn on_their_discs(root: &Path) -> Result<(), String> {
+    let mut places = BTreeSet::new();
+    for file in library(root) {
+        let read = album_tags::read(&file).unwrap();
+        let key = song_key(&file);
+        let song = (0..12).find(|&s| merge::title_key(self::song(s)) == key).ok_or(format!("{key}: not a song"))?;
+        let place = (read.disc.unwrap_or(1), read.track.unwrap_or(0));
+        let ripped = (u32::from(song >= 6) + 1, u32::try_from(song % 6 + 1).unwrap());
+        let listed = (1, u32::try_from(song + 1).unwrap());
+        if place != ripped && place != listed {
+            return Err(format!("{}: disc {} track {}", self::song(song), place.0, place.1));
+        }
+        if !places.insert(place) {
+            return Err(format!("disc {} track {} twice", place.0, place.1));
+        }
+    }
+    Ok(())
+}
+
+/// An album ripped as two discs, "Glass Orchard CD1" and "Glass Orchard CD2", each
+/// numbered from 1: the first disc in the library, the second imported by every way in.
+/// It must end as one album, every song on its disc, by itself: two discs of one name and
+/// year are one album.
+#[test]
+fn two_discs_of_one_rip_are_one_album() {
+    let mut cases = Vec::new();
+    for path in PATHS {
+        for (one, two) in DISC_MARKERS {
+            for (first_tag, second_tag) in DISC_TAGS {
+                for total in [Some(6), None] {
+                    let disc = |marker: &str, tag| Copy {
+                        album: format!("{ALBUM} {marker}"),
+                        disc: tag,
+                        total,
+                        numbers: Numbers::FromOne,
+                        ..Copy::first()
+                    };
+                    let name =
+                        format!("{} / {one} + {two} / tags {first_tag:?} {second_tag:?} / total {total:?}", path.name);
+                    cases.push(Case {
+                        name,
+                        path,
+                        place: Place::Imported,
+                        half: disc(one, first_tag),
+                        rest: disc(two, second_tag),
+                        first: (0..6).collect(),
+                        later: (6..12).collect(),
+                    });
+                }
+            }
+        }
+    }
+    assert!(cases.len() >= 700, "{}", cases.len());
+    let (pressed, failures) = run_discs(&cases);
+    report(&failures, cases.len());
+    assert!(pressed.is_empty(), "two discs of one name and year asked: {pressed:#?}");
+}
+
+/// The discs in folders named by hand, as rips come: each its own folder, tagged with its
+/// disc in the album's name. The second arrives by every way in.
+#[test]
+fn two_discs_in_folders_named_by_hand() {
+    let places = [
+        Place::Named("Velvet Harbor/Glass Orchard CD1"),
+        Place::Named("Velvet Harbor/Glass Orchard (Disc 1)"),
+        Place::Named("Velvet Harbor/1998 - Glass Orchard [CD1] [FLAC]"),
+    ];
+    let mut cases = Vec::new();
+    for path in PATHS {
+        for place in places {
+            for (one, two) in [DISC_MARKERS[0], DISC_MARKERS[3], DISC_MARKERS[6]] {
+                for (first_tag, second_tag) in DISC_TAGS {
+                    let disc = |marker: &str, tag| Copy {
+                        album: format!("{ALBUM} {marker}"),
+                        disc: tag,
+                        total: Some(6),
+                        numbers: Numbers::FromOne,
+                        ..Copy::first()
+                    };
+                    let name = format!("{} / {place:?} / {one} + {two} / tags {first_tag:?} {second_tag:?}", path.name);
+                    cases.push(Case {
+                        name,
+                        path,
+                        place,
+                        half: disc(one, first_tag),
+                        rest: disc(two, second_tag),
+                        first: (0..6).collect(),
+                        later: (6..12).collect(),
+                    });
+                }
+            }
+        }
+    }
+    let (pressed, failures) = run_discs(&cases);
+    report(&failures, cases.len());
+    assert!(pressed.is_empty(), "two discs of one name and year asked: {pressed:#?}");
+}
+
+/// Both discs already in the library, each in its own folder and named for its disc, as
+/// an older import or a hand copy left them: the split fix makes them one album by itself.
+#[test]
+fn two_disc_folders_already_in_the_library_become_one_album() {
+    let mut failures = Vec::new();
+    let mut count = 0;
+    for (one, two) in DISC_MARKERS {
+        for (first_tag, second_tag) in DISC_TAGS {
+            for year in [Some("1998"), None] {
+                count += 1;
+                let disc = |marker: &str, tag| Copy {
+                    album: format!("{ALBUM} {marker}"),
+                    disc: tag,
+                    year: year.map(str::to_owned),
+                    date: year.map(str::to_owned),
+                    total: Some(6),
+                    numbers: Numbers::FromOne,
+                    ..Copy::first()
+                };
+                let root = tempfile::tempdir().unwrap();
+                let folder = |marker: &str| root.path().join(format!("{ARTIST}/{ALBUM} {}", marker.replace('/', "-")));
+                disc(one, first_tag).stage(&folder(one), &(0..6).collect::<Vec<_>>());
+                disc(two, second_tag).stage(&folder(two), &(6..12).collect::<Vec<_>>());
+                let name = format!("{one} + {two} / tags {first_tag:?} {second_tag:?} / year {year:?}");
+                let asks = splits::scan(root.path()).findings.iter().any(|f| f.asks);
+                if asks {
+                    failures.push(format!("{name}: asks"));
+                    continue;
+                }
+                if let Err(e) = fix_all(root.path()) {
+                    failures.push(format!("{name}: {e}"));
+                    continue;
+                }
+                let all: Vec<usize> = (0..12).collect();
+                if let Err(e) = one_album(root.path(), &all, &[]).and_then(|()| on_their_discs(root.path())) {
+                    failures.push(format!("{name}: {e}"));
+                    continue;
+                }
+                let names: BTreeSet<String> = library(root.path())
+                    .iter()
+                    .filter_map(|f| album_tags::read(f).unwrap().values.get(&album_tags::Field::Album).cloned())
+                    .flatten()
+                    .collect();
+                if names != BTreeSet::from([ALBUM.to_owned()]) {
+                    failures.push(format!("{name}: named {names:?}"));
+                }
+            }
+        }
+    }
+    report(&failures, count);
+}
+
+/// Run disc cases as [`run_all`] does, also checking each song is on its disc. The cases
+/// that needed a press, and those that failed.
+fn run_discs(cases: &[Case]) -> (Vec<String>, Vec<String>) {
+    let threads = std::thread::available_parallelism().map_or(4, usize::from).clamp(2, 8);
+    let failures = std::sync::Mutex::new(Vec::new());
+    let pressed = std::sync::Mutex::new(Vec::new());
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    std::thread::scope(|scope| {
+        for _ in 0..threads {
+            scope.spawn(|| {
+                loop {
+                    let i = next.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                    let Some(c) = cases.get(i) else { break };
+                    let (root, _staging, staged) = set_up(c.place, &c.half, &c.rest, &c.first, &c.later);
+                    let root = root.path();
+                    let (context, unsure) = context_for(root, &c.path, &staged, &c.half, None);
+                    if unsure.is_some() {
+                        pressed.lock().unwrap().push(format!("{}: held in Review", c.name));
+                        continue;
+                    }
+                    let result = import(root, &staged, &context)
+                        .map_err(|e| format!("the import failed: {e}"))
+                        .and_then(|_| fix_all(root).map_err(|e| format!("the fix failed: {e}")))
+                        .and_then(|()| {
+                            if outcome(root).listed.iter().any(|l| l.ends_with("asks true")) {
+                                pressed.lock().unwrap().push(format!("{}: asks", c.name));
+                            }
+                            one_album(root, &c.first, &c.later)
+                        })
+                        .and_then(|()| on_their_discs(root));
+                    if let Err(why) = result {
+                        failures.lock().unwrap().push(format!("{}: {why}", c.name));
+                    }
+                }
+            });
+        }
+    });
+    let mut failures = failures.into_inner().unwrap();
+    failures.sort();
+    let mut pressed = pressed.into_inner().unwrap();
+    pressed.sort();
+    (pressed, failures)
+}
+
+/// A whole two-disc album, its disc tags right, named for one disc ("Glass Orchard CD1"),
+/// by its tags or its folder: its discs stand. The name never moves a track to another
+/// disc, and no two songs end at one place.
+#[test]
+fn a_two_disc_album_named_for_one_disc_keeps_its_discs() {
+    let mut failures = Vec::new();
+    let mut count = 0;
+    for album in ["Glass Orchard CD1", "Glass Orchard (Disc 1)", "Glass Orchard CD2", "Glass Orchard"] {
+        for imported in [true, false] {
+            count += 1;
+            let copy = Copy {
+                album: album.into(),
+                disc: Some(1),
+                next_disc_from: Some(6),
+                numbers: Numbers::PerDisc,
+                total: Some(6),
+                ..Copy::first()
+            };
+            let root = tempfile::tempdir().unwrap();
+            let staging = tempfile::tempdir().unwrap();
+            let all: Vec<usize> = (0..12).collect();
+            if imported {
+                first_half(root.path(), staging.path(), &copy, &all);
+            } else {
+                copy.stage(&root.path().join(format!("{ARTIST}/Glass Orchard CD1")), &all);
+            }
+            let name = format!("{album} / imported {imported}");
+            if let Err(e) = fix_all(root.path()) {
+                failures.push(format!("{name}: {e}"));
+                continue;
+            }
+            if let Err(e) = one_album(root.path(), &all, &[]).and_then(|()| on_their_discs(root.path())) {
+                failures.push(format!("{name}: {e}"));
+                continue;
+            }
+            let names: BTreeSet<String> = library(root.path())
+                .iter()
+                .filter_map(|f| album_tags::read(f).unwrap().values.get(&album_tags::Field::Album).cloned())
+                .flatten()
+                .collect();
+            if names != BTreeSet::from([album.to_owned()]) {
+                failures.push(format!("{name}: renamed {names:?}"));
+            }
+        }
+    }
+    report(&failures, count);
+}
+
+/// A whole album, and another folder of other songs named as its second disc ("Glass
+/// Orchard (Disc 2)"), untagged: maybe its second disc, maybe not. Split albums asks, Fix
+/// all leaves it, a press makes one album with them on disc 2. Either may be there first.
+#[test]
+fn a_whole_album_and_a_disc_folder_of_other_songs_asks() {
+    let mut failures = Vec::new();
+    let mut count = 0;
+    let whole: Vec<usize> = (0..12).collect();
+    let others: Vec<usize> = (100..106).collect();
+    for marker in ["(Disc 2)", "CD2", "Disc 2", "[CD2]", "- CD2", "CD 2"] {
+        for whole_first in [true, false] {
+            for year in [Some("1998"), None] {
+                count += 1;
+                let name = format!("{marker} / whole first {whole_first} / year {year:?}");
+                let complete = Copy { year: year.map(str::to_owned), date: year.map(str::to_owned), ..Copy::first() };
+                let disc = Copy {
+                    album: format!("{ALBUM} {marker}"),
+                    numbers: Numbers::FromOne,
+                    total: Some(6),
+                    ..complete.clone()
+                };
+                let root = tempfile::tempdir().unwrap();
+                let stage = |copy: &Copy, folder: &str, songs: &[usize]| {
+                    copy.stage(&root.path().join(format!("{ARTIST}/{folder}")), songs);
+                };
+                let disc_folder = format!("{ALBUM} {}", marker.replace('/', "-"));
+                if whole_first {
+                    stage(&complete, ALBUM, &whole);
+                    stage(&disc, &disc_folder, &others);
+                } else {
+                    stage(&disc, &disc_folder, &others);
+                    stage(&complete, ALBUM, &whole);
+                }
+                let scan = splits::scan(root.path());
+                if !scan.findings.iter().any(|f| f.asks) || scan.findings.iter().any(|f| !f.asks) {
+                    failures.push(format!("{name}: listed {:?}", outcome(root.path()).listed));
+                    continue;
+                }
+                if let Err(e) = fix_all(root.path()) {
+                    failures.push(format!("{name}: {e}"));
+                    continue;
+                }
+                let left = outcome(root.path());
+                if left.albums.len() != 2 || library(root.path()).len() != 18 {
+                    failures.push(format!("{name}: Fix all made {} albums", left.albums.len()));
+                    continue;
+                }
+                match press(root.path()) {
+                    Ok(1) => {}
+                    other => {
+                        failures.push(format!("{name}: press {other:?}"));
+                        continue;
+                    }
+                }
+                let after = outcome(root.path());
+                let mut places = BTreeSet::new();
+                let mut wrong = Vec::new();
+                for file in library(root.path()) {
+                    let read = album_tags::read(&file).unwrap();
+                    let place = (read.disc.unwrap_or(1), read.track.unwrap_or(0));
+                    let key = song_key(&file);
+                    let on_disc_two = others.iter().any(|&s| merge::title_key(song(s)) == key);
+                    if !places.insert(place) || (place.0 == 2) != on_disc_two {
+                        wrong.push(format!("{key} at {place:?}"));
+                    }
+                }
+                if after.albums.len() != 1 || !wrong.is_empty() || !after.listed.is_empty() {
+                    failures.push(format!("{name}: {} albums, {wrong:?}, {:?}", after.albums.len(), after.listed));
+                }
+            }
+        }
+    }
+    report(&failures, count);
+}
+
+/// The rest arriving as "Glass Orchard (Disc 2)" of other songs, the whole album in the
+/// library: never joined by itself, by any way in that isn't aimed at the album.
+#[test]
+fn other_songs_named_as_a_second_disc_wait_for_someone() {
+    let rest =
+        Copy { album: "Glass Orchard (Disc 2)".into(), numbers: Numbers::FromOne, total: Some(6), ..Copy::first() };
+    let mut failures = Vec::new();
+    let mut count = 0;
+    for path in PATHS.iter().filter(|p| !p.target) {
+        count += 1;
+        match run(
+            path,
+            Place::Imported,
+            &Copy::first(),
+            &rest,
+            &(0..12).collect::<Vec<_>>(),
+            &(100..106).collect::<Vec<_>>(),
+        ) {
+            Ok(Ended::Pressed) => {}
+            other => failures.push(format!("{}: {other:?}", path.name)),
+        }
+    }
+    report(&failures, count);
+}
+
+/// A three-disc rip where only some discs' names say so ("Glass Orchard", "Glass Orchard
+/// CD2", "Glass Orchard"), untagged: the discs can't all be told, so no fix may make it one
+/// album with two songs at one disc and track. Split albums says why, and a fix that would
+/// is refused when applied.
+#[test]
+fn discs_only_some_names_say_are_never_crowded_into_one_album() {
+    let mut failures = Vec::new();
+    let variants: [[Option<&str>; 3]; 3] =
+        [[None, Some("CD2"), None], [None, None, Some("CD3")], [Some("CD1"), None, Some("CD3")]];
+    for names in variants {
+        let root = tempfile::tempdir().unwrap();
+        for (disc, name) in names.iter().enumerate() {
+            let album = name.map_or_else(|| ALBUM.to_owned(), |n| format!("{ALBUM} {n}"));
+            let folder = name.map_or_else(|| format!("{ALBUM} (part {})", disc + 1), |_| album.clone());
+            let copy = Copy { album, numbers: Numbers::FromOne, total: Some(4), ..Copy::first() };
+            copy.stage(&root.path().join(format!("{ARTIST}/{folder}")), &(disc * 4..disc * 4 + 4).collect::<Vec<_>>());
+        }
+        let case = format!("{names:?}");
+        // Songs sharing a place with another of their album: the two plain parts may be
+        // one album already, as their tags say. A fix may never add to it.
+        let crowded = |root: &Path| {
+            let mut places: BTreeMap<String, BTreeSet<(u32, u32)>> = BTreeMap::new();
+            library(root)
+                .iter()
+                .filter(|file| {
+                    let read = album_tags::read(file).unwrap();
+                    let place = (read.disc.unwrap_or(1), read.track.unwrap_or(0));
+                    !places.entry(album_tags::navidrome_key(&read)).or_default().insert(place)
+                })
+                .count()
+        };
+        let before = crowded(root.path());
+        let scan = splits::scan(root.path());
+        if !scan.findings.iter().any(|f| f.blocked == Some(splits::Blocked::Discs)) {
+            failures.push(format!("{case}: no finding says why: {:?}", outcome(root.path()).listed));
+        }
+        fix_all(root.path()).unwrap_or_else(|e| failures.push(format!("{case}: Fix all: {e}")));
+        // Every Fix pressed, even one shown as blocked.
+        for finding in splits::scan(root.path()).findings {
+            let unblocked = splits::Finding { blocked: None, ..finding };
+            let _ = splits::apply(root.path(), &unblocked);
+        }
+        let after = crowded(root.path());
+        if after > before {
+            failures.push(format!("{case}: {before} songs crowded before, {after} after"));
+        }
+        let named: BTreeSet<String> = library(root.path())
+            .iter()
+            .filter_map(|f| album_tags::read(f).unwrap().values.get(&album_tags::Field::Album).cloned())
+            .flatten()
+            .collect();
+        for name in names.iter().flatten() {
+            if !named.contains(&format!("{ALBUM} {name}")) {
+                failures.push(format!("{case}: {name} lost from the name: {named:?}"));
+            }
+        }
+        if library(root.path()).len() != 12 {
+            failures.push(format!("{case}: {} files", library(root.path()).len()));
+        }
+    }
+    report(&failures, variants.len());
 }

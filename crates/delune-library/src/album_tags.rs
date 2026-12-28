@@ -52,6 +52,9 @@ pub enum Field {
     DiscTotal,
     /// iTunes' explicit flag.
     Advisory,
+    /// The track's disc number. Not album-level, so not in [`Field::ALL`]: a fix only
+    /// sets it from the disc an album's name says ("Glass Orchard CD2").
+    Disc,
 }
 
 impl Field {
@@ -92,7 +95,7 @@ impl Field {
             Self::Catalog => ItemKey::CatalogNumber,
             Self::DiscTotal => ItemKey::DiscTotal,
             Self::Advisory => ItemKey::ParentalAdvisory,
-            Self::Version => return None,
+            Self::Version | Self::Disc => return None,
         })
     }
 
@@ -387,11 +390,30 @@ fn write(path: &Path, target: &Values) -> Result<(), String> {
     Ok(())
 }
 
+/// Set a track's disc number; 0 removes it.
+fn write_disc(path: &Path, disc: u32) -> Result<(), String> {
+    let mut file = lofty::read_from_path(path).map_err(|e| e.to_string())?;
+    if file.primary_tag().is_none() {
+        let tag_type = file.primary_tag_type();
+        file.insert_tag(Tag::new(tag_type));
+    }
+    let tag = file.primary_tag_mut().ok_or("no tag to write")?;
+    if disc == 0 {
+        tag.remove_disk();
+    } else {
+        tag.set_disk(disc);
+    }
+    file.save_to_path(path, WriteOptions::default()).map_err(|e| e.to_string())
+}
+
 /// A track's album tags before [`harmonise`] changed them.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 struct Before {
     file: String,
     values: Values,
+    /// The disc number before, when the change set one: 0 for none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    disc: Option<u32>,
 }
 
 /// In a trash batch: every track's album tags from before, one JSON line each.
@@ -441,20 +463,46 @@ pub enum HarmoniseError {
 ///
 /// See [`HarmoniseError`]. Nothing is left half done.
 pub fn harmonise(root: &Path, files: &[PathBuf], target: &Values, batch: &str) -> Result<Harmonised, HarmoniseError> {
+    harmonise_discs(root, files, target, &[], batch)
+}
+
+/// [`harmonise`], also giving each track in `files` the disc number at its place in
+/// `discs`, where that's `Some`: the discs of an album ripped as "… CD1" and "… CD2".
+///
+/// # Errors
+///
+/// As for [`harmonise`].
+pub fn harmonise_discs(
+    root: &Path,
+    files: &[PathBuf],
+    target: &Values,
+    discs: &[Option<u32>],
+    batch: &str,
+) -> Result<Harmonised, HarmoniseError> {
     let target = normalise(target.clone());
     let mut reads = Vec::with_capacity(files.len());
     for file in files {
         let read = read(file).map_err(|e| HarmoniseError::Track(format!("{}: {e}", relative(root, file))))?;
         reads.push(read);
     }
-    let changing: Vec<bool> =
-        reads.iter().map(|r| for_tag(&r.values, r.tag_type) != for_tag(&target, r.tag_type)).collect();
+    let disc = |i: usize| discs.get(i).copied().flatten().filter(|d| *d > 0);
+    let new_disc = |i: usize, r: &Read| disc(i).filter(|d| r.disc != Some(*d));
+    let changing: Vec<bool> = reads
+        .iter()
+        .enumerate()
+        .map(|(i, r)| for_tag(&r.values, r.tag_type) != for_tag(&target, r.tag_type) || new_disc(i, r).is_some())
+        .collect();
     let befores: Vec<Before> = files
         .iter()
         .zip(&reads)
         .zip(&changing)
-        .filter(|(_, changes)| **changes)
-        .map(|((f, r), _)| Before { file: relative(root, f), values: r.values.clone() })
+        .enumerate()
+        .filter(|(_, (_, changes))| **changes)
+        .map(|(i, ((f, r), _))| Before {
+            file: relative(root, f),
+            values: r.values.clone(),
+            disc: new_disc(i, r).map(|_| r.disc.unwrap_or(0)),
+        })
         .collect();
     // The backup is on disk before the first track changes.
     if !befores.is_empty() {
@@ -463,17 +511,25 @@ pub fn harmonise(root: &Path, files: &[PathBuf], target: &Values, batch: &str) -
 
     let mut done = Harmonised::default();
     let outcome = (|| {
-        for ((file, read), changes) in files.iter().zip(&reads).zip(&changing) {
+        for (i, ((file, read), changes)) in files.iter().zip(&reads).zip(&changing).enumerate() {
             if !changes {
                 continue;
             }
             let wanted = for_tag(&target, read.tag_type);
             write(file, &wanted).map_err(|e| HarmoniseError::Track(format!("{}: {e}", relative(root, file))))?;
+            if let Some(d) = new_disc(i, read) {
+                write_disc(file, d).map_err(|e| HarmoniseError::Track(format!("{}: {e}", relative(root, file))))?;
+            }
             done.retagged += 1;
         }
         let mut keys = BTreeSet::new();
-        for file in files {
+        for (i, file) in files.iter().enumerate() {
             let after = read(file).map_err(|e| HarmoniseError::Track(format!("{}: {e}", relative(root, file))))?;
+            if let Some(d) = disc(i)
+                && after.disc != Some(d)
+            {
+                return Err(HarmoniseError::Track(format!("{} didn't keep disc {d}", relative(root, file))));
+            }
             let (got, wanted) = (for_tag(&after.values, after.tag_type), for_tag(&target, after.tag_type));
             if got != wanted {
                 let lost: Vec<String> = Field::ALL
@@ -518,7 +574,8 @@ fn put_back(root: &Path, befores: &[Before]) {
         }
         let path = root.join(&before.file);
         if path.is_file()
-            && let Err(error) = write(&path, &before.values)
+            && let Err(error) =
+                write(&path, &before.values).and_then(|()| before.disc.map_or(Ok(()), |d| write_disc(&path, d)))
         {
             tracing::warn!(%error, path = %path.display(), "couldn't put album tags back");
         }

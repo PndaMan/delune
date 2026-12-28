@@ -50,6 +50,9 @@ pub enum Blocked {
     /// No track names an album artist and the artists differ ("feat."), so the tags already agree: what it needs is an
     /// album artist, which Tags and covers looks up.
     NoAlbumArtist,
+    /// Its names say discs, but not of every piece: as one album, two songs would take one
+    /// disc and track. Its discs need setting first.
+    Discs,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -278,6 +281,7 @@ fn target_of(tracks: &[(PathBuf, Read)], known: &Known, into: Option<&Path>) -> 
     if spelt.is_some() || several {
         album_tags::keep_release(&mut target, tracks.iter().map(|(_, r)| r));
     }
+    name_discs(&mut target, tracks);
     (target, spelt)
 }
 
@@ -323,6 +327,7 @@ fn find_split(root: &Path, tracks: &[(PathBuf, Read)], known: &Known, into: Opti
     let extras = if several { extra_copies(tracks) } else { Vec::new() };
     let (target, spelt) = target_of(tracks, known, into);
     let target = album_tags::normalise(target);
+    let discs = discs_of(tracks);
     // Nothing shows which spelling is the album's: whoever fixes it picks.
     let plans = match &spelt {
         Some(_) if into.is_none() && !decided(tracks, known) => plans(root, tracks, known),
@@ -330,10 +335,10 @@ fn find_split(root: &Path, tracks: &[(PathBuf, Read)], known: &Known, into: Opti
     };
     let mut differs = BTreeSet::new();
     let mut changes = Vec::new();
-    for (path, read) in tracks.iter().filter(|(p, _)| !extras.contains(p)) {
+    for ((path, read), disc) in tracks.iter().zip(&discs).filter(|((p, _), _)| !extras.contains(p)) {
         let now = album_tags::for_tag(&read.values, read.tag_type);
         let wanted = album_tags::for_tag(&target, read.tag_type);
-        let differing: Vec<TagChange> = Field::ALL
+        let mut differing: Vec<TagChange> = Field::ALL
             .iter()
             .filter(|f| now.get(f) != wanted.get(f))
             .map(|f| TagChange {
@@ -342,6 +347,7 @@ fn find_split(root: &Path, tracks: &[(PathBuf, Read)], known: &Known, into: Opti
                 to: wanted.get(f).cloned().unwrap_or_default(),
             })
             .collect();
+        differing.extend(disc_change(read, *disc));
         differs.extend(differing.iter().map(|c| c.field));
         if !differing.is_empty() {
             changes.push(FileChange { file: relative(root, path), changes: differing });
@@ -354,7 +360,7 @@ fn find_split(root: &Path, tracks: &[(PathBuf, Read)], known: &Known, into: Opti
     let mut places = BTreeSet::new();
     let copies = tracks.iter().any(|(p, r)| {
         let (Some(track), Some(title)) = (r.track, r.title.as_deref()) else { return false };
-        !places.insert((p.parent().map(Path::to_path_buf), r.disc.unwrap_or(1).max(1), track, title_key(title)))
+        !places.insert((p.parent().map(Path::to_path_buf), crate::merge::disc_of(r), track, title_key(title)))
             && !title_key(title).is_empty()
     });
     let blocked = if names.len() > 1 && spelt.is_none() {
@@ -363,6 +369,8 @@ fn find_split(root: &Path, tracks: &[(PathBuf, Read)], known: &Known, into: Opti
         Some(Blocked::Copies)
     } else if changes.len() > MAX_FILES {
         Some(Blocked::TooBig)
+    } else if crowded(tracks, &discs, &extras) {
+        Some(Blocked::Discs)
     } else if changes.is_empty() && keys.len() > 1 {
         Some(Blocked::NoAlbumArtist)
     } else {
@@ -417,10 +425,85 @@ fn find_split(root: &Path, tracks: &[(PathBuf, Read)], known: &Known, into: Opti
     })
 }
 
+/// Where `tracks` are discs in folders of their own, named for them ("Glass Orchard CD1"
+/// and "… CD2", see [`discs_of`]): `target` names the album without the disc, and as many
+/// discs as they make.
+fn name_discs(target: &mut Values, tracks: &[(PathBuf, Read)]) {
+    let discs = discs_of(tracks);
+    let Some(most) = discs.iter().flatten().max().copied() else { return };
+    if let Some(album) = target.get(&Field::Album).and_then(|v| v.first()).cloned() {
+        target.insert(Field::Album, vec![crate::merge::album_disc(&album).0]);
+    }
+    if most > 1 {
+        target.insert(Field::DiscTotal, vec![most.to_string()]);
+    }
+}
+
+/// Whether, as one album with `discs` set, two songs of `tracks` would take one disc and
+/// track (the worse copies, `extras`, aside). Only asked where a name says a disc: there
+/// the fix would take the disc from the name, so it mustn't lose a place.
+fn crowded(tracks: &[(PathBuf, Read)], discs: &[Option<u32>], extras: &[PathBuf]) -> bool {
+    if !tracks.iter().any(|(_, r)| crate::merge::named_disc(r).is_some()) {
+        return false;
+    }
+    let mut places: BTreeMap<(u32, u32), String> = BTreeMap::new();
+    tracks.iter().zip(discs).filter(|((p, _), _)| !extras.contains(p)).any(|((path, read), disc)| {
+        let Some(track) = read.track else { return false };
+        let song = crate::merge::song_key(read.title.as_deref(), path);
+        let disc = disc.unwrap_or_else(|| read.disc.unwrap_or(1).max(1));
+        places.insert((disc, track), song.clone()).is_some_and(|other| other != song)
+    })
+}
+
+/// A track's disc, changed to `disc` when that's another.
+fn disc_change(read: &Read, disc: Option<u32>) -> Option<TagChange> {
+    let disc = disc.filter(|d| read.disc != Some(*d))?;
+    Some(TagChange {
+        field: Field::Disc,
+        from: read.disc.map(|d| d.to_string()).into_iter().collect(),
+        to: vec![disc.to_string()],
+    })
+}
+
+/// The disc each track of `tracks` is set to, for an album whose discs are in folders of
+/// their own and named for them: its disc tag, or the disc its album's name says where no
+/// tag in its folder says more than disc 1. `None` for every track when they're one folder,
+/// no name says a disc, or two songs would take one place.
+fn discs_of(tracks: &[(PathBuf, Read)]) -> Vec<Option<u32>> {
+    let none = vec![None; tracks.len()];
+    let folders: BTreeSet<Option<&Path>> = tracks.iter().map(|(p, _)| p.parent()).collect();
+    if folders.len() < 2 || !tracks.iter().any(|(_, r)| crate::merge::named_disc(r).is_some()) {
+        return none;
+    }
+    let tagged_past_one: BTreeSet<Option<&Path>> =
+        tracks.iter().filter(|(_, r)| r.disc.is_some_and(|d| d > 1)).map(|(p, _)| p.parent()).collect();
+    let discs: Vec<u32> = tracks
+        .iter()
+        .map(|(p, r)| {
+            let tagged = r.disc.unwrap_or(1).max(1);
+            if tagged_past_one.contains(&p.parent()) {
+                tagged
+            } else {
+                crate::merge::named_disc(r).filter(|n| *n > 1).unwrap_or(tagged)
+            }
+        })
+        .collect();
+    // The same song twice is a copy, which the fix sorts; two songs at one place aren't.
+    let mut places: BTreeMap<(u32, u32), String> = BTreeMap::new();
+    for ((path, read), disc) in tracks.iter().zip(&discs) {
+        let Some(track) = read.track else { continue };
+        let song = crate::merge::song_key(read.title.as_deref(), path);
+        if places.insert((*disc, track), song.clone()).is_some_and(|other| other != song) {
+            return none;
+        }
+    }
+    discs.into_iter().map(Some).collect()
+}
+
 /// A song's place in an album, for telling two copies of it: its disc and its title.
 fn song_of((path, read): &(PathBuf, Read)) -> String {
     let song = crate::merge::song_key(read.title.as_deref(), path);
-    if song.is_empty() { String::new() } else { format!("{}:{song}", read.disc.unwrap_or(1).max(1)) }
+    if song.is_empty() { String::new() } else { format!("{}:{song}", crate::merge::disc_of(read)) }
 }
 
 /// Of songs held in more than one folder, every copy but the best.
@@ -567,7 +650,8 @@ fn releases(tracks: &[(PathBuf, Read)], unsure: bool, known: &Known) -> Vec<Vec<
             }
         }
         if let Some(album) = first(&read.values, Field::Album) {
-            by_name.entry((artist_key(&artist_of(read)), title_key(album))).or_default().push(i);
+            let album = crate::merge::album_disc(album).0;
+            by_name.entry((artist_key(&artist_of(read)), title_key(&album))).or_default().push(i);
         }
     }
     // Across folders, only the same edition: two editions of one album stay two. One
@@ -911,6 +995,7 @@ pub fn apply_in(root: &Path, finding: &Finding, batch: &str, describe: bool) -> 
         return Err(ApplyError::Changed);
     }
     let (target, _) = target_of(&tracks, &Known::new(), into.as_deref());
+    let disc_at: BTreeMap<&PathBuf, Option<u32>> = paths.iter().zip(discs_of(&tracks)).collect();
     if describe {
         let named = Finding { album: finding.keep.clone().unwrap_or_else(|| finding.album.clone()), ..finding.clone() };
         crate::trash::describe(root, batch, &label(&named));
@@ -924,10 +1009,12 @@ pub fn apply_in(root: &Path, finding: &Finding, batch: &str, describe: bool) -> 
     // Into one folder first, so the old tags are kept where the tracks now are.
     let mut moved = 0;
     let mut kept: Vec<PathBuf> = Vec::new();
+    let mut discs: Vec<Option<u32>> = Vec::new();
     for (path, extra) in finding.files.iter().map(|f| (root.join(f), finding.extra.contains(f))) {
         if extra {
             continue;
         }
+        discs.push(disc_at.get(&path).copied().flatten());
         match &into {
             Some(into) if path.parent() != Some(into.as_path()) => {
                 let before: BTreeSet<PathBuf> = album_tags::audio_in(into).into_iter().collect();
@@ -962,7 +1049,16 @@ pub fn apply_in(root: &Path, finding: &Finding, batch: &str, describe: bool) -> 
             }
         }
     }
-    let done = album_tags::harmonise(root, &kept, &target, batch).map_err(|e| ApplyError::Failed(e.to_string()))?;
+    // Never two songs at one place, whatever was shown.
+    let reads: Vec<(PathBuf, Read)> = kept
+        .iter()
+        .map(|p| album_tags::read(p).map(|r| (p.clone(), r)).map_err(ApplyError::Failed))
+        .collect::<Result<_, _>>()?;
+    if crowded(&reads, &discs, &[]) {
+        return Err(ApplyError::Blocked);
+    }
+    let done = album_tags::harmonise_discs(root, &kept, &target, &discs, batch)
+        .map_err(|e| ApplyError::Failed(e.to_string()))?;
     Ok(Applied {
         retagged: done.retagged,
         moved,

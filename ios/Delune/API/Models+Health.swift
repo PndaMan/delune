@@ -236,7 +236,7 @@ enum AlbumTag: String, Decodable, Sendable {
     case album, albumArtist = "album-artist", albumArtistSort = "album-artist-sort", date
     case releaseDate = "release-date", originalDate = "original-date", year, releaseId = "release-id"
     case releaseGroupId = "release-group-id", releaseArtistId = "release-artist-id", releaseType = "release-type"
-    case version, label, catalog, discTotal = "disc-total", advisory, unknown
+    case version, label, catalog, discTotal = "disc-total", advisory, disc, unknown
     init(from decoder: any Decoder) throws {
         self = AlbumTag(rawValue: try decoder.singleValueContainer().decode(String.self)) ?? .unknown
     }
@@ -259,13 +259,14 @@ enum AlbumTag: String, Decodable, Sendable {
         case .catalog: "Catalogue number"
         case .discTotal: "Discs"
         case .advisory: "Explicit"
+        case .disc: "Disc"
         case .unknown: "Other"
         }
     }
 }
 
 enum SplitBlocked: String, Decodable, Sendable {
-    case otherAlbum = "other-album", copies, tooBig = "too-big", noAlbumArtist = "no-album-artist", unknown
+    case otherAlbum = "other-album", copies, tooBig = "too-big", noAlbumArtist = "no-album-artist", discs, unknown
     init(from decoder: any Decoder) throws {
         self = SplitBlocked(rawValue: try decoder.singleValueContainer().decode(String.self)) ?? .unknown
     }
@@ -276,6 +277,7 @@ enum SplitBlocked: String, Decodable, Sendable {
         case .copies: "Some tracks are here twice. Duplicates sorts it."
         case .tooBig: "Too many tracks to fix at once."
         case .noAlbumArtist: "No album artist. Tags and covers looks it up."
+        case .discs: "Two songs would share a disc and track. Set the discs first."
         case .unknown: "Can't be fixed here."
         }
     }

@@ -105,6 +105,218 @@ fn is_year_only(words: &[String]) -> bool {
     words.len() == 1 && words[0].len() == 4 && words[0].parse::<u16>().is_ok_and(|y| (1900..=2099).contains(&y))
 }
 
+/// Words that name a disc of an album: "CD2", "Disc 1", "Disk 3".
+const DISC_WORDS: &[&str] = &["cd", "disc", "disk"];
+
+/// Spelled-out disc numbers, only in brackets or after a dash: "(Disc Two)".
+const SPELLED: &[&str] = &["one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten"];
+
+/// Words a title may start with that don't make it a name of its own: "The Disc 2" is no
+/// disc 2 of "The".
+const LEADING: &[&str] = &["the", "a", "an"];
+
+/// A disc's number, 1 to 99, in digits, or spelled out where `spelled`.
+fn disc_count(word: &str, spelled: bool) -> Option<u32> {
+    if (1..=2).contains(&word.len()) && word.chars().all(|c| c.is_ascii_digit()) {
+        return word.parse().ok().filter(|n| *n > 0);
+    }
+    SPELLED.iter().position(|w| spelled && *w == word).and_then(|i| u32::try_from(i + 1).ok())
+}
+
+/// "cd2", "disc1", "disk3": a disc word and its number written together.
+fn glued_disc(word: &str) -> Option<u32> {
+    DISC_WORDS
+        .iter()
+        .find_map(|p| word.strip_prefix(p))
+        .filter(|n| n.chars().all(|c| c.is_ascii_digit()))
+        .and_then(|n| disc_count(n, false))
+}
+
+/// Formats and quality a rip notes, written bare at the end of a name: "Glass Hours FLAC".
+/// Only words no title ends with: not "Opus", "Web" or "8bit".
+const BARE_FORMATS: &[&str] = &["flac", "mp3", "alac", "aac", "aiff", "hires", "vinylrip"];
+
+/// What else a bracket or a dash tail may hold and still only note the rip: "[WEB]",
+/// "(Vinyl)", "[MP3 V0]", "- 24-96".
+const BRACKET_FORMATS: &[&str] = &[
+    "web", "vinyl", "rip", "cd", "320", "256", "lossless", "log", "cue", "v0", "v2", "kbps", "khz", "bit", "lp", "dr",
+    "opus", "ogg", "wav",
+];
+
+/// Bit depths and sample rates, as "24-96" pairs them.
+const DEPTHS: &[&str] = &["16", "24", "32"];
+const RATES: &[&str] = &["44", "48", "88", "96", "176", "192", "352", "384"];
+
+/// Where a note stands: bare at the end of a name, or held by a bracket or a dash.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Place {
+    Bare,
+    Held,
+}
+
+/// The letter and number runs of `text`: where each starts and ends.
+fn runs(text: &str) -> Vec<(usize, usize)> {
+    let mut out = Vec::new();
+    let mut start = None;
+    for (i, c) in text.char_indices() {
+        match (c.is_alphanumeric(), start) {
+            (true, None) => start = Some(i),
+            (false, Some(s)) => {
+                out.push((s, i));
+                start = None;
+            }
+            _ => {}
+        }
+    }
+    if let Some(s) = start {
+        out.push((s, text.len()));
+    }
+    out
+}
+
+/// A disc marker or rip note at the end of `text`: where it starts, and the disc it
+/// names. Bare, a word of the title's own must come before it ("The Disc 2" keeps its
+/// name), a number is a disc only right after "CD" or "Disc", and only words no title ends
+/// with count ("FLAC", "Hi-Res", "CD2", "Disc 1"). Held by a bracket or a dash, more do.
+fn note_at_end(text: &str, place: Place) -> Option<(usize, Option<u32>)> {
+    let held = place == Place::Held;
+    let runs = runs(text);
+    let n = runs.len();
+    let word = |back: usize| (back < n).then(|| text[runs[n - 1 - back].0..runs[n - 1 - back].1].to_lowercase());
+    // Between the run `back` from the end and the one before it.
+    let gap = |back: usize| (back + 1 < n).then(|| &text[runs[n - 2 - back].1..runs[n - 1 - back].0]);
+    let joined_by = |back: usize, allowed: &[char]| {
+        gap(back).is_some_and(|g| g.chars().all(|c| allowed.contains(&c) || c.is_whitespace()))
+    };
+    let found = |used: usize, disc: Option<u32>| {
+        let before = (0..n - used).map(|i| text[runs[i].0..runs[i].1].to_lowercase());
+        let named = before.filter(|w| !LEADING.contains(&w.as_str())).count() > 0;
+        (held || named).then(|| (runs[n - used].0, disc))
+    };
+
+    // A disc: "CD2", "Disc 1", "CD-2", "Disc 1 of 2", "CD 1/2".
+    let of = if word(0).as_deref().and_then(|w| disc_count(w, held)).is_some()
+        && (word(1).as_deref() == Some("of") || gap(0).is_some_and(|g| g.trim() == "/"))
+    {
+        if word(1).as_deref() == Some("of") { 2 } else { 1 }
+    } else {
+        0
+    };
+    if let Some(disc) = word(of).as_deref().and_then(glued_disc) {
+        return found(of + 1, Some(disc));
+    }
+    if let Some(disc) = word(of).as_deref().and_then(|w| disc_count(w, held))
+        && word(of + 1).is_some_and(|w| DISC_WORDS.contains(&w.as_str()))
+        && joined_by(of, &['-', '.', '#', ':', '_'])
+    {
+        return found(of + 2, Some(disc));
+    }
+
+    // A format or the rip's quality.
+    let last = word(0)?;
+    let before = word(1);
+    let pair = |a: &str, b: &str, joins: &[char]| before.as_deref() == Some(a) && last == b && joined_by(0, joins);
+    if pair("hi", "res", &['-']) || pair("vinyl", "rip", &['-', '_']) {
+        return found(2, None);
+    }
+    let depth = before.as_deref().is_some_and(|d| DEPTHS.contains(&d));
+    if held
+        && depth
+        && (RATES.contains(&last.as_str()) && joined_by(0, &['-', '/']) || last == "bit" && joined_by(0, &['-']))
+    {
+        return found(2, None);
+    }
+    if !held && matches!(last.as_str(), "v0" | "v2" | "320") && before.as_deref() == Some("mp3") {
+        return found(2, None);
+    }
+    let number_with = |unit: &str, sizes: &[&str]| {
+        last.strip_suffix(unit).is_some_and(|d| {
+            if sizes.is_empty() {
+                !d.is_empty() && d.len() <= 3 && d.chars().all(|c| c.is_ascii_digit())
+            } else {
+                sizes.contains(&d)
+            }
+        })
+    };
+    let note = BARE_FORMATS.contains(&last.as_str())
+        || (held
+            && (BRACKET_FORMATS.contains(&last.as_str())
+                || number_with("bit", DEPTHS)
+                || number_with("khz", &[])
+                || number_with("kbps", &[])));
+    if note {
+        return found(1, None);
+    }
+    None
+}
+
+/// Whether a bracket group or dash tail only names a disc or notes the rip: the disc it
+/// names, if any.
+struct Note {
+    disc: Option<u32>,
+}
+
+fn held_note(inner: &str) -> Option<Note> {
+    let mut rest = inner;
+    let mut disc = None;
+    loop {
+        if !rest.chars().any(char::is_alphanumeric) {
+            // Something was a note: "(&)" and "- &" are a title's own.
+            return (rest.len() < inner.len()).then_some(Note { disc });
+        }
+        let (cut, found) = note_at_end(rest, Place::Held)?;
+        disc = disc.or(found);
+        rest = &rest[..cut];
+    }
+}
+
+/// Separators left at the end once a note is cut off: "Glass Hours - CD1" is "Glass Hours".
+fn is_gap(c: char) -> bool {
+    c.is_whitespace() || matches!(c, '-' | '_' | ',' | '–' | '—' | ':' | '/' | '+')
+}
+
+/// An album name without the disc it says it is, or the format or quality its rip notes,
+/// at its end: "Glass Hours CD1", "Glass Hours - Disc 2", "Glass Hours [24-96]" and "Glass
+/// Hours FLAC" are all "Glass Hours", and the first two say disc 1 and disc 2. A bare
+/// number ("Glass Hours 2"), "Vol. 2", "Part II" and a title's own words ("Disco Inferno",
+/// "CD Baby Sessions", "Magnum Opus", "Charlotte's Web") stay. A name that's only a note
+/// keeps it. For comparing names: an album's tags keep theirs.
+#[must_use]
+pub fn album_disc(title: &str) -> (String, Option<u32>) {
+    let narrowed: String = title.chars().map(crate::text::narrow).collect();
+    let mut end = narrowed.len();
+    let mut disc = None;
+    loop {
+        let head = narrowed[..end].trim_end_matches(is_gap);
+        let opener = match head.chars().last() {
+            Some(')') => Some('('),
+            Some(']') => Some('['),
+            Some('}') => Some('{'),
+            _ => None,
+        };
+        let cut = if let Some(opener) = opener {
+            head.rfind(opener).and_then(|open| held_note(&head[open + 1..head.len() - 1]).map(|n| (open, n.disc)))
+        } else {
+            note_at_end(head, Place::Bare).or_else(|| {
+                // After a dash: "Glass Hours - WEB", "Glass Hours - 24-96".
+                let dash = head.rfind(" - ")?;
+                held_note(&head[dash + 3..]).map(|n| (dash, n.disc))
+            })
+        };
+        let Some((at, found)) = cut else { break };
+        if !head[..at].chars().any(char::is_alphanumeric) {
+            break;
+        }
+        disc = disc.or(found);
+        end = at;
+    }
+    let kept = narrowed[..end].trim_end_matches(is_gap).trim_start();
+    if end == narrowed.len() || kept.is_empty() {
+        return (narrowed, None);
+    }
+    (kept.to_owned(), disc)
+}
+
 /// The artist as compared: folded, without featured artists or a leading "The",
 /// with no spaces. "The Flaming Lips feat. Yoko Ono" is "flaminglips".
 #[must_use]
@@ -133,8 +345,9 @@ pub fn artist_key(name: &str) -> String {
 /// "Untrue (Live)" stays "untruelive".
 #[must_use]
 pub fn title_key(title: &str) -> String {
-    // Full-width brackets and dashes ("（Deluxe）") are brackets and dashes.
-    let title: String = title.chars().map(crate::text::narrow).collect();
+    // Full-width brackets and dashes ("（Deluxe）") are brackets and dashes, and a disc
+    // or the rip's format at the end isn't another album: "Glass Hours CD2", "… [24-96]".
+    let (title, _) = album_disc(title);
     let title = title.as_str();
     // Bracket groups: dropped when they only label an edition, else kept as words.
     let mut kept = String::with_capacity(title.len());
@@ -175,7 +388,9 @@ pub fn title_key(title: &str) -> String {
             break;
         }
     }
-    let mut words: Vec<String> = fold(&parts.join(" ")).split_whitespace().map(str::to_owned).collect();
+    // A note the edition label hid: "Glass Hours FLAC (Deluxe Edition)".
+    let (joined, _) = album_disc(&parts.join(" - "));
+    let mut words: Vec<String> = fold(&joined).split_whitespace().map(str::to_owned).collect();
     // A trailing "EP" or "Single" with no dash: "2000 Followers EP".
     while words.len() > 1 && matches!(words[words.len() - 1].as_str(), "ep" | "single" | "lp") {
         words.pop();
@@ -371,6 +586,175 @@ mod tests {
         assert_eq!(artist_key("V A"), "variousartists");
         assert_eq!(artist_key("Various Artists Choir"), "variousartistschoir");
         assert_eq!(artist_key("VA Lane"), "valane");
+    }
+
+    /// From a review: a multi-disc or hi-res rip was taken for another album, so its
+    /// discs and the half already in the library stayed apart. Fails on main.
+    #[test]
+    fn disc_markers_and_rip_notes_are_the_same_album() {
+        for title in ["Glass Hours CD1", "Glass Hours CD 2", "Glass Hours Disc2", "Glass Hours [24-96]"] {
+            assert!(same(("Velvet Harbor", title), ("Velvet Harbor", "Glass Hours")), "{title}");
+        }
+    }
+
+    /// Every way a rip names its disc, every way it notes its format, alone and together.
+    #[test]
+    fn every_disc_marker_and_rip_note_is_the_same_album() {
+        let discs: &[(&str, u32)] = &[
+            ("CD1", 1),
+            ("CD 2", 2),
+            ("CD-2", 2),
+            ("cd2", 2),
+            ("Disc 1", 1),
+            ("Disc2", 2),
+            ("DISC 2", 2),
+            ("Disk 3", 3),
+            ("Disc 12", 12),
+            ("(Disc 1)", 1),
+            ("[CD2]", 2),
+            ("{CD 2}", 2),
+            ("(Disk 2)", 2),
+            ("- CD1", 1),
+            ("- Disc 2", 2),
+            ("– CD2", 2),
+            ("_CD2", 2),
+            ("(CD 1 of 2)", 1),
+            ("Disc 2 of 2", 2),
+            ("CD 1/2", 1),
+            ("[Disc 2/3]", 2),
+            ("(Disc One)", 1),
+            ("- Disc One", 1),
+            ("(Disc Two)", 2),
+            ("CD#2", 2),
+            ("Disc.2", 2),
+        ];
+        let notes = [
+            "[24-96]",
+            "[24bit]",
+            "- 24-192",
+            "[24/96]",
+            "FLAC",
+            "[FLAC]",
+            "(Hi-Res)",
+            "Hi-Res",
+            "[320]",
+            "[MP3 V0]",
+            "MP3 V0",
+            "MP3 320",
+            "- WEB",
+            "[WEB]",
+            "Vinyl rip",
+            "(Vinyl Rip)",
+            "[16-44]",
+            "(24 bit)",
+            "[24bit]",
+            "[96kHz]",
+            "[FLAC 24-96]",
+            "[WEB FLAC]",
+            "[320kbps]",
+            "[Lossless]",
+            "(CD FLAC)",
+            "[24-192 FLAC]",
+        ];
+        let artists = ["Velvet Harbor", "The Paper Kites", "Mira Sol"];
+        let titles = ["Glass Hours", "Salt Road", "Quiet Engines Vol. 2", "Glass Hours 2", "Part II", "Ember & Ash"];
+        let mut count = 0;
+        let mut wrong = Vec::new();
+        for artist in artists {
+            for title in titles {
+                let mut check = |name: String, disc: Option<u32>| {
+                    count += 1;
+                    if !same((artist, &name), (artist, title))
+                        || album_key(artist, &name) != album_key(artist, title)
+                        || album_disc(&name).1 != disc
+                    {
+                        wrong.push(format!("{name:?} vs {title:?}: disc {:?}", album_disc(&name).1));
+                    }
+                };
+                for (disc, n) in discs {
+                    check(format!("{title} {disc}"), Some(*n));
+                    for note in notes.iter().step_by(5) {
+                        check(format!("{title} {disc} {note}"), Some(*n));
+                        check(format!("{title} {note} {disc}"), Some(*n));
+                    }
+                }
+                for note in notes {
+                    check(format!("{title} {note}"), None);
+                    check(format!("{title} - {note}"), None);
+                }
+            }
+        }
+        assert!(count > 1500, "{count}");
+        assert!(wrong.is_empty(), "{} of {count} wrong:\n{}", wrong.len(), wrong.join("\n"));
+    }
+
+    /// Numbers, volumes, parts and a title's own disc words name other albums.
+    #[test]
+    fn real_titles_stay_apart_from_disc_markers() {
+        let apart = [
+            ("Glass Hours Vol. 1", "Glass Hours Vol. 2"),
+            ("Glass Hours Volume 1", "Glass Hours Volume 2"),
+            ("Glass Hours Part I", "Glass Hours Part II"),
+            ("Glass Hours, Pt. 1", "Glass Hours, Pt. 2"),
+            ("Glass Hours 1", "Glass Hours 2"),
+            ("Glass Hours", "Glass Hours 2"),
+            ("Glass Hours", "Glass Hours II"),
+            ("Glass Hours", "Glass Hours (2)"),
+            ("Glass Hours", "Glass Hours 24"),
+            ("Glass Hours", "Glass Hours 320"),
+            ("Glass Hours", "Glass Hours 1/2"),
+            ("Glass Hours 2 CD1", "Glass Hours CD1"),
+            ("Glass Hours Vol. 2 CD1", "Glass Hours Vol. 1 CD1"),
+            ("Disco Inferno", "Inferno"),
+            ("Disco Inferno", "Disco"),
+            ("Glass Hours Disco", "Glass Hours"),
+            ("Glass Hours Disco 2", "Glass Hours"),
+            ("CD Baby Sessions", "Baby Sessions"),
+            ("CD Baby Sessions", "Sessions"),
+            ("Glass Hours CD", "Glass Hours"),
+            ("Glass Hours Disc", "Glass Hours"),
+            ("Spider Web", "Spider"),
+            ("Glass Hours Vinyl", "Glass Hours"),
+            ("Glass Hours (Live) CD1", "Glass Hours"),
+            ("Glass Hours Remixes [FLAC]", "Glass Hours"),
+            ("Glass Hours CD123", "Glass Hours"),
+        ];
+        for (a, b) in apart {
+            assert!(!same(("Velvet Harbor", a), ("Velvet Harbor", b)), "{a:?} and {b:?}");
+            assert!(!same(("Velvet Harbor", b), ("Velvet Harbor", a)), "{b:?} and {a:?}");
+        }
+        // Titles that only end like a note keep their names.
+        for title in ["Magnum Opus", "The Disc Two", "CHARLOTTE'S WEB", "Live at Studio 24-96", "Chiptunes 8bit"] {
+            assert_eq!(album_disc(title), (title.to_owned(), None), "{title}");
+        }
+        for (title, cut) in [
+            ("Magnum Opus", "Magnum"),
+            ("The Disc Two", "The"),
+            ("The Disc 2", "The"),
+            ("CHARLOTTE'S WEB", "CHARLOTTE'S"),
+            ("Live at Studio 24-96", "Live at Studio"),
+            ("Chiptunes 8bit", "Chiptunes"),
+            ("Glass Hours Disc Two", "Glass Hours"),
+            ("Glass Hours Wav", "Glass Hours"),
+            ("Glass Hours Ogg", "Glass Hours"),
+            ("Glass Hours 24bit", "Glass Hours"),
+        ] {
+            assert!(!same(("Velvet Harbor", title), ("Velvet Harbor", cut)), "{title:?} and {cut:?}");
+        }
+        // Punctuation alone isn't a note.
+        for title in ["Aaa - &", "Aaa (&)", "Aaa [+]"] {
+            assert_eq!(album_disc(title), (title.to_owned(), None), "{title}");
+        }
+        // A name that's only a disc or a note keeps it.
+        for only in ["CD1", "Disc 2", "FLAC", "[24-96]", "320", "WEB"] {
+            assert_eq!(album_disc(only).1, None, "{only}");
+            assert!(!title_key(only).is_empty(), "{only}");
+        }
+        assert!(!same(("Velvet Harbor", "Disc 1"), ("Velvet Harbor", "Disc 2")));
+        assert_eq!(album_disc("CD Baby Sessions"), ("CD Baby Sessions".to_owned(), None));
+        assert_eq!(album_disc("Glass Hours Vol. 2"), ("Glass Hours Vol. 2".to_owned(), None));
+        assert_eq!(album_disc("Glass Hours Vol. 2 - CD1"), ("Glass Hours Vol. 2".to_owned(), Some(1)));
+        assert_eq!(album_disc("Glass Hours (Disc 2) [FLAC]"), ("Glass Hours".to_owned(), Some(2)));
     }
 
     #[test]
