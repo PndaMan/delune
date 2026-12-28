@@ -652,7 +652,7 @@ private struct ReviewDetail: View {
                 Button { importRelease(after: true) } label: {
                     HStack(spacing: Spacing.xs) {
                         Image(systemName: "rectangle.stack.badge.plus")
-                        Text("Put after \(putAfter.folder.split(separator: "/").last.map(String.init) ?? putAfter.folder) as \(putAfter.first)–\(putAfter.last)")
+                        Text("Put after as \(putAfter.first)–\(putAfter.last)")
                             .lineLimit(1)
                     }
                     .font(.plex(.headline))

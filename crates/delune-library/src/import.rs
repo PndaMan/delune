@@ -240,33 +240,115 @@ pub fn plan(
 /// A new album planned into a folder that already holds another album (none of its file
 /// names) gets a folder of its own beside it ("1998 - Glass Orchard (2)"), so importing it
 /// as its own album isn't refused for that.
-pub fn apart(plan: &mut Plan, root: &Path) {
-    if plan.retag {
+///
+/// Its songs already in the library are found first, wherever the album is: that folder,
+/// its "(2)", "(3)"… beside it, or any folder beside them tagged the same album. A copy
+/// as good or better there is skipped; a better one replaces it in its place. Then there's
+/// no new folder: those songs were the album's already.
+pub fn apart(plan: &mut Plan, tracks: &[StagedTrack], root: &Path) {
+    if plan.retag || plan.tracks.len() != tracks.len() {
         return;
     }
     let folders: std::collections::BTreeSet<String> =
         plan.tracks.iter().filter_map(|t| t.destination.rsplit_once('/').map(|(dir, _)| dir.to_owned())).collect();
     for folder in folders {
+        let inside = format!("{folder}/");
+        let held = held_already(plan, tracks, root, &folder);
+        // The songs the album doesn't have yet.
+        let new = |t: &PlannedFile| !t.skip && t.replaces.is_none() && t.destination.starts_with(&inside);
         // Files of the same name there are conflicts, for Review to say, not another album.
-        let clash = plan
-            .tracks
-            .iter()
-            .any(|t| t.destination.strip_prefix(&format!("{folder}/")).is_some() && root.join(&t.destination).exists());
-        if clash || crate::album_tags::audio_in(&root.join(&folder)).is_empty() {
+        let clash = plan.tracks.iter().any(|t| new(t) && root.join(&t.destination).exists());
+        if clash || !plan.tracks.iter().any(new) || crate::album_tags::audio_in(&root.join(&folder)).is_empty() {
             continue;
         }
         let Some(free) = (2..100).map(|n| format!("{folder} ({n})")).find(|f| !root.join(f).exists()) else { continue };
-        let inside = format!("{folder}/");
-        let moved = |destination: &mut String| {
-            if let Some(name) = destination.strip_prefix(&inside) {
-                *destination = format!("{free}/{name}");
-            }
-        };
-        plan.tracks.iter_mut().for_each(|t| moved(&mut t.destination));
-        if let Some((_, cover)) = &mut plan.cover {
-            moved(cover);
+        for t in plan.tracks.iter_mut().filter(|t| new(t)) {
+            t.destination = format!("{free}/{}", &t.destination[inside.len()..]);
+        }
+        if let Some((_, cover)) = plan.cover.as_mut().filter(|_| !held)
+            && let Some(name) = cover.strip_prefix(&inside)
+        {
+            *cover = format!("{free}/{name}");
         }
     }
+    // Only better copies, each in its old one's place: they take that album's tags.
+    if plan.tracks.iter().any(|t| t.replaces.is_some()) && plan.tracks.iter().all(|t| t.skip || t.replaces.is_some()) {
+        plan.retag = true;
+    }
+}
+
+/// The folders `folder`'s album is in: itself, its "(n)" folders, and any folder beside
+/// them whose tracks are tagged `album` by `album_artist`.
+fn album_folders(root: &Path, folder: &str, album: &str, album_artist: &str) -> Vec<String> {
+    let (parent, name) = folder.rsplit_once('/').unwrap_or(("", folder));
+    let numbered = |n: &str| {
+        n.strip_prefix(name)
+            .and_then(|rest| rest.strip_prefix(" ("))
+            .and_then(|rest| rest.strip_suffix(')'))
+            .is_some_and(|n| !n.is_empty() && n.chars().all(|c| c.is_ascii_digit()))
+    };
+    let same_album = |dir: &Path| {
+        crate::album_tags::audio_in(dir).first().and_then(|f| crate::album_tags::read(f).ok()).is_some_and(|read| {
+            let tag = |field| read.values.get(&field).and_then(|v| v.first()).cloned().unwrap_or_default();
+            merge::title_key(&tag(crate::album_tags::Field::Album)) == merge::title_key(album)
+                && merge::artist_key(&tag(crate::album_tags::Field::AlbumArtist)) == merge::artist_key(album_artist)
+        })
+    };
+    let Ok(entries) = std::fs::read_dir(root.join(parent)) else { return Vec::new() };
+    let mut found: Vec<String> = entries
+        .flatten()
+        .filter(|e| e.path().is_dir())
+        .filter_map(|e| {
+            let n = e.file_name().to_string_lossy().into_owned();
+            (n == name || numbered(&n) || same_album(&e.path()))
+                .then(|| if parent.is_empty() { n } else { format!("{parent}/{n}") })
+        })
+        .collect();
+    found.sort();
+    found
+}
+
+/// Marks the tracks planned into `folder` that the album has already: skipped, or
+/// replacing a worse copy where it is. Whether any were.
+fn held_already(plan: &mut Plan, tracks: &[StagedTrack], root: &Path, folder: &str) -> bool {
+    let inside = format!("{folder}/");
+    let Some(first) = plan.tracks.iter().find(|t| t.destination.starts_with(&inside)) else { return false };
+    let (album, album_artist) = (first.fields.album.clone(), first.fields.album_artist.clone());
+    let mut held: HashMap<String, (String, Option<delune_core::Quality>)> = HashMap::new();
+    for dir in album_folders(root, folder, &album, &album_artist) {
+        for file in crate::album_tags::audio_in(&root.join(&dir)) {
+            let name = file.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+            let title =
+                crate::album_tags::read(&file).ok().and_then(|r| r.title).unwrap_or_else(|| merge::file_title(&name));
+            let quality = crate::inspect::inspect(&file).ok().map(|i| i.quality);
+            held.entry(merge::title_key(&title)).or_insert((format!("{dir}/{name}"), quality));
+        }
+    }
+    let mut any = false;
+    for (planned, staged) in plan.tracks.iter_mut().zip(tracks) {
+        if !planned.destination.starts_with(&inside) || planned.skip || planned.replaces.is_some() {
+            continue;
+        }
+        let Some((file, quality)) = held.get(&merge::title_key(&planned.fields.title)) else { continue };
+        any = true;
+        if quality.is_none_or(|q| staged.info.quality.rank() > q.rank()) {
+            let (dir, _) = file.rsplit_once('/').unwrap_or(("", file));
+            let name = planned.destination.rsplit('/').next().unwrap_or_default().to_owned();
+            planned.destination = format!("{dir}/{name}");
+            planned.replaces = Some(Replaced { file: file.clone(), quality: *quality });
+        } else {
+            planned.skip = true;
+        }
+    }
+    if any {
+        let skipped = plan.tracks.iter().filter(|t| t.skip).count();
+        if skipped > 0 {
+            plan.warnings.push(format!(
+                "{skipped} track(s) are already in your library in the same or better quality and won't be imported."
+            ));
+        }
+    }
+    any
 }
 
 /// Why a plan that would crowd its album isn't imported.
@@ -309,12 +391,11 @@ fn numbers_of(
     // The new songs that keep their own numbers.
     let keeping: Vec<usize> =
         (0..tracks.len()).filter(|&i| matches[i].is_none() && listed[i].is_none() && own[i].is_some()).collect();
-    let crowds = |offset: u32| {
-        keeping.iter().any(|&i| {
-            let n = own[i].unwrap_or(0) + offset;
+    let crowds = keeping.iter().any(|&i| {
+        own[i].is_some_and(|n| {
             held.get(&(discs[i], n)).is_some_and(|other| *other != merge::title_key(&title(&tracks[i])))
         })
-    };
+    });
     let runs = |mut numbers: Vec<u32>| {
         numbers.sort_unstable();
         numbers.iter().copied().eq(1..=u32::try_from(numbers.len()).unwrap_or(0))
@@ -328,29 +409,40 @@ fn numbers_of(
         && runs(existing.tracks.iter().filter_map(|t| t.track).collect())
         && discs.iter().all(|d| *d == 1)
         && runs(keeping.iter().filter_map(|&i| own[i]).collect())
-        && tracks.iter().all(|t| t.info.tags.track_total.is_none_or(|total| Some(total) == u32::try_from(m).ok()));
-    // Put after the album by someone's say: on from its last track.
-    let put_after = || {
-        let last = held.keys().filter(|(disc, _)| *disc == 1).map(|(_, n)| *n).max()?;
-        let lowest = keeping.iter().filter_map(|&i| own[i]).min()?;
-        let offset = (last + 1).checked_sub(lowest)?;
-        (discs.iter().all(|d| *d == 1) && !crowds(offset)).then_some(offset)
+        // Every one "of" its own count, or none of them any.
+        && (tracks.iter().all(|t| t.info.tags.track_total.is_some_and(|total| Some(total) == u32::try_from(m).ok()))
+            || tracks.iter().all(|t| t.info.tags.track_total.is_none()));
+    // On from the album's last track, one after another in their own order: the album's
+    // tracks 1 to n "of n + m" carry on so, or someone said these go after it.
+    let last = held.keys().filter(|(disc, _)| *disc == 1).map(|(_, n)| *n).max();
+    let on = |last: u32| -> HashMap<usize, u32> {
+        let mut order = keeping.clone();
+        order.sort_by_key(|&i| (own[i], i));
+        order.into_iter().zip(last + 1..).collect()
     };
-    let (offset, crowded) = match (crowds(0), carries_on, after.then(put_after).flatten()) {
-        (false, _, _) => (0, false),
-        (true, true, _) => (u32::try_from(n).unwrap_or(0), false),
-        (true, false, Some(offset)) => (offset, false),
-        (true, false, None) => (0, true),
+    let (renumbered, crowded) = match (crowds, carries_on, after && discs.iter().all(|d| *d == 1)) {
+        (false, _, _) => (HashMap::new(), false),
+        (true, true, _) => (on(u32::try_from(n).unwrap_or(0)), false),
+        (true, false, true) if last.is_some() => (on(last.unwrap_or(0)), false),
+        (true, false, _) => (HashMap::new(), true),
     };
-    let mut next =
-        held.keys().map(|(_, n)| *n).chain(keeping.iter().map(|&i| own[i].unwrap_or(0) + offset)).max().unwrap_or(0);
+    let mut next = held
+        .keys()
+        .map(|(_, n)| *n)
+        .chain(renumbered.values().copied())
+        .chain(keeping.iter().filter(|i| !renumbered.contains_key(i)).filter_map(|&i| own[i]))
+        .max()
+        .unwrap_or(0);
     let numbers: Vec<u32> = (0..tracks.len())
         .map(|i| {
             if let Some(n) = listed[i] {
                 return n;
             }
+            if let Some(n) = renumbered.get(&i) {
+                return *n;
+            }
             if let Some(n) = own[i] {
-                return n + if matches[i].is_none() { offset } else { 0 };
+                return n;
             }
             if let Some(n) = matches[i].and_then(|m| existing.tracks[m].track) {
                 return n;
@@ -360,7 +452,8 @@ fn numbers_of(
         })
         .collect();
     // Numbered on: every track it numbers "of" the album's new count.
-    let total = (offset > 0).then(|| held.keys().map(|(_, n)| *n).chain(numbers.iter().copied()).max()).flatten();
+    let total =
+        (!renumbered.is_empty()).then(|| held.keys().map(|(_, n)| *n).chain(numbers.iter().copied()).max()).flatten();
     (numbers, crowded, total)
 }
 
@@ -686,7 +779,12 @@ fn settle_album(plan: &Plan, root: &Path, imported: &[PathBuf]) -> Result<(), St
     let batch = crate::trash::batch_name();
     let album = fields.map_or_else(|| folder_name.clone(), |f| f.album.clone());
     crate::trash::describe(root, &batch, &format!("Album tags for {album} on import"));
-    album_tags::harmonise(root, &files, &target, &batch).map_err(|e| e.to_string())?;
+    // Numbered on: the album's own tracks say its new count too.
+    let places: Vec<album_tags::Place> = plan
+        .track_total
+        .map(|total| vec![album_tags::Place { disc: None, track: None, track_total: Some(total) }; files.len()])
+        .unwrap_or_default();
+    album_tags::harmonise_places(root, &files, &target, &places, &batch).map_err(|e| e.to_string())?;
     for dir in &folders {
         if let Err(reason) = album_tags::check_one_album(root, dir) {
             album_tags::undo(root, &batch);

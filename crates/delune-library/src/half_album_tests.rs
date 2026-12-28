@@ -2669,3 +2669,240 @@ fn a_blocked_fix_forced_changes_nothing() {
     }
     report(&failures, 2);
 }
+
+/// Write `songs` of `copy` into `dir`, each track's comments as `edit` leaves them for
+/// the `nth` track.
+fn stage_edited(
+    copy: &Copy,
+    dir: &Path,
+    songs: &[usize],
+    edit: impl Fn(usize, &mut Vec<(String, String)>),
+) -> Vec<StagedTrack> {
+    songs
+        .iter()
+        .enumerate()
+        .map(|(nth, &song)| {
+            let path = dir.join(copy.file_name(song, nth));
+            let mut comments = copy.comments(song, nth);
+            edit(nth, &mut comments);
+            let pairs: Vec<(&str, &str)> = comments.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
+            crate::testing::flac_at(&path, &pairs, copy.bits, copy.rate);
+            StagedTrack { path: path.clone(), info: crate::inspect::inspect(&path).unwrap() }
+        })
+        .collect()
+}
+
+/// Sets `key` to `value`, or takes it away.
+fn set(comments: &mut Vec<(String, String)>, key: &str, value: Option<u32>) {
+    comments.retain(|(k, _)| k != key);
+    if let Some(v) = value {
+        comments.push((key.to_owned(), v.to_string()));
+    }
+}
+
+/// Each track's total, by its place in its half.
+type Totals = fn(usize) -> Option<u32>;
+
+/// Two halves numbered 1 to 6. They're numbered on, 7 to 12, by Fix all or by an import,
+/// only when every track's total says one order: the half "of 12", the rest "of 6" or
+/// none. No order is picked for them. Totals some tracks say and others don't, or that don't add up, leave it blocked
+/// (Fix all changes nothing, an import is refused) and Split albums offers both orders.
+#[test]
+fn halves_are_numbered_on_only_when_every_total_agrees() {
+    let cases: [(&str, Totals, Totals, bool); 7] = [
+        ("12 and 6", |_| Some(12), |_| Some(6), true),
+        ("12 and none", |_| Some(12), |_| None, true),
+        ("12 and some 6", |_| Some(12), |n| (n < 3).then_some(6), false),
+        ("some 12 and 6", |n| (n < 3).then_some(12), |_| Some(6), false),
+        ("12 and 5", |_| Some(12), |_| Some(5), false),
+        ("10 and 6", |_| Some(10), |_| Some(6), false),
+        ("12 and 12", |_| Some(12), |_| Some(12), false),
+    ];
+    let half = Copy { numbers: Numbers::FromOne, ..Copy::first() };
+    let rest = Copy { album: format!("{ALBUM} [FLAC]"), ..half.clone() };
+    let (first, later) = ((0..6).collect::<Vec<_>>(), (6..12).collect::<Vec<_>>());
+    let numbered_on = |root: &Path| -> Result<(), String> {
+        one_album(root, &first, &later)?;
+        crowded_albums(root)?;
+        for file in library(root) {
+            let read = album_tags::read(&file).unwrap();
+            let song = SONGS.iter().position(|s| merge::title_key(s) == song_key(&file)).unwrap();
+            if (read.track, read.track_total) != (Some(u32::try_from(song + 1).unwrap()), Some(12)) {
+                return Err(format!("{} is {:?} of {:?}", song_key(&file), read.track, read.track_total));
+            }
+        }
+        Ok(())
+    };
+    let mut failures = Vec::new();
+    for (case, half_total, rest_total, clear) in cases {
+        // Both halves in the library: Fix all.
+        let root = tempfile::tempdir().unwrap();
+        let root = root.path();
+        stage_edited(&half, &root.join(format!("{ARTIST}/{ALBUM}")), &first, |n, c| {
+            set(c, "TRACKTOTAL", half_total(n));
+        });
+        stage_edited(&rest, &root.join(format!("{ARTIST}/{ALBUM} [FLAC]")), &later, |n, c| {
+            set(c, "TRACKTOTAL", rest_total(n));
+        });
+        let before = snapshot(root);
+        // Fix all, then Fix where Split albums asks which name to keep.
+        KEEP.with(|k| *k.borrow_mut() = Some(ALBUM.into()));
+        if let Err(e) = fix_all(root).and_then(|()| press(root).map(|_| ())) {
+            failures.push(format!("Fix all, {case}: {e}"));
+        } else if clear {
+            if let Err(e) = numbered_on(root) {
+                failures.push(format!("Fix all, {case}: {e}"));
+            }
+        } else if snapshot(root) != before {
+            failures.push(format!("Fix all, {case}: changed it: {:?}", snapshot(root)));
+        } else if !splits::scan(root)
+            .findings
+            .iter()
+            .any(|f| f.blocked == Some(splits::Blocked::Crowded) && f.orders.len() == 2)
+        {
+            failures.push(format!("Fix all, {case}: no orders offered: {:?}", splits::scan(root).findings));
+        }
+        // The rest downloaded for the album: an import.
+        let root = tempfile::tempdir().unwrap();
+        let staging = tempfile::tempdir().unwrap();
+        let root = root.path();
+        let tracks = stage_edited(&half, &staging.path().join("first"), &first, |n, c| {
+            set(c, "TRACKTOTAL", half_total(n));
+        });
+        import(root, &tracks, &ReleaseContext { source: "Soulseek".into(), ..ReleaseContext::default() }).unwrap();
+        let staged = stage_edited(&rest, &staging.path().join("rest"), &later, |n, c| {
+            set(c, "TRACKTOTAL", rest_total(n));
+        });
+        let path = PATHS.iter().find(|p| p.name == "missing songs, no tracklist").unwrap();
+        let (context, _) = context_for(root, path, &staged, &half, None);
+        match (import(root, &staged, &context), clear) {
+            (Ok(_), true) => {
+                if let Err(e) = numbered_on(root) {
+                    failures.push(format!("import, {case}: {e}"));
+                }
+            }
+            (Err(e), false) if e == import::CROWDED => {}
+            (got, _) => failures.push(format!("import, {case}: {got:?}")),
+        }
+    }
+    report(&failures, cases.len() * 2);
+}
+
+/// The rest numbered with a gap (1, 2, 3, 5, 6, 7), put after the half by a press in
+/// Split albums or Review: numbered on with no gap, 7 to 12 in its own order, and every
+/// track of the album "of 12".
+#[test]
+fn put_after_numbers_on_with_no_gap() {
+    let half = Copy { numbers: Numbers::FromOne, total: None, ..Copy::first() };
+    let rest = Copy { album: format!("{ALBUM} [FLAC]"), ..half.clone() };
+    let (first, later) = ((0..6).collect::<Vec<_>>(), (6..12).collect::<Vec<_>>());
+    let gap = |n: usize, c: &mut Vec<(String, String)>| {
+        set(c, "TRACKNUMBER", u32::try_from(if n < 3 { n + 1 } else { n + 2 }).ok());
+    };
+    let numbered_on = |root: &Path| -> Result<(), String> {
+        one_album(root, &first, &later)?;
+        crowded_albums(root)?;
+        for file in library(root) {
+            let read = album_tags::read(&file).unwrap();
+            let song = SONGS.iter().position(|s| merge::title_key(s) == song_key(&file)).unwrap();
+            if (read.track, read.track_total) != (Some(u32::try_from(song + 1).unwrap()), Some(12)) {
+                return Err(format!("{} is {:?} of {:?}", song_key(&file), read.track, read.track_total));
+            }
+        }
+        Ok(())
+    };
+    let mut failures = Vec::new();
+    // Split albums.
+    let root = tempfile::tempdir().unwrap();
+    let root = root.path();
+    half.stage(&root.join(format!("{ARTIST}/{ALBUM}")), &first);
+    stage_edited(&rest, &root.join(format!("{ARTIST}/{ALBUM} [FLAC]")), &later, gap);
+    let findings = splits::scan(root).findings;
+    match findings.as_slice() {
+        [finding] if finding.blocked == Some(splits::Blocked::Crowded) => {
+            let picked = splits::Finding { after: Some(rest.album.clone()), ..finding.clone() };
+            match splits::apply(root, &picked) {
+                Ok(_) => {
+                    if let Err(e) = numbered_on(root) {
+                        failures.push(format!("Split albums: {e}"));
+                    }
+                }
+                Err(e) => failures.push(format!("Split albums: {e}")),
+            }
+        }
+        _ => failures.push(format!("Split albums: {findings:?}")),
+    }
+    // Review.
+    let root = tempfile::tempdir().unwrap();
+    let staging = tempfile::tempdir().unwrap();
+    let root = root.path();
+    first_half(root, staging.path(), &half, &first);
+    let staged = stage_edited(&rest, &staging.path().join("rest"), &later, gap);
+    let path = PATHS.iter().find(|p| p.name == "missing songs, no tracklist").unwrap();
+    let (mut context, _) = context_for(root, path, &staged, &half, None);
+    context.after = true;
+    match import(root, &staged, &context) {
+        Ok(_) => {
+            if let Err(e) = numbered_on(root) {
+                failures.push(format!("Review: {e}"));
+            }
+        }
+        Err(e) => failures.push(format!("Review: {e}")),
+    }
+    report(&failures, 2);
+}
+
+/// The rest, kept apart from the half in "Glass Orchard (2)", downloaded again: the same
+/// copy is skipped and a better one replaces the old one in place. Never a "(3)".
+#[test]
+fn a_repeat_download_finds_the_album_kept_apart() {
+    let half = Copy { numbers: Numbers::FromOne, total: None, ..Copy::first() };
+    let rest = Copy { album: format!("{ALBUM} [FLAC]"), ..half.clone() };
+    let better = Copy { bits: 24, rate: 96_000, ..rest.clone() };
+    let (first, later) = ((0..6).collect::<Vec<_>>(), (6..12).collect::<Vec<_>>());
+    let root = tempfile::tempdir().unwrap();
+    let staging = tempfile::tempdir().unwrap();
+    let root = root.path();
+    first_half(root, staging.path(), &half, &first);
+    let context = ReleaseContext { source: "Soulseek".into(), ..ReleaseContext::default() };
+    let folders = |root: &Path| -> BTreeSet<String> {
+        library(root).iter().map(|f| f.parent().unwrap().strip_prefix(root).unwrap().display().to_string()).collect()
+    };
+    let mut failures = Vec::new();
+    for (round, copy) in [("first", &rest), ("again", &rest), ("better", &better)] {
+        let staged = copy.stage(&staging.path().join(round), &later);
+        let mut plan = import::plan(&staged, &[], &context, &template(), &NamingOptions::default());
+        import::apart(&mut plan, &staged, root);
+        let planned: BTreeSet<&str> =
+            plan.tracks.iter().filter_map(|t| t.destination.rsplit_once('/').map(|(d, _)| d)).collect();
+        if planned.iter().any(|d| d.ends_with("(3)")) {
+            failures.push(format!("{round}: planned {planned:?}"));
+        }
+        let want = match round {
+            "first" => plan.tracks.iter().all(|t| !t.skip && t.replaces.is_none()),
+            "again" => plan.tracks.iter().all(|t| t.skip),
+            _ => plan.tracks.iter().all(|t| t.replaces.is_some()),
+        };
+        if !want {
+            failures.push(format!("{round}: {:?}", plan.tracks));
+        }
+        if round != "again"
+            && let Err(e) = import::execute(&plan, root)
+        {
+            failures.push(format!("{round}: {e}"));
+        }
+        let have = folders(root);
+        if have.len() != 2 || library(root).len() != 12 {
+            failures.push(format!("{round}: {have:?}, {} files", library(root).len()));
+        }
+    }
+    let kept = library(root)
+        .into_iter()
+        .filter(|f| f.parent().unwrap().to_string_lossy().ends_with("(2)"))
+        .filter(|f| crate::inspect::inspect(f).unwrap().quality.bit_depth == Some(24))
+        .count();
+    if kept != 6 {
+        failures.push(format!("{kept} better copies in (2)"));
+    }
+    report(&failures, 3);
+}

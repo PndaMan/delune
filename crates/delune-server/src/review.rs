@@ -90,7 +90,7 @@ pub fn check(staging: &Path, context: &ReleaseContext, settings: &LibrarySetting
 
     let mut plan = import::plan(&staged, &images, context, &settings.template, &settings.options);
     if let Some(root) = &settings.library_dir {
-        import::apart(&mut plan, root);
+        import::apart(&mut plan, &staged, root);
     }
     let conflicts = match &settings.library_dir {
         Some(root) => import::conflicts(&plan, root)

@@ -572,38 +572,41 @@ fn numbered_on(
     };
     let (numbers_a, numbers_b) = (numbers(&a)?, numbers(&b)?);
     let runs = |n: &[u32]| n.iter().zip(1..).all(|(n, want)| *n == want);
-    let (first_part, first_numbers, rest, rest_numbers) = match after {
-        Some(name) if name == name_b => (&a, &numbers_a, &b, &numbers_b),
-        Some(name) if name == name_a => (&b, &numbers_b, &a, &numbers_a),
+    let (first_part, first_numbers, rest) = match after {
+        Some(name) if name == name_b => (&a, &numbers_a, &b),
+        Some(name) if name == name_a => (&b, &numbers_b, &a),
         Some(_) => return None,
         None => {
             let whole = u32::try_from(a.len() + b.len()).ok()?;
-            let totals =
-                |part: &[usize]| -> BTreeSet<u32> { part.iter().filter_map(|&i| tracks[i].1.track_total).collect() };
+            // Certain only when every track of both says the one order: each of the first
+            // "of" both together, each of the other "of" its own count, or none of it any.
+            let all = |part: &[usize], total: Option<u32>| part.iter().all(|&i| tracks[i].1.track_total == total);
             let first = |x: &[usize], y: &[usize]| {
                 let own = u32::try_from(y.len()).ok();
-                totals(x) == BTreeSet::from([whole]) && totals(y).iter().all(|t| Some(*t) == own)
+                all(x, Some(whole)) && (all(y, own) || all(y, None))
             };
             if !runs(&numbers_a) || !runs(&numbers_b) {
                 return None;
             }
             match (first(&a, &b), first(&b, &a)) {
-                (true, false) => (&a, &numbers_a, &b, &numbers_b),
-                (false, true) => (&b, &numbers_b, &a, &numbers_a),
+                (true, false) => (&a, &numbers_a, &b),
+                (false, true) => (&b, &numbers_b, &a),
                 _ => return None,
             }
         }
     };
-    // On from the first's last track; every track of the album "of" its new count.
+    // On from the first's last track, one after another in the rest's own order; every
+    // track of the album "of" its new count.
     let last = *first_numbers.last()?;
-    let lowest = *rest_numbers.first()?;
-    let whole = last + (rest_numbers.last()? - lowest + 1);
+    let whole = last + u32::try_from(rest.len()).ok()?;
+    let mut order: Vec<usize> = rest.clone();
+    order.sort_by_key(|&i| (tracks[i].1.track, tracks[i].0.clone()));
     let mut on = unchanged;
     for &i in first_part {
         on[i] = tracks[i].1.track.map(|n| (n, whole));
     }
-    for &i in rest {
-        on[i] = tracks[i].1.track.map(|n| (last + n - lowest + 1, whole));
+    for (i, n) in order.into_iter().zip(last + 1..) {
+        on[i] = Some((n, whole));
     }
     (!crowded(tracks, discs, extras, &on)).then_some(on)
 }
