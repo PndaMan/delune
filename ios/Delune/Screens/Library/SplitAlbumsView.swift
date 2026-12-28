@@ -105,6 +105,7 @@ struct SplitAlbumView: View {
     @State private var picked: String?
     /// Crowded: which piece goes after the other is asked first, and only then is its fix shown.
     @State private var ordering = false
+    /// The order picked, by its id: which piece goes after, under which name.
     @State private var after: String?
     @State private var demoOpened = false
     private var model: SplitAlbumsModel { .shared }
@@ -183,13 +184,13 @@ struct SplitAlbumView: View {
             }
         }
         .confirmationDialog("", isPresented: $ordering, titleVisibility: .hidden) {
-            ForEach(finding?.orders ?? [], id: \.after) { order in
-                Button(order.title) { after = order.after }
+            ForEach(finding?.orders ?? [], id: \.id) { order in
+                Button(order.title) { after = order.id }
             }
         }
         .confirmationDialog(confirmTitle(finding, plan, order), isPresented: $confirming, titleVisibility: .visible) {
             Button("Make it one album") {
-                if let finding { fix(finding, keep: plan?.spelling, after: order?.after) }
+                if let finding { fix(finding, keep: order?.keep ?? plan?.spelling, after: order?.after) }
             }
         }
         .onChange(of: finding?.id, initial: true) {

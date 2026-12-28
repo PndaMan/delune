@@ -88,6 +88,7 @@ fn shown(f: &splits::Finding) -> SplitFinding {
             .map(|o| SplitOrder {
                 after: o.after.clone(),
                 first: o.first.clone(),
+                keep: o.keep.clone(),
                 into: o.into.clone(),
                 changes: changes(&o.changes),
             })
@@ -349,15 +350,20 @@ pub async fn fix(State(app): State<AppState>, user: CurrentUser, Json(request): 
     let mut tags = pick(&app).snapshot().value.and_then(|scan| scan.findings.into_iter().find(|f| f.id == request.id));
     if let Some(finding) = tags.as_mut().filter(|f| !f.spellings.is_empty()) {
         // Spelt two ways with nothing to tell which is right: the person picks.
-        match request.keep.filter(|k| finding.spellings.contains(k)) {
+        match request.keep.clone().filter(|k| finding.spellings.contains(k)) {
             Some(keep) => finding.keep = Some(keep),
             None => return error(StatusCode::BAD_REQUEST, "choose", "Pick which name it keeps."),
         }
     }
     if let Some(after) = request.after {
-        // Crowded: the person says which piece goes after the other.
-        match tags.as_mut().filter(|f| f.orders.iter().any(|o| o.after == after)) {
-            Some(finding) => finding.after = Some(after),
+        // Crowded: the person says which piece goes after the other, and where the
+        // pieces' names differ, which name it keeps.
+        let keep = request.keep.clone();
+        match tags.as_mut().filter(|f| f.orders.iter().any(|o| o.after == after && o.keep == keep)) {
+            Some(finding) => {
+                finding.after = Some(after);
+                finding.keep = keep;
+            }
             None => return error(StatusCode::CONFLICT, "changed", "That's not in the latest check."),
         }
     }

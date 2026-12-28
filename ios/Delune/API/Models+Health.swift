@@ -312,10 +312,14 @@ struct SplitPlan: Decodable, Sendable, Equatable {
 struct SplitOrder: Decodable, Sendable, Equatable {
     var after: String
     var first: String
+    /// The name it keeps, where the pieces' names differ.
+    var keep: String?
     var into: String?
     @Lossy var changes: [SplitFileChange]
 
-    var title: String { "Put \(after) after \(first)" }
+    /// One order under one name.
+    var id: String { "\(after)\u{1f}\(keep ?? "")" }
+    var title: String { keep.map { "Put \(after) after \(first) as \($0)" } ?? "Put \(after) after \(first)" }
 }
 
 enum SplitKind: String, Decodable, Sendable {
@@ -385,7 +389,7 @@ struct SplitFinding: Decodable, Sendable, Equatable, Identifiable, Hashable {
     }
 
     /// What putting `after` after the other piece does.
-    func order(_ after: String?) -> SplitOrder? { orders.first { $0.after == after } }
+    func order(_ id: String?) -> SplitOrder? { orders.first { $0.id == id } }
 
     /// What picking `spelling` does.
     func plan(_ spelling: String?) -> SplitPlan? { plans.first { $0.spelling == spelling } }

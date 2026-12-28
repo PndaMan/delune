@@ -756,7 +756,7 @@ pub enum ImportError {
     Io { path: PathBuf, source: io::Error },
     /// The import failed, and putting it back failed too: these files, library-relative,
     /// are still in the library, listed in Recent changes to undo by hand.
-    #[error("{reason}. These couldn't be put back and are in Recent changes to undo: {}", .left.join(", "))]
+    #[error("{reason}. Left in the library, in Recent changes: {}", .left.join(", "))]
     HalfDone { reason: String, left: Vec<String> },
 }
 

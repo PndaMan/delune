@@ -3096,6 +3096,10 @@ export type SplitOrder = {
   after: string
   first: string
   /**
+   * The name it keeps, where the pieces' names differ: pressing it picks that name too.
+   */
+  keep: string | null
+  /**
    * The folder every track ends up in.
    */
   into: string | null

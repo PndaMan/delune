@@ -3781,6 +3781,9 @@ pub struct SplitFinding {
 pub struct SplitOrder {
     pub after: String,
     pub first: String,
+    /// The name it keeps, where the pieces' names differ: pressing it picks that name too.
+    #[serde(default)]
+    pub keep: Option<String>,
     /// The folder every track ends up in.
     pub into: Option<String>,
     pub changes: Vec<SplitFileChange>,

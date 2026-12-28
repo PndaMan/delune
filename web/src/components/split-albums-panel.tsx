@@ -216,7 +216,7 @@ export function SplitAlbumsPanel() {
                 fixing={fixingAll || start?.state === "starting"}
                 failed={start?.state === "failed" ? (start.reason ?? "That didn't work.") : null}
                 onFix={(keep) => fix.mutate({ finding, keep })}
-                onOrder={(after) => fix.mutate({ finding, after })}
+                onOrder={(after, keep) => fix.mutate({ finding, after, keep })}
               />
             )
           })}
@@ -239,7 +239,7 @@ function SplitRow({
   fixing: boolean
   failed: string | null
   onFix: (keep?: string) => void
-  onOrder: (after: string) => void
+  onOrder: (after: string, keep?: string) => void
 }) {
   const [open, setOpen] = useState(false)
   // Spelt two ways: the name its title shows, the one hovered in Fix's menu or picked.
@@ -315,7 +315,10 @@ function SplitRow({
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end">
               {finding.orders.map((order) => (
-                <DropdownMenuItem key={order.after} onClick={() => onOrder(order.after)}>
+                <DropdownMenuItem
+                  key={`${order.after}\u001f${order.keep ?? ""}`}
+                  onClick={() => onOrder(order.after, order.keep ?? undefined)}
+                >
                   <span className="min-w-0">
                     <span className="block truncate">{orderTitle(order)}</span>
                     <span className="block truncate type-footnote text-muted-foreground">{planLine(order)}</span>
@@ -351,7 +354,7 @@ function SplitRow({
       {open && finding.orders.length > 0 && (
         <div className="mt-3 space-y-4">
           {finding.orders.map((order) => (
-            <section key={order.after} className="min-w-0">
+            <section key={`${order.after}\u001f${order.keep ?? ""}`} className="min-w-0">
               <p className="truncate type-footnote font-medium">{orderTitle(order)}</p>
               <Plan into={order.into} extra={finding.extra} changes={order.changes} />
             </section>
@@ -372,7 +375,8 @@ export const askLine = (finding: SplitFinding) =>
   finding.spellings.length > 0 ? "Spelt two ways" : "Maybe two albums of one name"
 
 /** A crowded album's fix that puts one piece after the other. */
-export const orderTitle = (order: SplitOrder) => `Put ${order.after} after ${order.first}`
+export const orderTitle = (order: SplitOrder) =>
+  order.keep ? `Put ${order.after} after ${order.first} as ${order.keep}` : `Put ${order.after} after ${order.first}`
 
 /** What one fix does, in a line: how many tracks it retags, and where they all go. */
 const planLine = (plan: SplitPlan | SplitOrder) =>

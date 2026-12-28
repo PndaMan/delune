@@ -272,7 +272,7 @@ fn fix_all(root: &Path) -> Result<(), String> {
         .filter(|f| !f.folders.iter().any(|d| listed.contains(d)))
         .collect();
     let batch = trash::batch_name();
-    for finding in tags.findings.iter().filter(|f| f.blocked.is_none() && !f.asks) {
+    for finding in tags.findings.iter().filter(|f| f.blocked.is_none() && !f.asks && f.spellings.is_empty()) {
         splits::apply_in(root, finding, &batch, false).map_err(|e| e.to_string())?;
     }
     for finding in folders {
@@ -306,8 +306,8 @@ fn press(root: &Path) -> Result<usize, String> {
         let mut finding = finding.clone();
         if !finding.spellings.is_empty() {
             // Its Fix asks which name to keep: the one this case picks.
-            let keep =
-                KEEP.with(|k| k.borrow().clone()).ok_or_else(|| format!("asks which name: {:?}", finding.spellings))?;
+            // The name this case picks, else the one offered first.
+            let keep = KEEP.with(|k| k.borrow().clone()).unwrap_or_else(|| finding.spellings[0].clone());
             if !finding.spellings.contains(&keep) {
                 return Err(format!("offers {:?}, not {keep:?}", finding.spellings));
             }
@@ -2608,16 +2608,24 @@ fn put_one_half_after_the_other() {
                     return Err(format!("blocked {:?}", finding.blocked));
                 }
                 let rest_name = album.to_owned();
-                let Some(order) = finding.orders.iter().find(|o| o.after == rest_name) else {
+                // In two folders, each order under each name, the half's name first; in
+                // one, as a folder's tracks are, by the most of them.
+                let keep = (!one_folder).then(|| ALBUM.to_owned());
+                let Some(order) = finding.orders.iter().find(|o| o.after == rest_name && o.keep == keep) else {
                     return Err(format!("no way to put {rest_name} after: {:?}", finding.orders));
                 };
-                if finding.orders.len() != 2 || order.changes.is_empty() {
+                let offered = if one_folder { 2 } else { 4 };
+                if finding.orders.len() != offered || order.changes.is_empty() || finding.orders[0].keep != keep {
                     return Err(format!("orders {:?}", finding.orders));
                 }
                 if splits::apply(root, finding).is_ok() {
                     return Err("its Fix ran without an order picked".into());
                 }
-                let picked = splits::Finding { after: Some(rest_name.clone()), ..finding.clone() };
+                let unnamed = splits::Finding { after: Some(rest_name.clone()), ..finding.clone() };
+                if !one_folder && splits::apply(root, &unnamed).is_ok() {
+                    return Err("its Fix ran without a name picked".into());
+                }
+                let picked = splits::Finding { after: Some(rest_name.clone()), keep, ..finding.clone() };
                 splits::apply(root, &picked).map_err(|e| format!("put after: {e}"))?;
                 one_album(root, &(0..6).collect::<Vec<_>>(), &(6..12).collect::<Vec<_>>())?;
                 crowded_albums(root)?;
@@ -2799,7 +2807,7 @@ fn halves_are_numbered_on_only_when_every_total_agrees() {
         } else if !splits::scan(root)
             .findings
             .iter()
-            .any(|f| f.blocked == Some(splits::Blocked::Crowded) && f.orders.len() == 2)
+            .any(|f| f.blocked == Some(splits::Blocked::Crowded) && f.orders.len() == 4)
         {
             failures.push(format!("Fix all, {case}: no orders offered: {:?}", splits::scan(root).findings));
         }
@@ -2861,7 +2869,8 @@ fn put_after_numbers_on_with_no_gap() {
     let findings = splits::scan(root).findings;
     match findings.as_slice() {
         [finding] if finding.blocked == Some(splits::Blocked::Crowded) => {
-            let picked = splits::Finding { after: Some(rest.album.clone()), ..finding.clone() };
+            let picked =
+                splits::Finding { after: Some(rest.album.clone()), keep: Some(ALBUM.to_owned()), ..finding.clone() };
             match splits::apply(root, &picked) {
                 Ok(_) => {
                     if let Err(e) = numbered_on(root) {
@@ -3022,7 +3031,7 @@ fn a_rest_imported_as_its_own_album_is_never_the_half_crowded() {
                     failures.push(format!("{album}: named {names:?}"));
                 }
                 let findings = splits::scan(root).findings;
-                if !findings.iter().any(|f| f.blocked == Some(splits::Blocked::Crowded) && f.orders.len() == 2) {
+                if !findings.iter().any(|f| f.blocked == Some(splits::Blocked::Crowded) && f.orders.len() == 4) {
                     failures.push(format!("{album}: not listed: {findings:?}"));
                 }
             }
@@ -3042,7 +3051,8 @@ fn a_rest_imported_as_its_own_album_is_never_the_half_crowded() {
 
 /// The real flow: the half imported, the rest numbered 1 to 6 imported after it as its
 /// own album ("Glass Orchard [FLAC]"), then Split albums' Put after, in either order.
-/// One album, under the half's name, album artist and year, never the rest's note.
+/// It asks which name to keep, the half's first; kept, it's one album under the half's
+/// name, album artist and year.
 #[test]
 fn put_after_an_own_album_keeps_the_halfs_name() {
     let half = Copy { numbers: Numbers::FromOne, total: None, ..Copy::first() };
@@ -3072,10 +3082,11 @@ fn put_after_an_own_album_keeps_the_halfs_name() {
             failures.push(format!("after {after}: no such order: {findings:?}"));
             continue;
         };
-        if !finding.spellings.is_empty() {
-            failures.push(format!("after {after}: asks which name: {:?}", finding.spellings));
+        // Asks which name, the half's first: delune imported it first.
+        if finding.orders.first().and_then(|o| o.keep.as_deref()) != Some(ALBUM) {
+            failures.push(format!("after {after}: offers {:?} first", finding.orders.first().map(|o| &o.keep)));
         }
-        let picked = splits::Finding { after: Some(after.clone()), ..finding.clone() };
+        let picked = splits::Finding { after: Some(after.clone()), keep: Some(ALBUM.to_owned()), ..finding.clone() };
         if let Err(e) = splits::apply(root, &picked) {
             failures.push(format!("after {after}: {e}"));
             continue;
@@ -3129,4 +3140,194 @@ fn an_undone_import_puts_back_the_downloads_own_numbers() {
     assert!(matches!(error, import::ImportError::Album(_)), "{error}");
     assert_eq!(snapshot(root), before, "the library is as it was");
     assert_eq!(staged.iter().map(own).collect::<Vec<_>>(), numbers, "the download's own numbers");
+}
+
+/// A library with the half (`half` of `first`) imported, then the rest (`rest` of
+/// `later`, as a download comes, with more tags than delune writes) imported as its own
+/// album, as Review does; delune's record of both imports when `records`.
+fn half_then_own_album(half: &Copy, first: &[usize], rest: &Copy, later: &[usize], records: bool) -> TempDir {
+    let root = tempfile::tempdir().unwrap();
+    let staging = tempfile::tempdir().unwrap();
+    IMPORTS.with(|i| i.borrow_mut().clear());
+    first_half(root.path(), staging.path(), half, first);
+    if records {
+        record_imports(root.path(), 1_000);
+    }
+    let staged = stage_edited(rest, &staging.path().join("rest"), later, |_, c| {
+        c.push(("LABEL".into(), "Harbor Tapes".into()));
+    });
+    let own = ReleaseContext { source: "Soulseek".into(), ..ReleaseContext::default() };
+    import(root.path(), &staged, &own).expect("imported as its own album");
+    if records {
+        record_imports(root.path(), 2_000);
+    }
+    root
+}
+
+/// Every action Split albums offers for `finding`: Fix as it is, Fix keeping each name,
+/// or each order with its name.
+fn offered(finding: &splits::Finding) -> Vec<splits::Finding> {
+    let mut out = Vec::new();
+    if finding.blocked.is_none() && finding.spellings.is_empty() {
+        out.push(finding.clone());
+    }
+    if finding.blocked.is_none() {
+        for name in &finding.spellings {
+            out.push(splits::Finding { keep: Some(name.clone()), ..finding.clone() });
+        }
+    }
+    for order in &finding.orders {
+        out.push(splits::Finding { after: Some(order.after.clone()), keep: order.keep.clone(), ..finding.clone() });
+    }
+    out
+}
+
+/// What pressing `action` would end the album as: the name it keeps.
+fn kept_name(action: &splits::Finding) -> String {
+    action.keep.clone().unwrap_or_else(|| action.album.clone())
+}
+
+/// Every action Split albums offers, for the half and a rest imported beside it under
+/// every kind of other name, numbered on or from 1, half and half or a third and the
+/// rest, with delune's records or none: pressed as previewed on the library as it was
+/// scanned, it works, and ends one album under the name it said, no two songs at a
+/// track. Nothing is refused while the library is as it was.
+#[test]
+fn every_action_split_albums_offers_works_as_previewed() {
+    let halves = [ALBUM, "Glass Orchard (Deluxe Edition)"];
+    let rests = [
+        "Glass Orchard [FLAC]",
+        "Glass Orchard [24-96]",
+        "Glass Orchard (2011 Remaster)",
+        "Glass Orchard",
+        "Glass Orchard (Deluxe Edition)",
+    ];
+    let mut failures = Vec::new();
+    let mut count = 0;
+    for half_name in halves {
+        for rest_name in rests.iter().filter(|r| **r != half_name) {
+            for numbers in [Numbers::FromOne, Numbers::Tagged] {
+                for split in [4, 6] {
+                    for records in [true, false] {
+                        let case = format!("{half_name} + {rest_name}, {numbers:?}, {split} first, records {records}");
+                        let half =
+                            Copy { album: half_name.into(), numbers: Numbers::FromOne, total: None, ..Copy::first() };
+                        let rest = Copy { album: (*rest_name).into(), numbers, total: None, ..Copy::first() };
+                        let (first, later) = ((0..split).collect::<Vec<_>>(), (split..12).collect::<Vec<_>>());
+                        let scanned = half_then_own_album(&half, &first, &rest, &later, records);
+                        let findings = split_scan(scanned.path()).findings;
+                        for finding in &findings {
+                            for action in offered(finding) {
+                                count += 1;
+                                let what = format!("{case}: keep {:?} after {:?}", action.keep, action.after);
+                                // The library as it was scanned, every time.
+                                let root = half_then_own_album(&half, &first, &rest, &later, records);
+                                let root = root.path();
+                                let action = splits::Finding {
+                                    ..split_scan(root).findings.into_iter().find(|f| f.key == finding.key).map_or(
+                                        action.clone(),
+                                        |f| splits::Finding {
+                                            keep: action.keep.clone(),
+                                            after: action.after.clone(),
+                                            ..f
+                                        },
+                                    )
+                                };
+                                if let Err(e) = splits::apply(root, &action) {
+                                    failures.push(format!("{what}: {e}"));
+                                    continue;
+                                }
+                                if let Err(e) = one_album(root, &first, &later).and_then(|()| crowded_albums(root)) {
+                                    failures.push(format!("{what}: {e}"));
+                                }
+                                let names: BTreeSet<Option<String>> =
+                                    snapshot(root).into_iter().map(|(_, a, ..)| a).collect();
+                                if names != BTreeSet::from([Some(kept_name(&action))]) {
+                                    failures.push(format!("{what}: named {names:?}"));
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    assert!(count > 0);
+    report(&failures, count);
+}
+
+/// The half and a rest under another name, joined by Split albums: it asks which name to
+/// keep, the half's first (delune imported it first; with no record, the name with no
+/// note), and whichever is picked, both orders end one album under it, with the half's
+/// album artist and year. Four plain songs and eight "[24-96]"; a "(2011 Remaster)";
+/// a "(Deluxe Edition)" half and a plain rest.
+#[test]
+fn a_join_of_two_names_asks_which_and_keeps_the_one_picked() {
+    let cases = [
+        (ALBUM, "Glass Orchard [24-96]", 4, ALBUM, ALBUM),
+        (ALBUM, "Glass Orchard (2011 Remaster)", 6, ALBUM, ALBUM),
+        ("Glass Orchard (Deluxe Edition)", ALBUM, 6, "Glass Orchard (Deluxe Edition)", ALBUM),
+    ];
+    let mut failures = Vec::new();
+    let mut count = 0;
+    for (half_name, rest_name, split, first_with_records, first_without) in cases {
+        for records in [true, false] {
+            let half = Copy { album: half_name.into(), numbers: Numbers::FromOne, total: None, ..Copy::first() };
+            let rest = Copy { album: rest_name.into(), numbers: Numbers::FromOne, total: None, ..Copy::first() };
+            let (first, later) = ((0..split).collect::<Vec<_>>(), (split..12).collect::<Vec<_>>());
+            let case = format!("{half_name} + {rest_name}, records {records}");
+            let root = half_then_own_album(&half, &first, &rest, &later, records);
+            let findings = split_scan(root.path()).findings;
+            let [finding] = findings.as_slice() else {
+                failures.push(format!("{case}: {findings:?}"));
+                continue;
+            };
+            let names: Vec<String> = if finding.orders.is_empty() {
+                finding.spellings.clone()
+            } else {
+                let mut names: Vec<String> = Vec::new();
+                for keep in finding.orders.iter().filter_map(|o| o.keep.clone()) {
+                    if !names.contains(&keep) {
+                        names.push(keep);
+                    }
+                }
+                names
+            };
+            let want_first = if records { first_with_records } else { first_without };
+            if names.len() != 2 || names[0] != want_first {
+                failures.push(format!("{case}: offers {names:?}"));
+                continue;
+            }
+            for action in offered(finding) {
+                count += 1;
+                let what = format!("{case}: keep {:?} after {:?}", action.keep, action.after);
+                let root = half_then_own_album(&half, &first, &rest, &later, records);
+                let root = root.path();
+                let fresh = split_scan(root).findings.into_iter().next().unwrap();
+                let action = splits::Finding { keep: action.keep.clone(), after: action.after.clone(), ..fresh };
+                if let Err(e) = splits::apply(root, &action) {
+                    failures.push(format!("{what}: {e}"));
+                    continue;
+                }
+                if let Err(e) = one_album(root, &first, &later).and_then(|()| crowded_albums(root)) {
+                    failures.push(format!("{what}: {e}"));
+                }
+                let want = (action.keep.clone(), Some(ARTIST.to_owned()), Some("1998".to_owned()));
+                for file in library(root) {
+                    let read = album_tags::read(&file).unwrap();
+                    let get = |f| read.values.get(&f).and_then(|v| v.first()).cloned();
+                    let got = (
+                        get(album_tags::Field::Album),
+                        get(album_tags::Field::AlbumArtist),
+                        get(album_tags::Field::Year),
+                    );
+                    if got != want {
+                        failures.push(format!("{what}: {} is {got:?}", song_key(&file)));
+                        break;
+                    }
+                }
+            }
+        }
+    }
+    report(&failures, count);
 }
