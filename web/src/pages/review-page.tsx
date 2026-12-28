@@ -183,9 +183,14 @@ function ReviewCard({ job, lead }: { job: DownloadJob; lead: boolean }) {
   // A failed import is an error toast (the mutation cache's), said once.
   // Maybe the rest of an album the library has part of: joining it is someone's call.
   const restOf = faulty ? report.data?.maybe_rest_of : null
+  // Joined as they are, two songs would share a track: they can go after the album instead.
+  const putAfter = report.data?.put_after ?? null
   const importRelease = useMutation({
-    mutationFn: async (join: boolean = false) => {
-      if (join) {
+    mutationFn: async (join: boolean | "after" = false) => {
+      if (join === "after") {
+        const put = await api.putAfter(job.id)
+        if (put.blocked_reason) throw new Error(put.blocked_reason)
+      } else if (join) {
         const joined = await api.joinRest(job.id)
         if (joined.blocked_reason) throw new Error(joined.blocked_reason)
       } else if (faulty) {
@@ -223,6 +228,7 @@ function ReviewCard({ job, lead }: { job: DownloadJob; lead: boolean }) {
       className="flex-1 sm:flex-none"
       variant={faulty || !lead ? "outline" : "default"}
       disabled={!canImport || !report.data || (!!report.data.blocked_reason && !faulty) || importing}
+      hidden={!restOf && !!putAfter}
       onClick={() => importRelease.mutate(false)}
     >
       {(importRelease.isPending && !importRelease.variables) || job.import_queued
@@ -239,7 +245,19 @@ function ReviewCard({ job, lead }: { job: DownloadJob; lead: boolean }) {
               : "Import"}
     </Button>
   )
-  const join = restOf && canImport && (
+  const join = putAfter && canImport ? (
+    <Button
+      size="action"
+      className="flex-1 sm:flex-none"
+      variant={lead ? "default" : "outline"}
+      disabled={importing}
+      onClick={() => importRelease.mutate("after")}
+      title={putAfter.folder}
+    >
+      {importRelease.isPending && importRelease.variables === "after" ? <Spinner /> : <FolderInput />}
+      Put after {putAfter.folder.split("/").pop()} as {putAfter.first}–{putAfter.last}
+    </Button>
+  ) : restOf && canImport && (
     <Button
       size="action"
       className="flex-1 sm:flex-none"
@@ -248,7 +266,7 @@ function ReviewCard({ job, lead }: { job: DownloadJob; lead: boolean }) {
       onClick={() => importRelease.mutate(true)}
       title={restOf}
     >
-      {importRelease.isPending && importRelease.variables ? <Spinner /> : <FolderInput />}
+      {importRelease.isPending && importRelease.variables === true ? <Spinner /> : <FolderInput />}
       Join it to {restOf.split("/").pop()}
     </Button>
   )

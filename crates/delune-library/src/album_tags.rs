@@ -55,6 +55,10 @@ pub enum Field {
     /// The track's disc number. Not album-level, so not in [`Field::ALL`]: a fix only
     /// sets it from the disc an album's name says ("Glass Orchard CD2").
     Disc,
+    /// The track's number, set where a fix numbers one part on from another.
+    Track,
+    /// How many tracks the track's disc has, set with [`Field::Track`].
+    TrackTotal,
 }
 
 impl Field {
@@ -95,7 +99,7 @@ impl Field {
             Self::Catalog => ItemKey::CatalogNumber,
             Self::DiscTotal => ItemKey::DiscTotal,
             Self::Advisory => ItemKey::ParentalAdvisory,
-            Self::Version | Self::Disc => return None,
+            Self::Version | Self::Disc | Self::Track | Self::TrackTotal => return None,
         })
     }
 
@@ -390,18 +394,28 @@ fn write(path: &Path, target: &Values) -> Result<(), String> {
     Ok(())
 }
 
-/// Set a track's disc number; 0 removes it.
-fn write_disc(path: &Path, disc: u32) -> Result<(), String> {
+/// Set a track's disc, track number and track total where `place` says; 0 removes one.
+fn write_place(path: &Path, place: Place) -> Result<(), String> {
     let mut file = lofty::read_from_path(path).map_err(|e| e.to_string())?;
     if file.primary_tag().is_none() {
         let tag_type = file.primary_tag_type();
         file.insert_tag(Tag::new(tag_type));
     }
     let tag = file.primary_tag_mut().ok_or("no tag to write")?;
-    if disc == 0 {
-        tag.remove_disk();
-    } else {
-        tag.set_disk(disc);
+    match place.disc {
+        Some(0) => tag.remove_disk(),
+        Some(d) => tag.set_disk(d),
+        None => {}
+    }
+    match place.track {
+        Some(0) => tag.remove_track(),
+        Some(n) => tag.set_track(n),
+        None => {}
+    }
+    match place.track_total {
+        Some(0) => tag.remove_track_total(),
+        Some(n) => tag.set_track_total(n),
+        None => {}
     }
     file.save_to_path(path, WriteOptions::default()).map_err(|e| e.to_string())
 }
@@ -414,6 +428,12 @@ struct Before {
     /// The disc number before, when the change set one: 0 for none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     disc: Option<u32>,
+    /// The track number before, when the change set one: 0 for none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    track: Option<u32>,
+    /// The track total before, when the change set one: 0 for none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    track_total: Option<u32>,
 }
 
 /// In a trash batch: every track's album tags from before, one JSON line each.
@@ -463,20 +483,55 @@ pub enum HarmoniseError {
 ///
 /// See [`HarmoniseError`]. Nothing is left half done.
 pub fn harmonise(root: &Path, files: &[PathBuf], target: &Values, batch: &str) -> Result<Harmonised, HarmoniseError> {
-    harmonise_discs(root, files, target, &[], batch)
+    harmonise_places(root, files, target, &[], batch)
 }
 
-/// [`harmonise`], also giving each track in `files` the disc number at its place in
-/// `discs`, where that's `Some`: the discs of an album ripped as "… CD1" and "… CD2".
+/// Where a fix puts one track: its disc, track number and track total, where `Some`.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Place {
+    pub disc: Option<u32>,
+    pub track: Option<u32>,
+    pub track_total: Option<u32>,
+}
+
+impl Place {
+    /// What this changes on a track that reads `read`: the same place with only what differs.
+    fn new_for(self, read: &Read) -> Self {
+        let differs = |want: Option<u32>, now: Option<u32>| want.filter(|w| *w > 0 && now != Some(*w));
+        Self {
+            disc: differs(self.disc, read.disc),
+            track: differs(self.track, read.track),
+            track_total: differs(self.track_total, read.track_total),
+        }
+    }
+
+    fn is_empty(self) -> bool {
+        self == Self::default()
+    }
+
+    /// What `read` says of the fields this sets: 0 for none.
+    fn before(self, read: &Read) -> Self {
+        let was = |set: Option<u32>, now: Option<u32>| set.map(|_| now.unwrap_or(0));
+        Self {
+            disc: was(self.disc, read.disc),
+            track: was(self.track, read.track),
+            track_total: was(self.track_total, read.track_total),
+        }
+    }
+}
+
+/// [`harmonise`], also putting each track in `files` at the place at its index in
+/// `places` (missing or `None` fields stay): the discs of an album ripped as "… CD1" and
+/// "… CD2", or the second half of an album numbered on from the first.
 ///
 /// # Errors
 ///
 /// As for [`harmonise`].
-pub fn harmonise_discs(
+pub fn harmonise_places(
     root: &Path,
     files: &[PathBuf],
     target: &Values,
-    discs: &[Option<u32>],
+    places: &[Place],
     batch: &str,
 ) -> Result<Harmonised, HarmoniseError> {
     let target = normalise(target.clone());
@@ -485,12 +540,12 @@ pub fn harmonise_discs(
         let read = read(file).map_err(|e| HarmoniseError::Track(format!("{}: {e}", relative(root, file))))?;
         reads.push(read);
     }
-    let disc = |i: usize| discs.get(i).copied().flatten().filter(|d| *d > 0);
-    let new_disc = |i: usize, r: &Read| disc(i).filter(|d| r.disc != Some(*d));
+    let place = |i: usize| places.get(i).copied().unwrap_or_default();
+    let moving = |i: usize, r: &Read| place(i).new_for(r);
     let changing: Vec<bool> = reads
         .iter()
         .enumerate()
-        .map(|(i, r)| for_tag(&r.values, r.tag_type) != for_tag(&target, r.tag_type) || new_disc(i, r).is_some())
+        .map(|(i, r)| for_tag(&r.values, r.tag_type) != for_tag(&target, r.tag_type) || !moving(i, r).is_empty())
         .collect();
     let befores: Vec<Before> = files
         .iter()
@@ -498,10 +553,15 @@ pub fn harmonise_discs(
         .zip(&changing)
         .enumerate()
         .filter(|(_, (_, changes))| **changes)
-        .map(|(i, ((f, r), _))| Before {
-            file: relative(root, f),
-            values: r.values.clone(),
-            disc: new_disc(i, r).map(|_| r.disc.unwrap_or(0)),
+        .map(|(i, ((f, r), _))| {
+            let was = moving(i, r).before(r);
+            Before {
+                file: relative(root, f),
+                values: r.values.clone(),
+                disc: was.disc,
+                track: was.track,
+                track_total: was.track_total,
+            }
         })
         .collect();
     // The backup is on disk before the first track changes.
@@ -517,18 +577,17 @@ pub fn harmonise_discs(
             }
             let wanted = for_tag(&target, read.tag_type);
             write(file, &wanted).map_err(|e| HarmoniseError::Track(format!("{}: {e}", relative(root, file))))?;
-            if let Some(d) = new_disc(i, read) {
-                write_disc(file, d).map_err(|e| HarmoniseError::Track(format!("{}: {e}", relative(root, file))))?;
+            let to = moving(i, read);
+            if !to.is_empty() {
+                write_place(file, to).map_err(|e| HarmoniseError::Track(format!("{}: {e}", relative(root, file))))?;
             }
             done.retagged += 1;
         }
         let mut keys = BTreeSet::new();
         for (i, file) in files.iter().enumerate() {
             let after = read(file).map_err(|e| HarmoniseError::Track(format!("{}: {e}", relative(root, file))))?;
-            if let Some(d) = disc(i)
-                && after.disc != Some(d)
-            {
-                return Err(HarmoniseError::Track(format!("{} didn't keep disc {d}", relative(root, file))));
+            if !moving(i, &after).is_empty() {
+                return Err(HarmoniseError::Track(format!("{} didn't keep its place", relative(root, file))));
             }
             let (got, wanted) = (for_tag(&after.values, after.tag_type), for_tag(&target, after.tag_type));
             if got != wanted {
@@ -574,8 +633,10 @@ fn put_back(root: &Path, befores: &[Before]) {
         }
         let path = root.join(&before.file);
         if path.is_file()
-            && let Err(error) =
-                write(&path, &before.values).and_then(|()| before.disc.map_or(Ok(()), |d| write_disc(&path, d)))
+            && let Err(error) = write(&path, &before.values).and_then(|()| {
+                let place = Place { disc: before.disc, track: before.track, track_total: before.track_total };
+                if place.is_empty() { Ok(()) } else { write_place(&path, place) }
+            })
         {
             tracing::warn!(%error, path = %path.display(), "couldn't put album tags back");
         }

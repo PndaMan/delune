@@ -551,6 +551,14 @@ struct ReviewReport: Codable, Sendable, Equatable {
     var blockedReason: String?
     /// The library folder of part of an album by this name these may be the rest of.
     var maybeRestOf: String? = nil
+    /// Joining would put two songs at one track: put after the album, these are `first`–`last`.
+    var putAfter: PutAfter? = nil
+}
+
+struct PutAfter: Codable, Sendable, Equatable {
+    var folder: String
+    var first: Int
+    var last: Int
 }
 
 struct ImportResult: Codable, Sendable, Equatable {

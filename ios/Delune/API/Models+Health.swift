@@ -236,7 +236,7 @@ enum AlbumTag: String, Decodable, Sendable {
     case album, albumArtist = "album-artist", albumArtistSort = "album-artist-sort", date
     case releaseDate = "release-date", originalDate = "original-date", year, releaseId = "release-id"
     case releaseGroupId = "release-group-id", releaseArtistId = "release-artist-id", releaseType = "release-type"
-    case version, label, catalog, discTotal = "disc-total", advisory, disc, unknown
+    case version, label, catalog, discTotal = "disc-total", advisory, disc, track, trackTotal = "track-total", unknown
     init(from decoder: any Decoder) throws {
         self = AlbumTag(rawValue: try decoder.singleValueContainer().decode(String.self)) ?? .unknown
     }
@@ -260,13 +260,15 @@ enum AlbumTag: String, Decodable, Sendable {
         case .discTotal: "Discs"
         case .advisory: "Explicit"
         case .disc: "Disc"
+        case .track: "Track"
+        case .trackTotal: "Tracks"
         case .unknown: "Other"
         }
     }
 }
 
 enum SplitBlocked: String, Decodable, Sendable {
-    case otherAlbum = "other-album", copies, tooBig = "too-big", noAlbumArtist = "no-album-artist", discs, unknown
+    case otherAlbum = "other-album", copies, tooBig = "too-big", noAlbumArtist = "no-album-artist", crowded, unknown
     init(from decoder: any Decoder) throws {
         self = SplitBlocked(rawValue: try decoder.singleValueContainer().decode(String.self)) ?? .unknown
     }
@@ -277,7 +279,7 @@ enum SplitBlocked: String, Decodable, Sendable {
         case .copies: "Some tracks are here twice. Duplicates sorts it."
         case .tooBig: "Too many tracks to fix at once."
         case .noAlbumArtist: "No album artist. Tags and covers looks it up."
-        case .discs: "Two songs would share a disc and track. Set the discs first."
+        case .crowded: "Its parts number different songs the same."
         case .unknown: "Can't be fixed here."
         }
     }
@@ -306,6 +308,20 @@ struct SplitPlan: Decodable, Sendable, Equatable {
     @Lossy var changes: [SplitFileChange]
 }
 
+/// A fix of a crowded album putting the piece `after` after the piece `first`: exactly this.
+struct SplitOrder: Decodable, Sendable, Equatable {
+    var after: String
+    var first: String
+    /// The name it keeps, where the pieces' names differ.
+    var keep: String?
+    var into: String?
+    @Lossy var changes: [SplitFileChange]
+
+    /// One order under one name.
+    var id: String { "\(after)\u{1f}\(keep ?? "")" }
+    var title: String { keep.map { "Put \(after) after \(first) as \($0)" } ?? "Put \(after) after \(first)" }
+}
+
 enum SplitKind: String, Decodable, Sendable {
     case tags, folders, mixed, unknown
     init(from decoder: any Decoder) throws {
@@ -331,9 +347,11 @@ struct SplitFinding: Decodable, Sendable, Equatable, Identifiable, Hashable {
     /// `changes` stays empty; `plans` holds what each name's fix does.
     var spellings: [String] = []
     @Lossy var plans: [SplitPlan]
+    /// Crowded: the fix that puts each piece after the other; one is picked.
+    @Lossy var orders: [SplitOrder]
 
     enum CodingKeys: String, CodingKey {
-        case id, artist, album, folders, tracks, pieces, differs, blocked, changes, kind, asks, spellings, plans
+        case id, artist, album, folders, tracks, pieces, differs, blocked, changes, kind, asks, spellings, plans, orders
     }
 
     init(from decoder: any Decoder) throws {
@@ -351,6 +369,7 @@ struct SplitFinding: Decodable, Sendable, Equatable, Identifiable, Hashable {
         asks = try c.decodeIfPresent(Bool.self, forKey: .asks) ?? false
         spellings = try c.decodeIfPresent([String].self, forKey: .spellings) ?? []
         _plans = try c.decodeIfPresent(Lossy<SplitPlan>.self, forKey: .plans) ?? Lossy(wrappedValue: [])
+        _orders = try c.decodeIfPresent(Lossy<SplitOrder>.self, forKey: .orders) ?? Lossy(wrappedValue: [])
     }
 
     init(id: String, artist: String, album: String, folders: [String], tracks: Int, pieces: Int,
@@ -366,7 +385,11 @@ struct SplitFinding: Decodable, Sendable, Equatable, Identifiable, Hashable {
         self._changes = Lossy(wrappedValue: changes)
         self.kind = kind
         self._plans = Lossy(wrappedValue: [])
+        self._orders = Lossy(wrappedValue: [])
     }
+
+    /// What putting `after` after the other piece does.
+    func order(_ id: String?) -> SplitOrder? { orders.first { $0.id == id } }
 
     /// What picking `spelling` does.
     func plan(_ spelling: String?) -> SplitPlan? { plans.first { $0.spelling == spelling } }
@@ -451,7 +474,7 @@ struct ListenBrainzAccount: Decodable, Sendable, Equatable {
 }
 
 private struct IdBody: Encodable, Sendable { var id: String }
-private struct SplitFixBody: Encodable, Sendable { var id: String; var confirm: Bool; var keep: String? }
+private struct SplitFixBody: Encodable, Sendable { var id: String; var confirm: Bool; var keep: String?; var after: String? }
 private struct FixAllBody: Encodable, Sendable { var ids: [String]; var confirm: Bool }
 private struct TokenBody: Encodable, Sendable { var token: String }
 
@@ -534,8 +557,8 @@ extension DeluneAPI {
     }
 
     /// Admins only: rewrites the tracks' album tags (or merges the folders) exactly as shown.
-    func fixSplit(_ id: String, keep: String? = nil) async throws -> LibraryJob {
-        try await send("POST", "/library/splits/fix", body: SplitFixBody(id: id, confirm: true, keep: keep))
+    func fixSplit(_ id: String, keep: String? = nil, after: String? = nil) async throws -> LibraryJob {
+        try await send("POST", "/library/splits/fix", body: SplitFixBody(id: id, confirm: true, keep: keep, after: after))
     }
 
     /// Admins only: every split album listed (or these), as one job with one Undo.

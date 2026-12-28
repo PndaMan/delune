@@ -50,9 +50,9 @@ pub enum Blocked {
     /// No track names an album artist and the artists differ ("feat."), so the tags already agree: what it needs is an
     /// album artist, which Tags and covers looks up.
     NoAlbumArtist,
-    /// Its names say discs, but not of every piece: as one album, two songs would take one
-    /// disc and track. Its discs need setting first.
-    Discs,
+    /// Its parts number different songs the same, and nothing shows which comes first:
+    /// as one album, two songs would share a disc and track.
+    Crowded,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -95,6 +95,27 @@ pub struct Finding {
     /// stay empty until one is picked, so nothing previews a guess.
     #[serde(default)]
     pub plans: Vec<Plan>,
+    /// Blocked as crowded, in two pieces: the fix that puts each piece after the other,
+    /// numbered on from its last track. Only someone's press takes one (`after`).
+    #[serde(default)]
+    pub orders: Vec<Order>,
+    /// The piece picked to go after the other, of `orders`.
+    #[serde(default)]
+    pub after: Option<String>,
+}
+
+/// A fix of a crowded album that puts the piece `after` after the piece `first`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Order {
+    pub after: String,
+    pub first: String,
+    /// The name it keeps, where the pieces' names differ: someone picks it.
+    #[serde(default)]
+    pub keep: Option<String>,
+    /// The folder every track ends up in.
+    pub into: Option<String>,
+    /// Only tracks that change, only tags that change.
+    pub changes: Vec<FileChange>,
 }
 
 /// What a fix of an album spelt two ways does when it keeps `spelling`.
@@ -105,6 +126,10 @@ pub struct Plan {
     pub into: Option<String>,
     /// Only tracks that change, only tags that change.
     pub changes: Vec<FileChange>,
+    /// Two names that aren't one misspelt ("Glass Orchard" and "… [24-96]"): the fix
+    /// takes the tags of the tracks named `spelling`, wherever they are.
+    #[serde(default)]
+    pub by_name: bool,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -265,14 +290,29 @@ fn spelt_apart(tracks: &[(PathBuf, Read)], known: &Known, into: Option<&Path>) -
 }
 
 /// The album-level tags a fix gives `tracks`, and for one album spelt two ways which
-/// folder's spelling they take (see [`spelt_apart`]).
-fn target_of(tracks: &[(PathBuf, Read)], known: &Known, into: Option<&Path>) -> (Values, Option<Spelt>) {
-    let spelt = spelt_apart(tracks, known, into);
-    let reads: Vec<Read> = tracks
+/// folder's spelling they take (see [`spelt_apart`]). With `keep`, the name someone
+/// picked: the tags of the tracks that spell it so.
+fn target_of(
+    tracks: &[(PathBuf, Read)],
+    known: &Known,
+    into: Option<&Path>,
+    keep: Option<&str>,
+) -> (Values, Option<Spelt>) {
+    let spelt = if keep.is_some() { None } else { spelt_apart(tracks, known, into) };
+    let mut reads: Vec<Read> = tracks
         .iter()
         .filter(|(p, _)| spelt.as_ref().is_none_or(|s| p.parent() == Some(s.into.as_path())))
         .map(|(_, r)| r.clone())
         .collect();
+    if let Some(keep) = keep
+        && reads.iter().any(|r| first(&r.values, Field::Album) == Some(keep))
+    {
+        reads.retain(|r| first(&r.values, Field::Album) == Some(keep));
+    } else if spelt.is_none()
+        && let Some(bare) = bare_name(tracks)
+    {
+        reads.retain(|r| first(&r.values, Field::Album).map(str::trim) == Some(bare.as_str()));
+    }
     let mut target = album_tags::reference(&reads);
     // A release id is never dropped: a target without one takes the one the others name.
     // Tracks from other folders joining: a release id one of them names isn't lost.
@@ -309,14 +349,23 @@ fn plans(root: &Path, tracks: &[(PathBuf, Read)], known: &Known) -> Vec<Plan> {
         .into_iter()
         .filter_map(|spelling| {
             let folder = tracks.iter().find(|(_, r)| first(&r.values, Field::Album) == Some(spelling))?.0.parent()?;
-            let planned = find_split(root, tracks, known, Some(folder))?;
-            Some(Plan { spelling: spelling.to_owned(), into: planned.into, changes: planned.changes })
+            let planned = find_split(root, tracks, known, Some(folder), None, None)?;
+            Some(Plan { spelling: spelling.to_owned(), into: planned.into, changes: planned.changes, by_name: false })
         })
         .collect()
 }
 
 /// Work out one finding for these tracks, or `None` when they make one album.
-fn find_split(root: &Path, tracks: &[(PathBuf, Read)], known: &Known, into: Option<&Path>) -> Option<Finding> {
+#[allow(clippy::too_many_lines, reason = "one pass that decides every field of a finding")]
+fn find_split(
+    root: &Path,
+    tracks: &[(PathBuf, Read)],
+    known: &Known,
+    into: Option<&Path>,
+    after: Option<&str>,
+    keep: Option<&str>,
+) -> Option<Finding> {
+    let into_dir = into;
     let keys: BTreeSet<String> = tracks.iter().map(|(_, r)| album_tags::navidrome_key(r)).collect();
     let several = tracks.iter().filter_map(|(p, _)| p.parent()).collect::<BTreeSet<_>>().len() > 1;
     // One album in Navidrome: an album held twice is Duplicates' to sort.
@@ -325,29 +374,27 @@ fn find_split(root: &Path, tracks: &[(PathBuf, Read)], known: &Known, into: Opti
     }
     // In several folders, a song held in two would be one album with that song twice.
     let extras = if several { extra_copies(tracks) } else { Vec::new() };
-    let (target, spelt) = target_of(tracks, known, into);
+    let (target, spelt) = target_of(tracks, known, into, keep);
     let target = album_tags::normalise(target);
     let discs = discs_of(tracks);
-    // Nothing shows which spelling is the album's: whoever fixes it picks.
+    let numbered = numbered_on(tracks, &discs, &extras, after);
+    // Nothing shows which spelling is the album's, or its pieces name it two ways (not
+    // one misspelt): whoever fixes it picks which name it keeps.
+    let offered_names = if keep.is_none() && spelt.is_none() { names_in_order(tracks, known) } else { Vec::new() };
     let plans = match &spelt {
         Some(_) if into.is_none() && !decided(tracks, known) => plans(root, tracks, known),
+        None if offered_names.len() > 1 && after.is_none() && numbered.is_some() => {
+            plans_by_name(root, tracks, known, into, &offered_names)
+        }
         _ => Vec::new(),
     };
     let mut differs = BTreeSet::new();
     let mut changes = Vec::new();
-    for ((path, read), disc) in tracks.iter().zip(&discs).filter(|((p, _), _)| !extras.contains(p)) {
-        let now = album_tags::for_tag(&read.values, read.tag_type);
-        let wanted = album_tags::for_tag(&target, read.tag_type);
-        let mut differing: Vec<TagChange> = Field::ALL
-            .iter()
-            .filter(|f| now.get(f) != wanted.get(f))
-            .map(|f| TagChange {
-                field: *f,
-                from: now.get(f).cloned().unwrap_or_default(),
-                to: wanted.get(f).cloned().unwrap_or_default(),
-            })
-            .collect();
-        differing.extend(disc_change(read, *disc));
+    let renumber = numbered.clone().unwrap_or_else(|| vec![None; tracks.len()]);
+    for (((path, read), disc), on) in
+        tracks.iter().zip(&discs).zip(&renumber).filter(|(((p, _), _), _)| !extras.contains(p))
+    {
+        let differing = track_changes(read, &target, *disc, *on);
         differs.extend(differing.iter().map(|c| c.field));
         if !differing.is_empty() {
             changes.push(FileChange { file: relative(root, path), changes: differing });
@@ -369,8 +416,8 @@ fn find_split(root: &Path, tracks: &[(PathBuf, Read)], known: &Known, into: Opti
         Some(Blocked::Copies)
     } else if changes.len() > MAX_FILES {
         Some(Blocked::TooBig)
-    } else if crowded(tracks, &discs, &extras) {
-        Some(Blocked::Discs)
+    } else if numbered.is_none() {
+        Some(Blocked::Crowded)
     } else if changes.is_empty() && keys.len() > 1 {
         Some(Blocked::NoAlbumArtist)
     } else {
@@ -394,7 +441,7 @@ fn find_split(root: &Path, tracks: &[(PathBuf, Read)], known: &Known, into: Opti
     let into = (folders.len() > 1).then(|| folders[0].clone());
     let pieces = keys.len();
     let extra: Vec<String> = extras.iter().map(|p| relative(root, p)).collect();
-    let asks = several && releases(tracks, false, known).len() > 1;
+    let asks = (several && releases(tracks, false, known).len() > 1) || plans.iter().any(|p| p.by_name);
     let spellings: Vec<String> = plans.iter().map(|p| p.spelling.clone()).collect();
     // None shown before a name is picked, and its title names both (see [`both_names`]).
     let (album, changes, into) = if spellings.is_empty() {
@@ -421,8 +468,122 @@ fn find_split(root: &Path, tracks: &[(PathBuf, Read)], known: &Known, into: Opti
         asks,
         spellings,
         keep: None,
+        orders: if blocked == Some(Blocked::Crowded) && after.is_none() && plans.is_empty() {
+            orders(root, tracks, known, into_dir, &extras, &offered_names)
+        } else {
+            Vec::new()
+        },
         plans,
+        after: None,
     })
+}
+
+/// For an album whose pieces name it differently, the fix keeping each of `names`.
+fn plans_by_name(
+    root: &Path,
+    tracks: &[(PathBuf, Read)],
+    known: &Known,
+    into: Option<&Path>,
+    names: &[String],
+) -> Vec<Plan> {
+    names
+        .iter()
+        .filter_map(|name| {
+            let planned = find_split(root, tracks, known, into, None, Some(name))?;
+            planned.blocked.is_none().then(|| Plan {
+                spelling: name.clone(),
+                into: planned.into,
+                changes: planned.changes,
+                by_name: true,
+            })
+        })
+        .collect()
+}
+
+/// For a crowded album in two pieces, the fix that puts each after the other.
+fn orders(
+    root: &Path,
+    tracks: &[(PathBuf, Read)],
+    known: &Known,
+    into: Option<&Path>,
+    extras: &[PathBuf],
+    names: &[String],
+) -> Vec<Order> {
+    let Some(pieces) = two_pieces(tracks, extras) else { return Vec::new() };
+    // Each name it may keep, the first the one to offer first; none when they agree.
+    let keeps: Vec<Option<&str>> =
+        if names.is_empty() { vec![None] } else { names.iter().map(|n| Some(n.as_str())).collect() };
+    keeps
+        .into_iter()
+        .flat_map(|keep| [(1, 0), (0, 1)].into_iter().map(move |order| (keep, order)))
+        .filter_map(|(keep, (a, b))| {
+            let (after, first) = (&pieces[a].0, &pieces[b].0);
+            let planned = find_split(root, tracks, known, into, Some(after), keep)?;
+            planned.blocked.is_none().then(|| Order {
+                after: after.clone(),
+                first: first.clone(),
+                keep: keep.map(str::to_owned),
+                into: planned.into,
+                changes: planned.changes,
+            })
+        })
+        .collect()
+}
+
+/// When `tracks` name the album two ways, one exactly the other with a format or disc
+/// note ("Glass Orchard" and "Glass Orchard [FLAC]"): the name without, which the album
+/// takes with no one asked.
+fn bare_name(tracks: &[(PathBuf, Read)]) -> Option<String> {
+    let names: BTreeSet<&str> =
+        tracks.iter().filter_map(|(_, r)| first(&r.values, Field::Album)).map(str::trim).collect();
+    let bare: BTreeSet<String> =
+        names.iter().map(|n| crate::merge::album_name(&crate::merge::album_disc(n).0).to_owned()).collect();
+    match bare.into_iter().collect::<Vec<_>>().as_slice() {
+        [one] if names.len() > 1 && names.contains(one.as_str()) => Some(one.clone()),
+        _ => None,
+    }
+}
+
+/// The album names `tracks` are tagged with, when its pieces, in one folder or several,
+/// name the album differently by more than a format or disc note (see [`bare_name`];
+/// misspelt is [`spelt_apart`]'s), the one to offer first first: the name of the piece delune imported first, else one with no
+/// note after it ("[24-96]", "(2011 Remaster)", "(Deluxe Edition)"), else the shorter.
+/// Never the bigger piece's for being bigger.
+fn names_in_order(tracks: &[(PathBuf, Read)], known: &Known) -> Vec<String> {
+    let names: BTreeSet<&str> = tracks.iter().filter_map(|(_, r)| first(&r.values, Field::Album)).collect();
+    // Discs of one album, named for them, are one name: the fix drops the disc.
+    let discless: BTreeSet<String> = names
+        .iter()
+        .map(|n| match crate::merge::album_disc(n) {
+            (name, Some(_)) => name,
+            _ => (*n).to_owned(),
+        })
+        .collect();
+    // One album's names, not two albums': the same once notes are dropped.
+    let bases: BTreeSet<String> = names.iter().map(|n| crate::merge::base_album_key(n)).collect();
+    if names.len() < 2 || bases.len() > 1 || discless.len() < 2 || bare_name(tracks).is_some() {
+        return Vec::new();
+    }
+    let all_known = tracks.iter().filter_map(|(p, _)| p.parent()).all(|f| known.contains_key(f));
+    let when = |name: &str| {
+        tracks
+            .iter()
+            .filter(|(_, r)| first(&r.values, Field::Album) == Some(name))
+            .filter_map(|(p, _)| known.get(p.parent()?).copied())
+            .min()
+            .filter(|_| all_known)
+            .unwrap_or(0)
+    };
+    let noted = |name: &str| {
+        let name = name.trim();
+        crate::merge::album_name(name) != name
+            || crate::merge::album_disc(name).1.is_some()
+            || name.ends_with(')')
+            || name.ends_with(']')
+    };
+    let mut names: Vec<&str> = names.into_iter().collect();
+    names.sort_by_key(|n| (when(n), noted(n), n.len(), *n));
+    names.into_iter().map(str::to_owned).collect()
 }
 
 /// Where `tracks` are discs in folders of their own, named for them ("Glass Orchard CD1"
@@ -439,20 +600,184 @@ fn name_discs(target: &mut Values, tracks: &[(PathBuf, Read)]) {
     }
 }
 
-/// Whether, as one album with `discs` set, two songs of `tracks` would take one disc and
-/// track (the worse copies, `extras`, aside). Only asked where a name says a disc: there
-/// the fix would take the disc from the name, so it mustn't lose a place.
-fn crowded(tracks: &[(PathBuf, Read)], discs: &[Option<u32>], extras: &[PathBuf]) -> bool {
-    if !tracks.iter().any(|(_, r)| crate::merge::named_disc(r).is_some()) {
-        return false;
-    }
-    let mut places: BTreeMap<(u32, u32), String> = BTreeMap::new();
-    tracks.iter().zip(discs).filter(|((p, _), _)| !extras.contains(p)).any(|((path, read), disc)| {
-        let Some(track) = read.track else { return false };
-        let song = crate::merge::song_key(read.title.as_deref(), path);
-        let disc = disc.unwrap_or_else(|| read.disc.unwrap_or(1).max(1));
-        places.insert((disc, track), song.clone()).is_some_and(|other| other != song)
+/// Each track's place once `tracks` are one album with `discs` set (the worse copies,
+/// `extras`, aside): its disc and number.
+fn places_of<'a>(
+    tracks: &'a [(PathBuf, Read)],
+    discs: &'a [Option<u32>],
+    extras: &'a [PathBuf],
+) -> impl Iterator<Item = (usize, u32, u32)> + 'a {
+    tracks.iter().zip(discs).enumerate().filter(|(_, ((p, _), _))| !extras.contains(p)).filter_map(
+        |(i, ((_, read), disc))| Some((i, disc.unwrap_or_else(|| read.disc.unwrap_or(1).max(1)), read.track?)),
+    )
+}
+
+/// The piece of an album a track is in: its folder, and the album Navidrome shows it in.
+type PieceKey<'a> = (Option<&'a Path>, String);
+
+fn piece_of((path, read): &(PathBuf, Read)) -> PieceKey<'_> {
+    (path.parent(), album_tags::navidrome_key(read))
+}
+
+/// Whether two different songs of two pieces would share a place.
+fn crowded(tracks: &[(PathBuf, Read)], discs: &[Option<u32>], extras: &[PathBuf], on: &[Option<(u32, u32)>]) -> bool {
+    let mut places: BTreeMap<(u32, u32), (PieceKey, String)> = BTreeMap::new();
+    places_of(tracks, discs, extras).any(|(i, disc, track)| {
+        let track = on.get(i).copied().flatten().map_or(track, |(n, _)| n);
+        let song = crate::merge::song_key(tracks[i].1.title.as_deref(), &tracks[i].0);
+        let here = (piece_of(&tracks[i]), song);
+        match places.insert((disc, track), here.clone()) {
+            Some(other) => other.1 != here.1 && other.0 != here.0,
+            None => false,
+        }
     })
+}
+
+/// The two pieces of `tracks` (the worse copies aside), each with its name as a person
+/// knows it: its album, or where both have one album name, its folder. `None` for more
+/// or fewer than two, or two that share a song.
+fn two_pieces(tracks: &[(PathBuf, Read)], extras: &[PathBuf]) -> Option<[(String, Vec<usize>); 2]> {
+    let mut pieces: BTreeMap<PieceKey, Vec<usize>> = BTreeMap::new();
+    for i in (0..tracks.len()).filter(|&i| !extras.contains(&tracks[i].0)) {
+        pieces.entry(piece_of(&tracks[i])).or_default().push(i);
+    }
+    let [a, b]: [Vec<usize>; 2] = pieces.into_values().collect::<Vec<_>>().try_into().ok()?;
+    let songs = |part: &[usize]| -> BTreeSet<String> {
+        part.iter().map(|&i| crate::merge::song_key(tracks[i].1.title.as_deref(), &tracks[i].0)).collect()
+    };
+    if !songs(&a).is_disjoint(&songs(&b)) {
+        return None;
+    }
+    let album = |part: &[usize]| first(&tracks[part[0]].1.values, Field::Album).unwrap_or_default().to_owned();
+    let folder = |part: &[usize]| {
+        let dir = tracks[part[0]].0.parent();
+        dir.and_then(Path::file_name).map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()
+    };
+    let (name_a, name_b) = if album(&a) == album(&b) { (folder(&a), folder(&b)) } else { (album(&a), album(&b)) };
+    (name_a != name_b).then_some([(name_a, a), (name_b, b)])
+}
+
+/// How the tracks of `tracks` are numbered as one album: as they are (no track renumbered)
+/// when no two songs of two pieces would share a disc and track; else, for two pieces where
+/// one carries on the other's tracklist, that one's tracks numbered on, with the album's
+/// track total. `None` when nothing shows the order.
+///
+/// One carries on the other when someone said so (`after` names it), or when each piece's
+/// numbers run 1, 2, 3… and the first's track total is both together while the other's is
+/// its own or none: "1–6 of 12" and "1–6 of 6".
+fn numbered_on(
+    tracks: &[(PathBuf, Read)],
+    discs: &[Option<u32>],
+    extras: &[PathBuf],
+    after: Option<&str>,
+) -> Option<Vec<Option<(u32, u32)>>> {
+    let unchanged = vec![None; tracks.len()];
+    if !crowded(tracks, discs, extras, &unchanged) {
+        return after.is_none().then_some(unchanged);
+    }
+    let [(name_a, a), (name_b, b)] = two_pieces(tracks, extras)?;
+    let disc_of = |i: usize| discs[i].unwrap_or_else(|| tracks[i].1.disc.unwrap_or(1).max(1));
+    let numbers = |part: &[usize]| -> Option<Vec<u32>> {
+        let one_disc = part.iter().map(|&i| disc_of(i)).collect::<BTreeSet<_>>().len() == 1;
+        let mut numbers: Vec<u32> = part.iter().map(|&i| tracks[i].1.track).collect::<Option<_>>()?;
+        numbers.sort_unstable();
+        one_disc.then_some(numbers)
+    };
+    let (numbers_a, numbers_b) = (numbers(&a)?, numbers(&b)?);
+    let runs = |n: &[u32]| n.iter().zip(1..).all(|(n, want)| *n == want);
+    let (first_part, first_numbers, rest) = match after {
+        Some(name) if name == name_b => (&a, &numbers_a, &b),
+        Some(name) if name == name_a => (&b, &numbers_b, &a),
+        Some(_) => return None,
+        None => {
+            let whole = u32::try_from(a.len() + b.len()).ok()?;
+            // Certain only when every track of both says the one order: each of the first
+            // "of" both together, each of the other "of" its own count, or none of it any.
+            let all = |part: &[usize], total: Option<u32>| part.iter().all(|&i| tracks[i].1.track_total == total);
+            let first = |x: &[usize], y: &[usize]| {
+                let own = u32::try_from(y.len()).ok();
+                all(x, Some(whole)) && (all(y, own) || all(y, None))
+            };
+            if !runs(&numbers_a) || !runs(&numbers_b) {
+                return None;
+            }
+            match (first(&a, &b), first(&b, &a)) {
+                (true, false) => (&a, &numbers_a, &b),
+                (false, true) => (&b, &numbers_b, &a),
+                _ => return None,
+            }
+        }
+    };
+    // On from the first's last track, one after another in the rest's own order; every
+    // track of the album "of" its new count.
+    let last = *first_numbers.last()?;
+    let whole = last + u32::try_from(rest.len()).ok()?;
+    let mut order: Vec<usize> = rest.clone();
+    order.sort_by_key(|&i| (tracks[i].1.track, tracks[i].0.clone()));
+    let mut on = unchanged;
+    for &i in first_part {
+        on[i] = tracks[i].1.track.map(|n| (n, whole));
+    }
+    for (i, n) in order.into_iter().zip(last + 1..) {
+        on[i] = Some((n, whole));
+    }
+    (!crowded(tracks, discs, extras, &on)).then_some(on)
+}
+
+/// What changes in a track's tags to take `target`, `disc` and its number `on` (with
+/// its new track total).
+fn track_changes(read: &Read, target: &Values, disc: Option<u32>, on: Option<(u32, u32)>) -> Vec<TagChange> {
+    let now = album_tags::for_tag(&read.values, read.tag_type);
+    let wanted = album_tags::for_tag(target, read.tag_type);
+    let mut differing: Vec<TagChange> = Field::ALL
+        .iter()
+        .filter(|f| now.get(f) != wanted.get(f))
+        .map(|f| TagChange {
+            field: *f,
+            from: now.get(f).cloned().unwrap_or_default(),
+            to: wanted.get(f).cloned().unwrap_or_default(),
+        })
+        .collect();
+    differing.extend(disc_change(read, disc));
+    differing.extend(on.iter().flat_map(|&(track, total)| number_changes(read, track, total)));
+    differing
+}
+
+/// Each track's disc and number once `tracks` are one album; `None` when two songs would
+/// share one.
+fn places_at(
+    tracks: &[(PathBuf, Read)],
+    extras: &[PathBuf],
+    after: Option<&str>,
+) -> Option<BTreeMap<PathBuf, album_tags::Place>> {
+    let discs = discs_of(tracks);
+    let numbered = numbered_on(tracks, &discs, extras, after)?;
+    Some(
+        tracks
+            .iter()
+            .zip(discs.iter().zip(&numbered))
+            .map(|((p, _), (disc, on))| {
+                let place =
+                    album_tags::Place { disc: *disc, track: on.map(|(n, _)| n), track_total: on.map(|(_, t)| t) };
+                (p.clone(), place)
+            })
+            .collect(),
+    )
+}
+
+/// A track's number and total, changed to `track` of `total` where those are others.
+fn number_changes(read: &Read, track: u32, total: u32) -> Vec<TagChange> {
+    let change = |field, now: Option<u32>, to: u32| {
+        (now != Some(to)).then(|| TagChange {
+            field,
+            from: now.map(|n| n.to_string()).into_iter().collect(),
+            to: vec![to.to_string()],
+        })
+    };
+    change(Field::Track, read.track, track)
+        .into_iter()
+        .chain(change(Field::TrackTotal, read.track_total, total))
+        .collect()
 }
 
 /// A track's disc, changed to `disc` when that's another.
@@ -868,7 +1193,7 @@ pub fn scan_known(root: &Path, imports: &Imports, progress: &(dyn Fn(usize, usiz
     };
     for members in releases(&tracks, true, &known) {
         let group: Vec<(PathBuf, Read)> = members.iter().map(|&i| tracks[i].clone()).collect();
-        if let Some(found) = find_split(root, &group, &known, None) {
+        if let Some(found) = find_split(root, &group, &known, None, None, None) {
             result.findings.push(found);
         }
     }
@@ -896,7 +1221,7 @@ pub fn recheck(root: &Path, finding: &Finding) -> Option<Finding> {
         .as_ref()
         .filter(|f| finding.spellings.is_empty() && crate::trash::is_safe(f))
         .map(|f| root.join(f));
-    find_split(root, &tracks, &Known::new(), into.as_deref())
+    find_split(root, &tracks, &Known::new(), into.as_deref(), None, None)
 }
 
 /// What [`apply`] did.
@@ -946,6 +1271,25 @@ pub fn apply(root: &Path, finding: &Finding) -> Result<Applied, ApplyError> {
     result
 }
 
+/// The fix `finding` showed for what was picked: its changes, the folder it goes into,
+/// and the name it keeps where someone picked one by name, the same for the fix.
+type Shown<'a> = (&'a Vec<FileChange>, &'a Option<String>, Option<&'a str>);
+
+fn shown(finding: &Finding) -> Result<Shown<'_>, ApplyError> {
+    if let Some(after) = finding.after.as_deref() {
+        let order = finding.orders.iter().find(|o| o.after == after && o.keep == finding.keep).ok_or(
+            if finding.orders.iter().any(|o| o.keep.is_some()) { ApplyError::Choose } else { ApplyError::Changed },
+        )?;
+        return Ok((&order.changes, &order.into, order.keep.as_deref()));
+    }
+    if finding.spellings.is_empty() {
+        return Ok((&finding.changes, &finding.into, None));
+    }
+    let keep = finding.keep.as_ref().filter(|k| finding.spellings.contains(k)).ok_or(ApplyError::Choose)?;
+    let plan = finding.plans.iter().find(|p| p.spelling == *keep).ok_or(ApplyError::Changed)?;
+    Ok((&plan.changes, &plan.into, plan.by_name.then_some(keep.as_str())))
+}
+
 /// What a fix of `finding` is called in Recent changes.
 #[must_use]
 pub fn label(finding: &Finding) -> String {
@@ -960,7 +1304,9 @@ pub fn label(finding: &Finding) -> String {
 ///
 /// As for [`apply`].
 pub fn apply_in(root: &Path, finding: &Finding, batch: &str, describe: bool) -> Result<Applied, ApplyError> {
-    if finding.blocked.is_some() {
+    // Crowded, it's fixed only by putting one piece after the other.
+    let ordered = finding.blocked == Some(Blocked::Crowded) && finding.after.is_some();
+    if finding.blocked.is_some() && !ordered {
         return Err(ApplyError::Blocked);
     }
     if !finding.files.iter().chain(&finding.extra).chain(&finding.into).all(|f| crate::trash::is_safe(f)) {
@@ -977,25 +1323,27 @@ pub fn apply_in(root: &Path, finding: &Finding, batch: &str, describe: bool) -> 
     // Into the folder the finding named (what showed which spelling it takes was judged
     // when it was found), or for one whose name someone picks, that spelling's folder.
     // For one whose name someone picks, exactly the plan shown for that name.
-    let (shown_changes, shown_into) = if finding.spellings.is_empty() {
-        (&finding.changes, &finding.into)
-    } else {
-        let keep = finding.keep.as_ref().filter(|k| finding.spellings.contains(k)).ok_or(ApplyError::Choose)?;
-        let plan = finding.plans.iter().find(|p| p.spelling == *keep).ok_or(ApplyError::Changed)?;
-        (&plan.changes, &plan.into)
-    };
+    // Put one piece after the other: exactly the order shown for it.
+    let after = finding.after.as_deref();
+    let (shown_changes, shown_into, by_name) = shown(finding)?;
     if !shown_into.iter().all(|f| crate::trash::is_safe(f)) {
         return Err(ApplyError::Changed);
     }
     let into = shown_into.as_ref().map(|f| root.join(f));
     // The same reads give the same fix: the one that was shown (the tracks are as they
     // were, by the fingerprint).
-    let again = find_split(root, &tracks, &Known::new(), into.as_deref()).ok_or(ApplyError::Changed)?;
+    let again = find_split(root, &tracks, &Known::new(), into.as_deref(), after, by_name).ok_or(ApplyError::Changed)?;
     if again.changes != *shown_changes || again.into != *shown_into || again.extra != finding.extra {
         return Err(ApplyError::Changed);
     }
-    let (target, _) = target_of(&tracks, &Known::new(), into.as_deref());
-    let disc_at: BTreeMap<&PathBuf, Option<u32>> = paths.iter().zip(discs_of(&tracks)).collect();
+    // Refused before anything moves or is written: never two songs at one place, whatever
+    // was shown.
+    if again.blocked.is_some() {
+        return Err(ApplyError::Blocked);
+    }
+    let (target, _) = target_of(&tracks, &Known::new(), into.as_deref(), by_name);
+    let extras: Vec<PathBuf> = finding.extra.iter().map(|f| root.join(f)).collect();
+    let place_at = places_at(&tracks, &extras, after).ok_or(ApplyError::Blocked)?;
     if describe {
         let named = Finding { album: finding.keep.clone().unwrap_or_else(|| finding.album.clone()), ..finding.clone() };
         crate::trash::describe(root, batch, &label(&named));
@@ -1009,12 +1357,12 @@ pub fn apply_in(root: &Path, finding: &Finding, batch: &str, describe: bool) -> 
     // Into one folder first, so the old tags are kept where the tracks now are.
     let mut moved = 0;
     let mut kept: Vec<PathBuf> = Vec::new();
-    let mut discs: Vec<Option<u32>> = Vec::new();
+    let mut places: Vec<album_tags::Place> = Vec::new();
     for (path, extra) in finding.files.iter().map(|f| (root.join(f), finding.extra.contains(f))) {
         if extra {
             continue;
         }
-        discs.push(disc_at.get(&path).copied().flatten());
+        places.push(place_at.get(&path).copied().unwrap_or_default());
         match &into {
             Some(into) if path.parent() != Some(into.as_path()) => {
                 let before: BTreeSet<PathBuf> = album_tags::audio_in(into).into_iter().collect();
@@ -1049,15 +1397,7 @@ pub fn apply_in(root: &Path, finding: &Finding, batch: &str, describe: bool) -> 
             }
         }
     }
-    // Never two songs at one place, whatever was shown.
-    let reads: Vec<(PathBuf, Read)> = kept
-        .iter()
-        .map(|p| album_tags::read(p).map(|r| (p.clone(), r)).map_err(ApplyError::Failed))
-        .collect::<Result<_, _>>()?;
-    if crowded(&reads, &discs, &[]) {
-        return Err(ApplyError::Blocked);
-    }
-    let done = album_tags::harmonise_discs(root, &kept, &target, &discs, batch)
+    let done = album_tags::harmonise_places(root, &kept, &target, &places, batch)
         .map_err(|e| ApplyError::Failed(e.to_string()))?;
     Ok(Applied {
         retagged: done.retagged,
@@ -1346,8 +1686,11 @@ mod tests {
                 ],
             );
         }
-        let found = scan(root).findings.remove(0);
+        let mut found = scan(root).findings.remove(0);
         assert_eq!((found.blocked, found.files.len()), (None, 5));
+        // Two names: it asks which, the one with no note first.
+        assert_eq!(found.spellings, ["Dizzy Up the Girl", "Dizzy Up the Girl (Deluxe Edition)"]);
+        found.keep = Some(found.spellings[0].clone());
         apply(root, &found).unwrap();
         assert_eq!(album_tags::albums_in(&first).len(), 1);
         assert!(scan(root).findings.is_empty());

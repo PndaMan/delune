@@ -456,7 +456,10 @@ impl Item {
             Self::Health(f) if f.kind == health::Kind::MixedQuality => {
                 Some(error(StatusCode::CONFLICT, "flag-only", &health::FixError::FlagOnly.to_string()))
             }
-            Self::Split(f) if f.blocked.is_some() => {
+            // Crowded, only an order someone picked fixes it.
+            Self::Split(f)
+                if f.blocked.is_some() && !(f.blocked == Some(splits::Blocked::Crowded) && f.after.is_some()) =>
+            {
                 Some(error(StatusCode::CONFLICT, "blocked", &splits::ApplyError::Blocked.to_string()))
             }
             _ => None,
@@ -530,6 +533,8 @@ fn one_album_in(root: &Path, folder: &str) -> bool {
         spellings: Vec::new(),
         keep: None,
         plans: Vec::new(),
+        orders: Vec::new(),
+        after: None,
     };
     splits::recheck(root, &finding).is_none()
 }
@@ -546,7 +551,9 @@ fn fix_one(root: &Path, item: &Item, batch: &str) -> Result<ItemDone, ItemError>
             .map_err(|e| match e {
                 health::FixError::Io(e) => ItemError::Fail(e.to_string()),
                 e @ health::FixError::FlagOnly => ItemError::Skip("flag-only", e.to_string()),
-                e @ health::FixError::TooBig(_) => ItemError::Skip("blocked", e.to_string()),
+                e @ (health::FixError::TooBig(_) | health::FixError::Crowded) => {
+                    ItemError::Skip("blocked", e.to_string())
+                }
                 e @ health::FixError::Changed => ItemError::Skip("changed", e.to_string()),
                 e @ health::FixError::Stuck(_) => ItemError::Skip("stuck", e.to_string()),
             }),

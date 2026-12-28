@@ -596,6 +596,19 @@ impl Downloads {
         self.update(id, |job| job.join_to = Some(folder.to_owned()));
     }
 
+    /// Someone said a job's songs go after the album in `folder`, numbered on from it.
+    pub(crate) fn put_after(&self, id: &str, folder: &str) {
+        self.update(id, |job| job.put_after = Some(folder.to_owned()));
+    }
+
+    /// A join that would crowd the album was refused: the job is as before it.
+    pub(crate) fn unjoin(&self, id: &str) {
+        self.update(id, |job| {
+            job.join_to = None;
+            job.put_after = None;
+        });
+    }
+
     #[must_use]
     pub fn list(&self) -> Vec<DownloadJob> {
         let mut jobs: Vec<DownloadJob> = self.lock().iter().map(|e| e.job.clone()).collect();
@@ -732,6 +745,7 @@ pub fn begin_with(
         hunt_id,
         faults_accepted: false,
         join_to: None,
+        put_after: None,
         finding_another: false,
         last_line: None,
         target_album: request.target_album,
@@ -800,6 +814,7 @@ pub(crate) fn begin_fetch(
         hunt_id,
         faults_accepted: false,
         join_to: None,
+        put_after: None,
         finding_another: false,
         last_line: None,
         target_album: None,
@@ -1785,13 +1800,23 @@ async fn check_job(app: &AppState, id: &str, staging: PathBuf, mut context: Rele
     let library = LibrarySettings { library_dir: app.library.library_dir.clone(), template, options };
     downloads.set_review(id, ReviewState::Checking, None);
     let target = target_of(app, id);
+    let alone = context.clone();
     let (note, unsure) = if let Some(target) = &target {
         (joining_target(app, &mut context, &library, target).await, None)
     } else {
-        let confirmed = downloads.get(id).and_then(|job| job.join_to);
+        let confirmed = downloads.get(id).and_then(|job| job.put_after.or(job.join_to));
         joining_existing(app, &mut context, &library, &staging, confirmed).await
     };
-    let joining = context.existing.is_some();
+    let mut joining = context.existing.is_some();
+    context.after = joining && downloads.get(id).is_some_and(|job| job.put_after.is_some());
+    // Maybe the rest of an album: what joining it would be, for putting these after it.
+    let mut joined = None;
+    if let Some(folder) = &unsure {
+        let mut trial = alone.clone();
+        joining_existing(app, &mut trial, &library, &staging, Some(folder.clone())).await;
+        joined = trial.existing.is_some().then_some(trial);
+    }
+    let aimed = target.is_some();
     // What the library already has of the album counts towards it being whole.
     let had: Vec<album_check::OfferedTrack> = context
         .existing
@@ -1805,9 +1830,41 @@ async fn check_job(app: &AppState, id: &str, staging: PathBuf, mut context: Rele
             quality: None,
         })
         .collect();
-    let result = tokio::task::spawn_blocking(move || review::check(&staging, &context, &library)).await;
+    let result = tokio::task::spawn_blocking(move || {
+        let mut checked = review::check(&staging, &context, &library)?;
+        let mut joined = joined;
+        let mut rest_of = None;
+        // Joined as they are, two songs would share a track: held as maybe the rest
+        // instead, to import as its own album or put after the album. Only a download
+        // aimed at the album has nowhere else to go.
+        if checked.plan.crowded && !aimed && !context.after {
+            rest_of = context.existing.as_ref().map(|e| e.folder.clone());
+            checked = review::check(&staging, &alone, &library)?;
+            joined = Some(context.clone());
+        }
+        let crowded = match &joined {
+            Some(joined) => {
+                rest_of.is_some() || review::check(&staging, joined, &library).is_ok_and(|c| c.plan.crowded)
+            }
+            None => checked.plan.crowded,
+        };
+        if crowded {
+            checked.report.put_after = review::put_after(&staging, joined.as_ref().unwrap_or(&context), &library);
+        }
+        Ok::<_, std::io::Error>((checked, rest_of))
+    })
+    .await;
+    let result = result.map(|checked| {
+        checked.map(|(checked, rest_of)| {
+            if rest_of.is_some() {
+                joining = false;
+            }
+            (checked, rest_of)
+        })
+    });
     match result {
-        Ok(Ok(mut checked)) => {
+        Ok(Ok((mut checked, rest_of))) => {
+            let unsure = unsure.or(rest_of);
             // An album hunt promises the whole release, joining the library's copy or
             // not. Other downloads adding tracks to an album the library has aren't
             // checked against its tracklist: the rest are already there.
@@ -2201,6 +2258,7 @@ mod tests {
             hunt_id: None,
             faults_accepted: false,
             join_to: None,
+            put_after: None,
             finding_another: false,
             last_line: None,
             target_album: None,
@@ -2250,6 +2308,7 @@ mod tests {
                 hunt_id: None,
                 faults_accepted: false,
                 join_to: None,
+                put_after: None,
                 finding_another: false,
                 last_line: None,
                 target_album: None,

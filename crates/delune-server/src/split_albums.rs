@@ -16,7 +16,7 @@ use axum::{
 };
 use delune_core::api::{
     AlbumTag, ApiError, FixAllRequest, LibraryJob, LibraryJobKind, LibrarySplits, SplitBlocked, SplitFileChange,
-    SplitFinding, SplitFixRequest, SplitKind, SplitPlan, SplitTagChange,
+    SplitFinding, SplitFixRequest, SplitKind, SplitOrder, SplitPlan, SplitTagChange,
 };
 use delune_library::album_tags::Field;
 use delune_library::{health, splits};
@@ -50,6 +50,8 @@ const fn tag(field: Field) -> AlbumTag {
         Field::DiscTotal => AlbumTag::DiscTotal,
         Field::Advisory => AlbumTag::Advisory,
         Field::Disc => AlbumTag::Disc,
+        Field::Track => AlbumTag::Track,
+        Field::TrackTotal => AlbumTag::TrackTotal,
     }
 }
 
@@ -67,7 +69,7 @@ fn shown(f: &splits::Finding) -> SplitFinding {
             splits::Blocked::Copies => SplitBlocked::Copies,
             splits::Blocked::TooBig => SplitBlocked::TooBig,
             splits::Blocked::NoAlbumArtist => SplitBlocked::NoAlbumArtist,
-            splits::Blocked::Discs => SplitBlocked::Discs,
+            splits::Blocked::Crowded => SplitBlocked::Crowded,
         }),
         changes: changes(&f.changes),
         kind: SplitKind::Tags,
@@ -79,6 +81,17 @@ fn shown(f: &splits::Finding) -> SplitFinding {
             .plans
             .iter()
             .map(|p| SplitPlan { spelling: p.spelling.clone(), into: p.into.clone(), changes: changes(&p.changes) })
+            .collect(),
+        orders: f
+            .orders
+            .iter()
+            .map(|o| SplitOrder {
+                after: o.after.clone(),
+                first: o.first.clone(),
+                keep: o.keep.clone(),
+                into: o.into.clone(),
+                changes: changes(&o.changes),
+            })
             .collect(),
     }
 }
@@ -116,6 +129,8 @@ fn from_health(root: &std::path::Path, f: &health::Finding) -> SplitFinding {
             Some(SplitBlocked::TooBig)
         } else if stuck(root, f) {
             Some(SplitBlocked::OtherAlbum)
+        } else if health::is_crowded(root, f) {
+            Some(SplitBlocked::Crowded)
         } else {
             None
         },
@@ -126,6 +141,7 @@ fn from_health(root: &std::path::Path, f: &health::Finding) -> SplitFinding {
         asks: false,
         spellings: Vec::new(),
         plans: Vec::new(),
+        orders: Vec::new(),
     }
 }
 
@@ -334,9 +350,21 @@ pub async fn fix(State(app): State<AppState>, user: CurrentUser, Json(request): 
     let mut tags = pick(&app).snapshot().value.and_then(|scan| scan.findings.into_iter().find(|f| f.id == request.id));
     if let Some(finding) = tags.as_mut().filter(|f| !f.spellings.is_empty()) {
         // Spelt two ways with nothing to tell which is right: the person picks.
-        match request.keep.filter(|k| finding.spellings.contains(k)) {
+        match request.keep.clone().filter(|k| finding.spellings.contains(k)) {
             Some(keep) => finding.keep = Some(keep),
             None => return error(StatusCode::BAD_REQUEST, "choose", "Pick which name it keeps."),
+        }
+    }
+    if let Some(after) = request.after {
+        // Crowded: the person says which piece goes after the other, and where the
+        // pieces' names differ, which name it keeps.
+        let keep = request.keep.clone();
+        match tags.as_mut().filter(|f| f.orders.iter().any(|o| o.after == after && o.keep == keep)) {
+            Some(finding) => {
+                finding.after = Some(after);
+                finding.keep = keep;
+            }
+            None => return error(StatusCode::CONFLICT, "changed", "That's not in the latest check."),
         }
     }
     let item = tags.map(Item::Split).or_else(|| {

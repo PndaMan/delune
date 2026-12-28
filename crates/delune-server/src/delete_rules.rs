@@ -79,6 +79,7 @@ fn job(id: &str, owner: &str) -> DownloadJob {
         hunt_id: None,
         faults_accepted: false,
         join_to: None,
+        put_after: None,
         finding_another: false,
         last_line: None,
         target_album: None,
