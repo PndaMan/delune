@@ -134,13 +134,13 @@ fn glued_disc(word: &str) -> Option<u32> {
 
 /// Formats and quality a rip notes, written bare at the end of a name: "Glass Hours FLAC".
 /// Only words no title ends with: not "Opus", "Web" or "8bit".
-const BARE_FORMATS: &[&str] = &["flac", "mp3", "alac", "aac", "aiff", "hires", "320", "vinylrip"];
+const BARE_FORMATS: &[&str] = &["flac", "mp3", "alac", "aac", "aiff", "hires", "vinylrip"];
 
 /// What else a bracket or a dash tail may hold and still only note the rip: "[WEB]",
 /// "(Vinyl)", "[MP3 V0]", "- 24-96".
 const BRACKET_FORMATS: &[&str] = &[
-    "web", "vinyl", "rip", "cd", "lossless", "log", "cue", "v0", "v2", "kbps", "khz", "bit", "lp", "dr", "opus", "ogg",
-    "wav",
+    "web", "vinyl", "rip", "cd", "320", "256", "lossless", "log", "cue", "v0", "v2", "kbps", "khz", "bit", "lp", "dr",
+    "opus", "ogg", "wav",
 ];
 
 /// Bit depths and sample rates, as "24-96" pairs them.
@@ -226,7 +226,7 @@ fn note_at_end(text: &str, place: Place) -> Option<(usize, Option<u32>)> {
     {
         return found(2, None);
     }
-    if !held && matches!(last.as_str(), "v0" | "v2") && before.as_deref() == Some("mp3") {
+    if !held && matches!(last.as_str(), "v0" | "v2" | "320") && before.as_deref() == Some("mp3") {
         return found(2, None);
     }
     let number_with = |unit: &str, sizes: &[&str]| {
@@ -261,7 +261,8 @@ fn held_note(inner: &str) -> Option<Note> {
     let mut disc = None;
     loop {
         if !rest.chars().any(char::is_alphanumeric) {
-            return (!inner.trim().is_empty()).then_some(Note { disc });
+            // Something was a note: "(&)" and "- &" are a title's own.
+            return (rest.len() < inner.len()).then_some(Note { disc });
         }
         let (cut, found) = note_at_end(rest, Place::Held)?;
         disc = disc.or(found);
@@ -387,7 +388,9 @@ pub fn title_key(title: &str) -> String {
             break;
         }
     }
-    let mut words: Vec<String> = fold(&parts.join(" ")).split_whitespace().map(str::to_owned).collect();
+    // A note the edition label hid: "Glass Hours FLAC (Deluxe Edition)".
+    let (joined, _) = album_disc(&parts.join(" - "));
+    let mut words: Vec<String> = fold(&joined).split_whitespace().map(str::to_owned).collect();
     // A trailing "EP" or "Single" with no dash: "2000 Followers EP".
     while words.len() > 1 && matches!(words[words.len() - 1].as_str(), "ep" | "single" | "lp") {
         words.pop();
@@ -634,7 +637,7 @@ mod tests {
             "[FLAC]",
             "(Hi-Res)",
             "Hi-Res",
-            "320",
+            "[320]",
             "[MP3 V0]",
             "MP3 V0",
             "MP3 320",
@@ -698,6 +701,7 @@ mod tests {
             ("Glass Hours", "Glass Hours II"),
             ("Glass Hours", "Glass Hours (2)"),
             ("Glass Hours", "Glass Hours 24"),
+            ("Glass Hours", "Glass Hours 320"),
             ("Glass Hours", "Glass Hours 1/2"),
             ("Glass Hours 2 CD1", "Glass Hours CD1"),
             ("Glass Hours Vol. 2 CD1", "Glass Hours Vol. 1 CD1"),
@@ -736,6 +740,10 @@ mod tests {
             ("Glass Hours 24bit", "Glass Hours"),
         ] {
             assert!(!same(("Velvet Harbor", title), ("Velvet Harbor", cut)), "{title:?} and {cut:?}");
+        }
+        // Punctuation alone isn't a note.
+        for title in ["Aaa - &", "Aaa (&)", "Aaa [+]"] {
+            assert_eq!(album_disc(title), (title.to_owned(), None), "{title}");
         }
         // A name that's only a disc or a note keeps it.
         for only in ["CD1", "Disc 2", "FLAC", "[24-96]", "320", "WEB"] {

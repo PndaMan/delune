@@ -669,7 +669,7 @@ fn variants() -> Vec<(&'static str, Copy)> {
         ("FLAC", with(&|c| c.album = "Glass Orchard FLAC".into())),
         ("[FLAC]", with(&|c| c.album = "Glass Orchard [FLAC]".into())),
         ("(Hi-Res)", with(&|c| c.album = "Glass Orchard (Hi-Res)".into())),
-        ("320", with(&|c| c.album = "Glass Orchard 320".into())),
+        ("MP3 320", with(&|c| c.album = "Glass Orchard MP3 320".into())),
         ("[MP3 V0]", with(&|c| c.album = "Glass Orchard [MP3 V0]".into())),
         ("- WEB", with(&|c| c.album = "Glass Orchard - WEB".into())),
         ("- Vinyl rip", with(&|c| c.album = "Glass Orchard - Vinyl rip".into())),
